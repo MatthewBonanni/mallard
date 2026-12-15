@@ -40,14 +40,14 @@ FILTER = ":".join([
     "AxisymmetricTest.Poiseuille*", "*AxisymmetricOrder.*", "*AxisymmetricCurvedOrder.*",
     "CurvedGeometry.StraightWalls*", "*CurvedTENOOrder.*", "CurvedTENO.CellsReaching*", "Curved3DGeometry.Quadratic*",
     "RemapTest.SmoothPeriodic*", "*MixtureAdvectionOrder.*",
-    "*ParticleTimeOrder.*", "ParticleOrder.*", "*ParticleSpaceOrder.*",
+    "*ParticleTimeOrder.*", "ParticleOrder.*", "*ParticleSpaceOrder.*", "*FrameSourceOrder.*",
 ])
 
 # Studies that fail their bounds for a known, filed reason: (section, method, cells) -> issue number
 KNOWN = {}
 
 SECTIONS = ["time", "reconstruction", "advection", "viscous", "boundaries", "axisymmetric", "curved", "remap",
-            "mixtures", "particles"]
+            "mixtures", "particles", "rotating_frame"]
 CELLS = ["quadrilaterals", "triangles", "hexahedra", "tetrahedra", "prisms", "pyramids", "mixed"]
 SCHEMES = ["FO", "MUSCL", "TENO3", "TENO4", "TENO5", "TENO6"]
 INTEGRATORS = ["FE", "SSPRK3", "RDPK3Sp35", "RK4", "SSPRK54", "CK45"]
@@ -330,10 +330,8 @@ def panels(specs):
             ax.set_xticklabels([f"{x:g}" for x in ticks])
             ax.set_title(title, fontsize=12)
             ax.set_xlabel(xlabel, fontsize=11)
-            if len(studies) > 3:
-                ax.legend(fontsize=8.5, loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=2)
-            else:
-                ax.legend(fontsize=8.5, loc="lower left")
+            ax.legend(fontsize=8.5, loc="upper center", bbox_to_anchor=(0.5, -0.3),
+                      ncol=2 if len(studies) > 3 else 1)
         axes[0, 0].set_ylabel("error", fontsize=11)
         fig.tight_layout()
         return fig
@@ -347,6 +345,7 @@ def figures(data):
     rec = by("reconstruction", lambda s: s["error"].startswith("max face-value error") and "troubled" not in s["method"])
     interp = by("particles", lambda s: s["error"] == "max gas-velocity error at the particles")
     paths = by("particles", lambda s: s["error"] == "max pathline error, tracers in a compact vortex")
+    frame = by("rotating_frame")
     out = {
         "advection": convergence_grid(adv, [c for c in CELLS if any(s["cells"] == c for s in adv)]),
         "reconstruction": convergence_grid(rec, [c for c in CELLS if any(s["cells"] == c for s in rec)]),
@@ -367,6 +366,7 @@ def figures(data):
             interp, [c for c in CELLS if any(s["cells"] == c for s in interp)]),
         "particles-pathlines": convergence_grid(
             paths, [c for c in CELLS if any(s["cells"] == c for s in paths)]),
+        "rotating_frame": convergence_grid(frame, [c for c in CELLS if any(s["cells"] == c for s in frame)]),
     }
     for name, draw in out.items():
         figstyle.save(name, draw, OUT)

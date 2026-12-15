@@ -21,6 +21,12 @@ namespace case_template {
 int new_case(const std::vector<std::string> & positional, bool list, bool quick, bool force);
 
 /**
+ * @brief `mallard list templates`: the templates as text, or with as_json as one object (schema
+ *        mallard-templates). Returns the exit status.
+ */
+int list_templates(bool as_json);
+
+/**
  * @brief The dimension (2 or 3) of the case template of this name, else 0.
  */
 int template_dimension(const std::string & name);

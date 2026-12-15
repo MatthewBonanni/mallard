@@ -1,55 +1,20 @@
-# Numerical methods
+# Numerical studies
 
-Mallard solves the compressible Euler or Navier-Stokes equations, for a single
-gas or a reacting mixture, with a cell-centered finite volume method on
-unstructured meshes: triangles and quadrilaterals in 2D (planar or
-axisymmetric), tetrahedra, hexahedra, prisms and pyramids in 3D. This page
-describes the methods and measures them; the [theory manual](../theory/index.md)
-gives every equation as implemented, the [verification manual](../verification/index.md)
-the observed orders of accuracy of each scheme on each cell type, and the
-[numerics guide](../guide/numerics.md) is about choosing among them.
-
-## Discretization
-
-For each cell $i$ of volume $V_i$,
-
-$$
-\begin{equation}
-\frac{\mathrm{d} U_i}{\mathrm{d} t} = -\frac{1}{V_i} \sum_{f \in \partial i} A_f \sum_{q} w_q\,
-F\big(U_L(x_q), U_R(x_q)\big) \cdot n_f + \text{viscous and source terms},
-\label{eq:semi-discrete}
-\end{equation}
-$$
-
-where the inner sum runs over the quadrature points $x_q$ (weights $w_q$) of face $f$.
-Each face is integrated with Gauss-Legendre points (one for first order and
-MUSCL, `floor((order + 1) / 2)` per edge for TENO). At each point the convective flux is
-an approximate Riemann solver applied to the reconstructed left and right
-states. Each face's convective and viscous fluxes are stored once and every
-cell sums its faces in a fixed order, without atomics, so results are bitwise
-independent of the thread count and scheduling.
+Measurements of Mallard's numerical methods: the stability limits of the time
+step and the time integrators, their accuracy and cost, stationary shocks on
+cell faces, the low-Mach correction, and the known limitations. The methods
+themselves, with every equation as implemented, are in the
+[theory manual](../theory/index.md); the observed orders of accuracy of each
+scheme on each cell type are in the [verification manual](../verification/index.md),
+and the [numerics guide](../guide/numerics.md) is about choosing among them.
 
 ## Time step
 
-Time integration is explicit (SSPRK3 by default; [Shu & Osher 1988](../references.md#shu-osher-1988)). The time step comes
-from per-cell spectral radii ([Blazek 2015](../references.md#blazek-2015), eqs. 6.20-6.21 with C = 4):
-
-$$
-\begin{align}
-\Delta t &= \mathrm{cfl} \, \min_i \Delta t_i, \label{eq:dt} \\
-\Delta t_i &= \frac{2 V_i}{\sum_f \left(|u_n| + a\right) A_f + 4 \nu_\mathrm{eff} \sum_f A_f^2 / V_i}, \label{eq:dt-cell}
-\end{align}
-$$
-
-where $|u_n| + a$ is the larger of the two cells' on each face and
-$\nu_\mathrm{eff} = \max(4/3, \gamma/\mathrm{Pr})\, \mu / \rho$ (for gas mixtures, the largest of
-$\tfrac{4}{3} \mu / \rho$, $\lambda / (\rho c_v)$ and the species' diffusion coefficients;
-axisymmetric viscous runs add $\nu_\mathrm{eff} V_i / r^2$ to the denominator of $\eqref{eq:dt-cell}$).
-Half the sum over faces stands for the sum over coordinate directions of the
-projected areas, so this is the usual unstructured CFL number: on a uniform
-grid of spacing h it gives `dt = cfl * h / (|u| + |v| + 2a)` in 2D and
-`cfl * h / (|u| + |v| + |w| + 3a)` in 3D. (Mallard 0.5 and earlier omitted the
-factor 2: their inputs give the same time step with half their `cfl`.)
+The time step is $\mathrm{cfl}\,\min_i \Delta t_i$, with each cell's step from
+its convective and viscous spectral radii, eq. (3) of
+[Time integration](../theory/time_integration.md#time-step); on a uniform grid
+of spacing h it gives `dt = cfl * h / (|u| + |v| + 2a)` in 2D and
+`cfl * h / (|u| + |v| + |w| + 3a)` in 3D.
 
 Largest stable `cfl` for smooth inviscid flow, SSPRK3 / RK4, with HLLC and
 default options, on periodic boxes of generated meshes (40 x 40 quads or
@@ -118,30 +83,9 @@ to output
 
 ## Time integrators
 
-| `time_integrator` | Method | Order | Stages | Registers (state-sized) |
-|---|---|---|---|---|
-| `FE` | Forward Euler | 1 | 1 | 2 |
-| `SSPRK3` | [Shu & Osher 1988](../references.md#shu-osher-1988) | 3 | 3 | 3 |
-| `RK4` | Classical | 4 | 4 | 6 |
-| `SSPRK54` | [Kraaijevanger 1991](../references.md#kraaijevanger-1991); [Spiteri & Ruuth 2002](../references.md#spiteri-ruuth-2002), SSP coefficient 1.508 | 4 | 5 | 4 |
-| `CK45` | [Carpenter & Kennedy 1994](../references.md#carpenter-kennedy-1994), 2N storage | 4 | 5 | 3 |
-| `RDPK3Sp35` | [Ranocha et al. 2022](../references.md#ranocha-2022), embedded 2nd order | 3 | 5 | 5 |
-
-`SSPRK54` and `RDPK3Sp35` share one implementation of Ketcheson's 3S* form
-([Ketcheson 2008](../references.md#ketcheson-2008), [2010](../references.md#ketcheson-2010)),
-written for the deviations from U<sup>n</sup>:
-`S += delta_i (Y_{i-1} - U^n)`, `Y_i = U^n + gamma1_i (Y_{i-1} - U^n) + gamma2_i S + beta_i dt L(Y_{i-1})`.
-A steady state then stays bitwise steady (weights that round to a sum of
-$1 - 2^{-54}$ change the carbuncle behavior, [below](#stationary-shocks-on-cell-faces)),
-and one fused kernel per stage updates every register. For SSPRK54 the
-coefficients come from Spiteri and Ruuth's Shu–Osher form re-solved to 50
-digits (the fourth-order conditions hold to 1e-50, and their 15-digit values
-agree to 1e-15); its equal ratios $\alpha/\beta = 1.508$ make $\delta_4$ and $\gamma_3$
-vanish, so U<sup>n</sup>, the solution and `S = alpha_52 (Y_2 - U^n)` suffice.
-`CK45` is the 2N form `D = A_i D + dt L(U)`, `U += B_i D`, with the RHS kept
-apart from D. All run inside the step's
-CUDA graph (dt read on the device), with SIMPLER and Strang splitting, and
-take bitwise the same steps on any number of ranks.
+The six methods, their low-storage forms and their stability regions:
+[Time integration](../theory/time_integration.md#runge-kutta-methods), which
+also plots the convergence below.
 
 **Stability limits** (the setup of the [table above](#time-step): 1% acoustic
 pulse over 12 crossings and the isentropic vortex over ten periods, on 40 x 40
@@ -165,9 +109,6 @@ of its small-`cfl` value up to at least the pulse limit, except TENO6 with
 RDPK3Sp35 (2.40 quads, 2.27 triangles) and TENO4 on triangles with RDPK3Sp35
 (2.34), and TENO6 on triangles with SSPRK54 (2.96). The safe value on these cells is 2.2 for all three,
 against 1.2 (SSPRK3) and 1.35 (RK4).
-
-The [theory manual](../theory/time_integration.md#runge-kutta-methods) plots
-the stability regions of all six methods and the convergence below.
 
 **Temporal convergence** (vortex, 40 x 40 quads, TENO5, to t = 2; maximum
 density difference from RK4 at `cfl` 0.02 on the same mesh):
@@ -205,19 +146,8 @@ and 1.2 (2.5e-4 and 5.2e-4; 1449 and 1208 steps, 5.3 s and 4.4 s); SSPRK54 at
 ### Error-controlled steps
 
 `[numerics.error_control]` with `RDPK3Sp35` sizes the steps by the embedded
-error estimate, as in [Ranocha et al. 2022](../references.md#ranocha-2022):
-with `w` the largest over owned cells and conservative variables of
-`|e| / (abs_tol + rel_tol max(|U^n|, |U^{n+1}|))` and `eps = 1 / w`,
-`dt_{n+1} = kappa(eps_{n+1}^{b1/k} eps_n^{b2/k} eps_{n-1}^{b3/k}) dt_n`
-(`k` = 3, `beta` = (0.64, -0.31, 0.04)), with the limiter
-`kappa(x) = 1 + atan(x - 1)` of [Söderlind & Wang 2006](../references.md#soderlind-wang-2006);
-a step is accepted if `kappa >= 0.81` and otherwise restored to U<sup>n</sup>
-and retried. The maximum norm, unlike Ranocha et al.'s weighted L2 norm, is
-independent of the rank and thread counts, so steps stay bitwise
-reproducible. The controller runs on the device in both the captured step and
-the kernel-by-kernel path (a rejected graph is simply relaunched); restart
-files carry its step proposal and error history, so restarts are exact. It
-costs one reduction per step: on the Riemann problem above, 3% more per
+error estimate ([Time integration](../theory/time_integration.md#error-controlled-steps)).
+It costs one reduction per step: on the Riemann problem above, 3% more per
 step than RDPK3Sp35 at a fixed `cfl` with MUSCL, and none measurable with
 TENO5.
 
@@ -228,52 +158,7 @@ Riemann problem the shocks keep the error high: 1861 steps to t = 0.3 (5
 rejected), an average `cfl` of 0.78, at an error of 1.3e-4 from the
 reference above.
 
-Not available with `[chemistry]` (a rejection would have to undo the
-chemistry substeps) or `double_flux`.
-
-**Relaxation Runge–Kutta** ([Ranocha et al. 2020](../references.md#ranocha-2020)),
-which rescales each step so that the total entropy changes as the spatial
-discretization prescribes, is deferred until Mallard has entropy-stable
-fluxes (#288): with the current upwind fluxes there is no entropy estimate
-for it to preserve.
-
-## Reconstruction
-
-- **First order**: cell averages.
-- **MUSCL** ([van Leer 1979](../references.md#van-leer-1979)):
-    - Variables: $\mathbf{W} = [\rho, \mathbf{u}, p]$.
-    - Gradients: weighted least squares ([Mavriplis 2003](../references.md#mavriplis-2003)) over face neighbors, with boundary ghost states placed at the mirror image of the cell centroid; on tetrahedra, over vertex neighbors. A tetrahedron's four face neighbors make weakly limited MUSCL unstable: a 1% acoustic pulse grows without bound in a box of generated tetrahedra with symmetry walls, and in a Delaunay tetrahedral mesh. Vertex neighbors are not used everywhere because their one-sided stencils at boundaries break the exact one-dimensionality of flows along aligned quadrilaterals.
-    - Limiter: Barth-Jespersen ([Barth & Jespersen 1989](../references.md#barth-jespersen-1989)) or Venkatakrishnan ([Venkatakrishnan 1995](../references.md#venkatakrishnan-1995)).
-    - Faces whose density or pressure would be non-positive fall back to first order.
-- **TENO-E** ([Liang, Shyy & Fu 2025](../references.md#liang-shyy-fu-2025), extending TENO, [Fu, Hu & Adams 2016](../references.md#fu-hu-adams-2016); see [TENO-E details](teno_e.md)):
-    - k-exact least squares ([Barth & Frederickson 1990](../references.md#barth-frederickson-1990)) in the cell-scaled frame $\boldsymbol{\xi} = (\mathbf{x} - \mathbf{x}_i)/h_i$, $h_i = \lvert\Omega_i\rvert^{1/d}$, with a zero-mean monomial basis; orders 3 to 6 on every 2D and 3D cell type.
-    - Stencils:
-        - One large central stencil of about `stencil_factor` (2) times as many cells as coefficients, grown until its Lebesgue constant at the face quadrature points is at most 10 (2D) or 4 (3D). It never splits equidistant candidates, and in 3D ranks them in a metric of the local mesh spacing on strongly anisotropic cells.
-        - One degree-2 sector stencil per face.
-        - Mirror images of cells across straight boundary lines and planes, carrying the boundary condition's ghost state; none across curved walls, where the central degree is capped at 3 instead.
-    - Smooth cells, as judged by a density-jump variance indicator, use the high-order polynomial on the conservative variables.
-    - Troubled cells select stencils per characteristic variable at each face, using an adaptive cutoff; `bound_preserving` limits their density and pressure.
-
-## Riemann solvers
-
-| Solver | Description |
-|---|---|
-| Rusanov | [Rusanov 1962](../references.md#rusanov-1962) |
-| HLL | [Harten, Lax & van Leer 1983](../references.md#harten-lax-van-leer-1983), with Einfeldt wave speeds ([Einfeldt 1988](../references.md#einfeldt-1988); [Einfeldt et al. 1991](../references.md#einfeldt-1991)) |
-| HLLC | [Toro, Spruce & Speares 1994](../references.md#toro-spruce-speares-1994), with the same Einfeldt wave speeds |
-| Roe | [Roe 1981](../references.md#roe-1981), with Harten's entropy fix ([Harten 1983](../references.md#harten-1983)) |
-| RHLL | [Nishikawa & Kitamura 2008](../references.md#nishikawa-kitamura-2008), a rotated hybrid: HLL along the velocity-difference direction, Roe across it. Blended toward HLL along the face normal by the pressure jump across the face, with the rotated flux's weight `min(p_l / p_r, p_r / p_l)^3` (the pressure weight of AUSMPW+, [Kim, Kim & Rho 2001](../references.md#kim-kim-rho-2001)): on tetrahedra the rotation otherwise turns HLL toward the shock normal on every face that crosses a shock, which grows a carbuncle on the stagnation line of blunt bodies with MUSCL or TENO (#80). Contacts and shear layers carry no pressure jump and keep the rotated flux. Carbuncle-free, except at a shock at rest on cell faces ([below](#stationary-shocks-on-cell-faces)). |
-
-All five also solve gas mixtures, on each side's frozen `cp / cv` and energy
-offset ([chemistry design](../design/chemistry.md#riemann-solvers)). The
-mixture Roe solver ([Glaister 1988](../references.md#glaister-1988);
-[Shuen, Liou & van Leer 1990](../references.md#shuen-liou-van-leer-1990)) lets the
-contact, shear and composition waves, which all move with the flow, carry
-the whole jump of the conservative variables left by the two acoustic waves.
-That makes it exact at contacts between different gases for any averaged
-sound speed, and it reduces to the single-gas Roe solver for one gas.
-
-### Stationary shocks on cell faces
+## Stationary shocks on cell faces
 
 The Roe average of the two sides of a normal shock at rest is exactly sonic.
 On a face that holds such a shock, the Einfeldt left wave speed
@@ -333,7 +218,7 @@ worth adopting (#244); all were measured on the setup above:
   0.3 `a_Roe`): the shock at rest still grows a carbuncle, to 0.08-0.25 with
   RHLL and up to 0.2 with HLL.
 
-### Low-Mach correction
+## Low-Mach correction
 
 Upwind fluxes damp the jump of the reconstructed velocity across a face at the
 sound speed. As the Mach number falls, that dissipation does not vanish
@@ -343,11 +228,10 @@ vortical flows. On the Taylor-Green vortex at $64^3$ (full-box equivalent),
 TENO5 reaches its dissipation peak two time units early, and the resolved
 enstrophy is a third lower.
 
-Mallard follows [Thornber et al. (2008)](../references.md#thornber-2008). Before the
-Riemann solver, the velocity jump across each interior face is scaled by
-`z = min(1, max(M_L, M_R, M_cut))`, and its mean is kept. Supersonic faces
-(`z = 1`) are untouched, and density, pressure and the Riemann solver itself
-are unchanged.
+Mallard follows [Thornber et al. (2008)](../references.md#thornber-2008):
+before the Riemann solver, the velocity jump across each interior face is
+scaled by `z = min(1, max(M_L, M_R, M_cut))`, and its mean is kept
+([Finite-volume discretization and reconstruction](../theory/finite_volume.md#low-mach-correction)).
 
 The cutoff `M_cut` (`[numerics] low_mach_cutoff`, default 0.1) keeps some
 acoustic damping in gas nearly at rest, like the cutoff Mach number of
@@ -368,52 +252,6 @@ cutoff 0.01 gains 1%, and without the correction it is 23% low. Halving dx
 and dz brings HLLC to within 1% of the reference; the `hybrid` convective
 flux does so on the original mesh (0.9% numerical dissipation, wall shear 2%
 high).
-
-## Boundary conditions
-
-Every boundary condition is imposed weakly through an exterior state passed to
-the Riemann solver.
-
-- **Symmetry and slip walls**: reflect the normal velocity.
-- **No-slip walls** (viscous): reflect the full velocity relative to the wall velocity, and use one-sided wall gradients for the viscous flux.
-- **Periodic boundaries**: no ghost states; the paired zones are joined into interior faces whose second cell is translated next to the first (see `docs/design/periodic.md`), so every scheme treats the seam as interior.
-- **Characteristic far field**: the outgoing Riemann invariant comes from the interior and the incoming one from the free stream ([Blazek 2015](../references.md#blazek-2015)).
-- **Transmissive boundaries**: take the exterior state from an *image face*, the interior face reached by translating the boundary face inward by the depth of the boundary cell (by one cell where that lands mid-cell, as at a pyramid's apex), or where no face lies there (unstructured triangles and tetrahedra) the image cell's reconstruction polynomial at the translated quadrature points. This is exactly what an interior face sees for a solution that does not vary normal to the boundary. Gradient stencils continue across `extrapolation` boundaries the same way, through the image cells.
-    - A zero-gradient copy of the boundary cell is not used, because at inflow boundaries it feeds the cell back to itself.
-    - On triangles, where boundary-cell centroids are offset from the face, the copy creates an O(1) mass imbalance at every moving shock.
-    - The image cell's average instead of its polynomial is first order against TENO-E's interior state; on unstructured triangles it amplified round-off at a subsonic inflow to vacuum states.
-- **Characteristic boundaries** (`outlet_pressure` with `nscbc`, `inlet_state` with `nscbc`): outgoing waves come from the interior and the incoming acoustic wave from the face's own pressure and normal velocity, advanced each step by the LODI relations of [Poinsot & Lele (1992)](../references.md#poinsot-lele-1992) with relaxation toward a target and the transverse terms of [Lodato, Domingo & Vervisch (2008)](../references.md#lodato-2008); see `docs/design/nscbc.md`. An inlet's target velocity is per face and may carry synthetic turbulence: the digital filter of [Klein et al. (2003)](../references.md#klein-2003) with the Reynolds stress of [Lund et al. (1998)](../references.md#lund-1998), entering through the incoming wave as [Guézennec & Poinsot (2009)](../references.md#guezennec-poinsot-2009) propose; see `docs/design/synthetic_inflow.md`. MUSCL boundary cells reconstruct without the ghosts across them: the zero normal gradient of a ghost leaves a jump at the cell's inner face, which the low-Mach correction turns into a reflected acoustic wave (15 to 34% of a normal pulse through `extrapolation`, with MUSCL or TENO).
-
-## Viscous fluxes
-
-- Cell gradients come from a weighted least-squares quadratic fit ([Barth & Frederickson 1990](../references.md#barth-frederickson-1990)) over the vertex neighbors and the cell's boundary ghosts. A linear fit is only first-order accurate on one-sided boundary stencils and on triangles, where its errors cancel only in the interior of regular meshes.
-- Across `outlet_extrapolation` boundaries the vertex neighbors continue beyond the boundary through the image cells, as across a periodic seam, instead of a ghost: one-sided stencils on tetrahedra made a channel with extrapolation sides first order and drove a cross flow.
-- Face gradients of velocity and temperature average the two cell gradients. They are then corrected along the face normal so that their component along the line between the cell centroids matches the direct difference ([Diskin et al. 2010](../references.md#diskin-2010)).
-- Transmissive faces take the face values and gradients of their image face, as the convective flux does.
-- With `viscous_gradients = "reconstruction"` (TENO4 or higher, single gas, planar), interior faces between two cells TENO finds smooth take, at each face quadrature point, the mean of the gradients of the two cells' central polynomials plus Nishikawa's damping of the jump of their values, $\nabla q_f = \tfrac{1}{2}(\nabla q_0 + \nabla q_1) + \tfrac{4}{3}\,(q_1 - q_0)\,\mathbf{n} / \lvert \mathbf{d} \cdot \mathbf{n} \rvert$ with $\mathbf{d}$ between the cell centers ([Nishikawa 2010](../references.md#nishikawa-2010)), and integrate the stress and heat flux with the convective flux's Gauss rule. A degree-$k$ polynomial gives face gradients of order $k$. The polynomials are those of the conservative variables; $\nabla \mathbf{u}$ and $\nabla T$ follow from them and the face values by the chain rule. Faces next to a troubled cell or a cell whose polynomial is inadmissible at a face point (its face values are then its mean), and boundary faces, keep the least-squares gradients above. The operator is stiffer than the compact one (1D symbol up to $8.2/h^2$ against $4/h^2$), so the viscous term of the time-step limit is multiplied by 2.05. Each cell's coefficients are stored once per stage (in the unscaled frame, $N_k \times (d + 2)$ values per cell), and the halo cells next to partition faces receive theirs from their owners.
-- Stress follows the Stokes hypothesis; heat flux uses a constant Prandtl number. Viscosity is constant, follows Sutherland's law ([Sutherland 1893](../references.md#sutherland-1893)) or a power law.
-
-## Axisymmetric flows
-
-With `[physics] axisymmetric = true`, cells are integrated over their solids
-of revolution about the x axis (per radian): r-weighted cell averages,
-revolved volumes and face areas, and the radial momentum source
-`int (p - tau_thetatheta) dA`, made high order from TENO's polynomials. TENO's
-least squares fit r-weighted averages, and second-order operators work at
-r-weighted centroids. See [the design notes](../design/axisymmetric.md).
-
-## Lagrangian particles
-
-Particles are a block of the integrator's state, advanced by every
-Runge-Kutta method at its order with the flow. The gas at a particle is the
-TENO polynomial of its cell (order $k$ for TENO of order $k$, a linear
-least-squares fit elsewhere), every stage reading the cell the particle
-started the step in; relaxations faster than the step are integrated
-exponentially, exactly for a gas velocity linear in time over it; particles
-are located by walking across face planes, bounce at the time within the
-step at which they reach a wall, and migrate between ranks bit for bit. See
-[Numerical methods for particles](particles.md), and the measured orders in
-the [verification manual](../verification/index.md#lagrangian-particles).
 
 ## Known limitations
 

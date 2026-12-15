@@ -60,13 +60,86 @@ $$
 
 Its trajectory is a pathline of the flow: in a steady flow, a streamline.
 
+### Subgrid dispersion
+
+In an LES, $\mathbf{u}$ is the filtered velocity, and a tracer that moves with
+it alone misses the subgrid eddies. With `subgrid_dispersion`, a tracer moves
+with $\mathbf{u} + \mathbf{u}'$, its subgrid velocity $\mathbf{u}'$ an
+Ornstein-Uhlenbeck process, the simplest Langevin model
+([Pope 2000](../references.md#pope-2000), §12.3), in each component:
+
+$$
+\begin{equation}
+\mathrm{d}u'_i = -\frac{u'_i}{T}\,\mathrm{d}t + \sqrt{\frac{2\sigma^2}{T}}\,\mathrm{d}W_i,
+\qquad
+\sigma^2 = \frac{2}{3}k,
+\qquad
+T = \frac{\nu_t}{Sc_t\,\sigma^2},
+\label{eq:subgrid-dispersion}
+\end{equation}
+$$
+
+with $W_i$ independent Wiener processes. Its variance $\sigma^2$ is that of
+isotropic subgrid turbulence of kinetic energy
+$k = (\nu_t / (C_k \Delta))^2$, from the eddy viscosity $\nu_t$ of the cell
+and its filter width $\Delta$ (those of `[les]`) and $C_k = 0.094$, the
+constant of $\nu_t = C_k \Delta \sqrt{k}$ for a Kolmogorov spectrum cut at
+$\Delta$ with Lilly's Smagorinsky constant ([Pope 2000](../references.md#pope-2000), §13.4). Its time scale
+$T = 3 C_k \Delta / (2 Sc_t \sqrt{k})$ makes the long-time diffusivity of a
+cloud, $\sigma^2 T$ ([Taylor 1922](../references.md#taylor-1922)), the subgrid
+diffusivity $\nu_t / Sc_t$ that `[les]` gives the resolved scalars, so that
+tracers seeded with a scalar spread as it does. Over a time $t$ from
+$\mathbf{u}' = 0$, the variance of a tracer's displacement per component is
+
+$$
+\begin{equation}
+\langle x'^2 \rangle = \sigma^2 T^2 \left( \frac{2t}{T} - 3 + 4 e^{-t/T} - e^{-2t/T} \right),
+\label{eq:subgrid-variance}
+\end{equation}
+$$
+
+ballistic, $\frac{2}{3} \sigma^2 t^3 / T$, for $t \ll T$, and diffusive,
+$2 (\nu_t / Sc_t) t$, for $t \gg T$.
+
+Over each step $h$, Mallard samples the new $\mathbf{u}'$ and the
+displacement it adds jointly from their exact Gaussian distribution given
+the step's start ([Gillespie 1996](../references.md#gillespie-1996)), with
+$a = e^{-h/T}$:
+
+$$
+\begin{aligned}
+u'_i(t + h) &= a\,u'_i + \sigma\sqrt{1 - a^2}\;z_i, \\
+\delta x_i &= T (1 - a)\,u'_i + T \tanh\frac{h}{2T}\;\sigma\sqrt{1 - a^2}\;z_i + \sigma T \sqrt{r}\;z'_i, \\
+r &= \frac{2h}{T} - 3 + 4a - a^2 - \frac{(1 - a)^3}{1 + a},
+\end{aligned}
+$$
+
+$z_i$, $z'_i$ independent standard normal numbers ($r$ from its series
+$\tau^3/6 - \tau^5/60 + 17\tau^7/10080$, $\tau = h/T$, below $\tau = 0.05$, where
+the closed form cancels). The statistics of eq. $\eqref{eq:subgrid-variance}$
+therefore hold whatever $h / T$, with $\nu_t$ and $\Delta$ of the tracer's
+cell at the step's start. The integrator advances
+$\mathbf{u}'$ and the position with these increments as constant rates
+$\delta x_i / h$ and $(u'_i(t+h) - u'_i) / h$ over its stages, which every
+Runge-Kutta method integrates exactly. The normal numbers are Box-Muller
+transforms of the counter-based uniforms of the injectors
+([Injection](#injection)), keyed by `seed`, the tracer's id and the count of
+steps taken, which restart files carry, so they do not depend on the ranks,
+the thread schedule or a restart.
+
+The model is that of homogeneous turbulence: with $k$ varying in space it
+lacks the drift of [Thomson (1987)](../references.md#thomson-1987)'s
+well-mixed condition, so tracers gather slowly where $\nu_t$ is low. Inertial
+particles, which see the subgrid velocity along their own paths, are not
+covered.
+
 ### Solid particles
 
 A solid particle has a velocity $\mathbf{v}$ of its own, set by the forces
 on it. Of the Maxey-Riley equation for a small sphere in a nonuniform flow
 ([Maxey & Riley 1983](../references.md#maxey-riley-1983)), Mallard keeps the
-drag, gravity and buoyancy always, and adds the pressure-gradient,
-added-mass and Saffman lift forces on request (`forces`). Per unit particle
+drag, gravity, and buoyancy always, and adds the pressure-gradient,
+added-mass, Saffman lift, and thermophoretic forces on request (`forces`). Per unit particle
 volume $V_p = \pi d^3 / 6$,
 
 $$
@@ -76,7 +149,8 @@ $$
 + \underbrace{\rho_p\,\mathbf{g}}_{\text{gravity}}
 + \underbrace{\mathbf{f}_b}_{\text{buoyancy}}
 + \underbrace{C_A\left(\rho\,\mathbf{g}_s - \nabla p\right)}_{\text{added mass}}
-+ \underbrace{\mathbf{f}_L}_{\text{lift}}, \qquad
++ \underbrace{\mathbf{f}_L}_{\text{lift}}
++ \underbrace{\mathbf{f}_T}_{\text{thermophoresis}}, \qquad
 \frac{\mathrm{d}\mathbf{x}_p}{\mathrm{d}t} = \mathbf{v},
 \label{eq:momentum}
 \end{equation}
@@ -107,7 +181,7 @@ $$
 \frac{\mathrm{d}\mathbf{v}}{\mathrm{d}t} = \frac{\mathbf{u}(\mathbf{x}_p, t) - \mathbf{v}}{\tau} + \mathbf{a},
 \qquad
 \tau = \frac{(\rho_p + C_A\rho)\, d^2}{18\,\mu f(Re_p, \dots)}, \qquad
-\mathbf{a} = \frac{\rho_p\,\mathbf{g} + \mathbf{f}_b + C_A(\rho\,\mathbf{g}_s - \nabla p) + \mathbf{f}_L}{\rho_p + C_A\rho},
+\mathbf{a} = \frac{\rho_p\,\mathbf{g} + \mathbf{f}_b + C_A(\rho\,\mathbf{g}_s - \nabla p) + \mathbf{f}_L + \mathbf{f}_T}{\rho_p + C_A\rho},
 \label{eq:solid}
 \end{equation}
 $$
@@ -370,6 +444,40 @@ scales as $(\rho/\rho_p)^{1/2}$ relative to the drag at fixed $Re_G$, so it
 matters for particles near walls in boundary layers and in strong shear
 layers.
 
+### Thermophoresis
+
+Gas molecules arriving from the hotter side carry more momentum than those
+from the colder side, which pushes a particle down the temperature gradient.
+`"thermophoresis"` adds the force of
+[Talbot et al. 1980](../references.md#talbot-1980), which spans the
+continuum and free-molecular limits:
+
+$$
+\begin{equation}
+\mathbf{F}_T = -6\pi d\,\mu\nu\,
+\frac{C_s\,(K + C_t\,Kn)}{(1 + 3 C_m Kn)(1 + 2K + 2 C_t Kn)}\,\frac{\nabla T}{T}, \qquad
+\mathbf{f}_T = \frac{\mathbf{F}_T}{V_p},
+\label{eq:thermophoresis}
+\end{equation}
+$$
+
+with $\nu = \mu / \rho$, the conductivity ratio $K = k / k_p$ of the gas
+($k = \mu c_p / Pr$) and the particle (`conductivity`), the Knudsen number
+$Kn = 2\lambda / d$ of the mean free path
+$\lambda = \nu \sqrt{\pi / (2 R T)}$, $C_s = 1.17$, $C_t = 2.18$ and
+$C_m = 1.14$. The gradient $\nabla T / T = \nabla p / p - \nabla\rho / \rho$
+comes from the cell's least-squares gradients of $p$ and $\rho$. Against
+Stokes drag the force gives the thermophoretic velocity
+$-2 C_s \nu (K + C_t Kn) / ((1 + 3 C_m Kn)(1 + 2K + 2 C_t Kn))\,\nabla T / T$;
+against the free-molecular drag of `"singh"` it tends to
+$-0.553\,\nu\nabla T / T$ at large $Kn$, within 3% of Waldmann's kinetic-theory
+$-0.538\,\nu\nabla T / T$ for diffuse reflection. Use `"singh"` drag with it
+for particles near the mean free path, where the slip of the gas at the
+surface matters to both. The thermophoretic velocity depends little on the
+diameter, while the settling velocity grows as $d^2$: thermophoresis
+matters for small particles in strong temperature gradients, such as soot
+and dust near cooled or heated walls.
+
 ### Forces left out
 
 - The **Basset history force**, the viscous memory of the particle's past
@@ -377,8 +485,8 @@ layers.
   of order 1 and rapidly accelerating particles, and is small for heavy
   particles in gas ([Crowe et al. 2011](../references.md#crowe-2011)).
 - The **Magnus lift** of a rotating sphere: particles have no rotation.
-- **Thermophoresis**, **Brownian motion** and electrostatic forces, which
-  matter for sub-micron particles.
+- **Brownian motion** and electrostatic forces, which matter for sub-micron
+  particles.
 - **Collisions** between particles and the forces of other particles' wakes
   (dense suspensions).
 

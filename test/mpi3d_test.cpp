@@ -413,6 +413,10 @@ TEST(MPI3DTest, SyntheticTurbulenceInletMatchesSerialWithAndWithoutStepGraphs) {
                   "[boundaries.turbulence]\nreynolds_stress = [0.004, 0.002, 0.002, -0.001, 0.0, 0.0]\n"
                   "length_scale = [0.3, 0.15, 0.1]\n");
     expect_matches_serial_with_and_without_step_graphs(input);
+    // The solenoidal field: B-splines of four planes, and a zero net flux of the potential's derivatives
+    const std::string scales = "length_scale = [0.3, 0.15, 0.1]\n";
+    input.replace(input.find(scales), scales.size(), scales + "solenoidal = true\n");
+    expect_matches_serial_with_and_without_step_graphs(input);
 }
 
 TEST(MPI3DTest, PeriodicZonePairsOfAGmshMeshMatchSerial) {

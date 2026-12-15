@@ -113,7 +113,7 @@ void Solver::start_run() {
                 update_cell_W();
                 particles->start_from_gas(W_cells, *face_reconstruction, viscous_gradient(), viscous_gradients);
             }
-            if (particles) particles->start_injection(static_cast<double>(t));
+            if (particles) particles->start_injection(static_cast<double>(t), state().flow, nccl_exchange);
             settle_injected_particles();
             // The first step's calc_dt starts its reconstruction: one started here would be discarded, and its
             // troubled-cell measure would show in the start's output
@@ -221,7 +221,7 @@ void Solver::advance_once() {
         return;
     }
     // Acted on by every rank after the next step, whose time-step reduction carries it
-    if (t_wall_stop && timer.seconds() >= double(*t_wall_stop)) run_control::request(run_control::WALL_TIME);
+    if (triggers.wall_due(timer.seconds())) run_control::request(run_control::WALL_TIME);
     const Kokkos::Timer step_timer;
     calc_dt();
     take_step();
@@ -317,18 +317,9 @@ void Solver::after_step(const Kokkos::Timer & step_timer, const double capture_b
 RunEnd Solver::stop_reason() const {
     if (!control_stop.empty()) return control_stop;
     if (!trigger_stop.empty()) return trigger_stop;
-    if (n_steps && step >= *n_steps) return {"finished", "n_steps", "n_steps = " + logging::count(*n_steps) + " reached"};
-    // Within round-off: an output time n * time_interval that rounds just below t_stop lands there
-    if (t_stop && t >= t_stop_reached()) {
-        return {"finished", "t_stop", "t_stop = " + logging::real(double(*t_stop)) + " reached"};
-    }
-    if (wall_time_reached && t_wall_stop) {
-        return {"wall_time_limit", "", "t_wall_stop = " + logging::duration(double(*t_wall_stop)) + " reached"};
-    }
+    if (const auto limit = triggers.reached(step, t, wall_time_reached)) return {limit->outcome, limit->cause, limit->reason};
     return {};
 }
-
-rtype Solver::t_stop_reached() const { return *t_stop - precision_tol(1e-9, 1e-5) * *t_stop; }
 
 bool Solver::state_needed() const {
     if (!stop_reason().empty() || checkpoint_requested || step % check_interval == 0) return true;
@@ -394,8 +385,9 @@ void Solver::take_step() {
         particles->remove_evaporated(state(), [this](const State & s) { halo.exchange(s); });
         particles->relocate();
         particles->migrate();
-        particles->inject(t + dt);
+        particles->inject(t + dt, state().flow, nccl_exchange);
         settle_injected_particles();
+        if (particles->sort_due(step + 1)) particles->sort();
     }
     if (double_flux) {
         cells_frozen = false;

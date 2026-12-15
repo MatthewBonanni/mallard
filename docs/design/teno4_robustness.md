@@ -13,7 +13,7 @@ an undershoot where shocks start from a corner remains:
 | Failure at order 4 | Issue |
 |---|---|
 | An outgoing acoustic wave amplified on a stretched O-grid (cylinder) | [#975](https://github.com/MatthewBonanni/mallard/issues/975) |
-| Growing acoustic modes on graded hexahedra (from 5% cell-to-cell grading; also order 6) | [#1232](https://github.com/MatthewBonanni/mallard/issues/1232) |
+| Growing acoustic modes on graded hexahedra (from 11% cell-to-cell grading; order 6 from 5%) | [#1232](https://github.com/MatthewBonanni/mallard/issues/1232) |
 
 ## Setup
 

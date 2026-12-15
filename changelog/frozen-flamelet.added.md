@@ -1,1 +1,0 @@
-- Inert flamelet runs: `[chemistry] enabled = false` with `gas = "flamelet"` drops the table's source of the progress variable, so `Z` and `C` mix as passive scalars with the table's thermodynamics and transport; `mallard list models` lists it as `frozen_flamelet` (#1701).

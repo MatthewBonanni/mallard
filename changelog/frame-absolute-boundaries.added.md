@@ -1,0 +1,1 @@
+- `frame = "absolute"` on walls, `inlet_state` (without `nscbc`) and `farfield` gives their velocity in the laboratory frame of a rotating `[frame]`, converted at each face to `u - Omega x r`: a wall at rest in the laboratory needs `frame = "absolute"` and no expression (#1690).

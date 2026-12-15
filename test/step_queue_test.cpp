@@ -1043,6 +1043,57 @@ TEST(StepQueueTest, ProbesOfIsosurfacesCutOnTheDeviceAreStagedWithoutStoppingThe
     EXPECT_EQ(run_case("isosurface_cuts", c, 3).queued, run_case("bare", bare, 3).queued);
 }
 
+TEST(StepQueueTest, ProbesOfMovingSurfacesAreTheSameWhenTheHostExtractsThemAtTheirWrites) {
+    // A sphere's surface (2D: a circle) leaving the box, extracted by the host at each write and sample; the
+    // queue stops at those and its outputs are the unqueued run's
+    const std::string shell = "{type = \"sphere\", center = " + vector_of("0.5 + 10 * t", "0.5", "0.2") +
+                              ", radius = 0.3, filled = false}";
+    Case c;
+    c.run = "n_steps = 24\ncfl = 0.5\n";
+    c.extra = "check_interval = 1000\n"
+              "[[probes]]\nname = \"shell\"\nregion = " + shell + "\nfields = [\"RHO\", \"MASS_FLUX\"]\ninterval = 3\n"
+              "sampling = \"point\"\nreductions = [\"integral\", \"mean\", \"max\"]\nreductions_file = \"{dir}/shell.csv\"\n"
+              "[[probes]]\nname = \"mean_shell\"\nregion = " + shell + "\nfields = [\"RHO\", \"P\"]\naverage = true\n"
+              "interval = 5\nreductions = [\"integral\", \"mean\"]\nreductions_file = \"{dir}/mean_shell.csv\"\n"
+              "[statistics]\ninterval = 2\nt_start = 0.01\n";
+    c.distributed = comm::size() > 1;
+    const Outcome o = expect_queue_invariant("moving_surfaces", c);
+    if (comm::is_root()) {
+        EXPECT_GT(std::count(o.files.at("shell.csv").begin(), o.files.at("shell.csv").end(), '\n'), 8);
+        EXPECT_GT(std::count(o.files.at("mean_shell.csv").begin(), o.files.at("mean_shell.csv").end(), '\n'), 4);
+    }
+}
+
+TEST(StepQueueTest, ProbesOfClippedIsosurfacesAreCutOnTheDeviceWithoutStoppingIt) {
+    // The isobar's mass flux above a line and outside the hot side's condition, and point values of it flipped and
+    // joined with another isobar: cut and sampled by the device, then cut again by the host from the levels it staged
+    const std::string iso = "{type = \"isosurface\", field = \"P\", value = 1.25}";
+    const std::string above = std::string("{type = \"") + (N_DIM == 2 ? "rectangle" : "box") +
+                              "\", center = " + point_of("0.5", "0.75", "0.2") + ", size = " + point_of("2", "0.5", "1") + "}";
+    Case c;
+    c.run = "n_steps = 24\ncfl = 0.5\n";
+    c.extra = "check_interval = 1000\n"
+              "[[probes]]\nname = \"clipped\"\nregion = {type = \"difference\", regions = [{type = \"intersection\", "
+              "regions = [" + iso + ", " + above + "]}, {type = \"where\", condition = \"x > 0.55\"}]}\n"
+              "fields = [\"MASS_FLUX\", \"MEAN_P\"]\ninterval = 3\nreductions = [\"integral\", \"max\"]\n"
+              "reductions_file = \"{dir}/clipped.csv\"\n"
+              "[[probes]]\nname = \"pieces\"\nregion = {type = \"union\", regions = [{type = \"isosurface\", field = \"P\", "
+              "value = 1.25, flip = true}, {type = \"isosurface\", field = \"P\", value = 1.4}]}\nfields = [\"RHO\", \"U\"]\n"
+              "sampling = \"point\"\ninterval = 4\naverage = true\nreductions = [\"integral\", \"min\"]\n"
+              "reductions_file = \"{dir}/pieces.csv\"\n"
+              "[statistics]\ninterval = 2\nt_start = 0.01\nfields = [\"P\"]\n";
+    c.distributed = comm::size() > 1;
+    const Outcome o = expect_queue_invariant("clipped_isosurfaces", c);
+    if (comm::is_root()) {
+        for (const char * f : {"clipped.csv", "pieces.csv"}) {
+            EXPECT_GT(std::count(o.files.at(f).begin(), o.files.at(f).end(), '\n'), 4) << f;
+        }
+    }
+    Case bare = c;
+    bare.extra = "check_interval = 1000\n[statistics]\ninterval = 2\nt_start = 0.01\nfields = [\"P\"]\n";
+    EXPECT_EQ(run_case("clipped_isosurfaces", c, 3).queued, run_case("bare", bare, 3).queued);
+}
+
 TEST(StepQueueTest, ProbesOfMovingRegionsOutgrowingTheirStagingStopTheDevice) {
     // A disk (sphere) growing from a corner covers more cells than its staging holds, at first on the ranks that
     // own the corner alone: every rank's host writes those steps and the device stages it anew
@@ -2195,7 +2246,9 @@ ExampleOutcome run_example(const ExampleCase & c, const int depth) {
     o.t = solver.get_time();
     o.rejected = solver.get_rejected_steps();
     o.queued = solver.get_queued_steps();
-    o.host_steps = migrates_particles(solver);
+    // The host writes [[particles.crossings]] after every step, so none runs ahead of it
+    o.host_steps = migrates_particles(solver) ||
+                   (solver.get_particles() && !solver.get_particles()->crossing_files().empty());
     std::ifstream in(log);
     for (std::string line; std::getline(in, line);) {
         const json::Value v = json::parse(line);

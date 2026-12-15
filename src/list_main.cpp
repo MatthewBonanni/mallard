@@ -436,7 +436,10 @@ int list_models_main(const cli::Args & args) {
     return 0;
 }
 
-int list_templates_main(const cli::Args &) { return case_template::new_case({}, true, false, false); }
+int list_templates_main(const cli::Args & args) {
+    if (const int e = format_error(args, "list templates")) return e;
+    return case_template::list_templates(json_format(args));
+}
 
 json::Value general_key_catalog() {
     for (const std::filesystem::path & dir : data_dirs()) {
@@ -505,6 +508,13 @@ std::string key_default(const json::Value & k) {
     if (const json::Value * d = k.find("default")) return d->string;
     if (const json::Value * u = k.find("unset")) return "unset: " + u->string;
     std::string out;
+    if (const json::Value * by = k.find("default_by")) {
+        const json::Value & defaults = (*by)["defaults"];
+        for (const std::string & value : defaults.keys()) {
+            out += (out.empty() ? "by " + (*by)["key"].string + ": " : ", ") + value + " " + defaults[value].string;
+        }
+        return out;
+    }
     if (const json::Value * by_dim = k.find("defaults_by_dim")) {
         for (const std::string & dim : by_dim->keys()) {
             out += (out.empty() ? "" : ", ") + dim + "D: " + (*by_dim)[dim].string;

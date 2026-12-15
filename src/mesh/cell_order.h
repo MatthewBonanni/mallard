@@ -23,17 +23,62 @@
 #include "input.h"
 #include "structured_blocks.h"
 
-/** @brief The nodes of every cell (CSR: cell c holds nodes[offsets[c]] to nodes[offsets[c + 1] - 1]). */
+/**
+ * @brief The faces of a polyhedral cell: each face's node count, then its nodes
+ *        as positions in the cell's node list, ordered so that the right-hand
+ *        normal points out of the cell: [n, i_0, ..., i_{n-1}, n, ...]. Empty
+ *        for tetrahedra, pyramids, prisms and hexahedra, whose faces follow from
+ *        their node order (cell_local_faces).
+ */
+using PolyhedronFaces = std::span<const uint32_t>;
+
+/** @brief The faces of a polyhedron, each as a span of local node positions. */
+inline std::vector<std::span<const uint32_t>> polyhedron_face_list(PolyhedronFaces faces) {
+    std::vector<std::span<const uint32_t>> out;
+    for (size_t k = 0; k < faces.size(); k += faces[k] + 1) out.push_back(faces.subspan(k + 1, faces[k]));
+    return out;
+}
+
+/**
+ * @brief The nodes of every cell (CSR: cell c holds nodes[offsets[c]] to
+ *        nodes[offsets[c + 1] - 1]) and, if some cells are polyhedra, the faces
+ *        of every cell (CSR, empty for the other cells): a polyhedron's nodes are
+ *        its distinct corners.
+ */
 struct CellNodes {
     std::vector<uint32_t> offsets{0};
     std::vector<uint32_t> nodes;
+    std::vector<uint32_t> polyhedron_offsets;  // empty without polyhedra
+    std::vector<uint32_t> polyhedron_faces;
 
     uint32_t size() const { return static_cast<uint32_t>(offsets.size() - 1); }
     std::span<const uint32_t> operator[](uint32_t c) const { return {nodes.data() + offsets[c], offsets[c + 1] - offsets[c]}; }
+    PolyhedronFaces polyhedron(uint32_t c) const {
+        if (polyhedron_offsets.empty()) return {};
+        return {polyhedron_faces.data() + polyhedron_offsets[c], polyhedron_offsets[c + 1] - polyhedron_offsets[c]};
+    }
+    bool is_polyhedron(uint32_t c) const { return !polyhedron(c).empty(); }
     template <typename Range>
     void add(const Range & cell) {
         nodes.insert(nodes.end(), std::begin(cell), std::end(cell));
         offsets.push_back(static_cast<uint32_t>(nodes.size()));
+        if (!polyhedron_offsets.empty()) polyhedron_offsets.push_back(polyhedron_offsets.back());
+    }
+    template <typename Range>
+    void add_polyhedron(const Range & cell, PolyhedronFaces faces) {
+        if (polyhedron_offsets.empty()) polyhedron_offsets.assign(offsets.size(), 0);
+        nodes.insert(nodes.end(), std::begin(cell), std::end(cell));
+        offsets.push_back(static_cast<uint32_t>(nodes.size()));
+        polyhedron_faces.insert(polyhedron_faces.end(), faces.begin(), faces.end());
+        polyhedron_offsets.push_back(static_cast<uint32_t>(polyhedron_faces.size()));
+    }
+    /** @brief Append cell c of another set of cells, polyhedron or not. */
+    void append(const CellNodes & from, uint32_t c) {
+        if (from.is_polyhedron(c)) {
+            add_polyhedron(from[c], from.polyhedron(c));
+        } else {
+            add(from[c]);
+        }
     }
 };
 
