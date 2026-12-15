@@ -147,7 +147,7 @@ a coarse O-grid (`make_cylinder_mesh.py --n-theta 192 --n-r 64 --r-far 25
 | pressure drag, mean ± std over t = 30 to 60 | 0.0065 ± 0.148 | 0.0233 ± 0.023 |
 | CPU time [s] | 2,576 | 781 |
 
-At order 4 the pressure minimum travelled outward at about the sound speed
+At order 4 the pressure minimum traveled outward at about the sound speed
 with the start-up acoustic wave, and it deepened as it went: 0.58 at r = 3.3
 (t = 2.5), 0.30 at r = 7.7 (t = 9.6). The run never stopped, but its flow was
 wrong, and because 59% of the cells became troubled, order 4 cost 3.3 times
