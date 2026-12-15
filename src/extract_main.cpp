@@ -19,6 +19,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -30,6 +31,7 @@
 #include "cli.h"
 #include "commands.h"
 #include "derived_catalog.h"
+#include "distributed_mesh.h"
 #include "diagnostic_code.h"
 #include "favre_average.h"
 #include "field_units.h"
@@ -40,11 +42,14 @@
 #include "json.h"
 #include "log.h"
 #include "mesh_block.h"
+#include "node_projection.h"
 #include "output_reader.h"
 #include "parallel/binding.h"
 #include "parallel/comm.h"
+#include "partition.h"
 #include "provenance.h"
 #include "region_input.h"
+#include "region_motion.h"
 #include "remap.h"
 #include "solver/solver.h"
 
@@ -1853,6 +1858,8 @@ struct FlameRow {
     double S_c = 0.0;    // consumption speed
     double S_d = std::numeric_limits<double>::quiet_NaN();  // displacement speed, from the motion of x_f
     double u_u = 0.0, T_u = 0.0, T_b = 0.0, rho_u = 0.0, Y_u = 0.0, Y_b = 0.0;
+    // With --surface: the area of the isotherm of x_f, its projection along the direction, and S_c per unit area
+    double A_f = std::numeric_limits<double>::quiet_NaN(), A_p = A_f, S_c_surface = A_f;
 };
 
 /** @brief A profile of the flame along the direction of propagation: per row, its position and the plane means. */
@@ -2001,6 +2008,7 @@ struct FlameSummary {
     size_t S_c_samples = 0;
     double S_d = std::numeric_limits<double>::quiet_NaN(), drift = 0.0, S_d_from = 0.0;
     size_t S_d_samples = 0;
+    double A_f = 0.0, A_p = 0.0, S_c_surface = 0.0;  // means over the snapshots of S_c, with --surface
 };
 
 FlameSummary summarize(const std::vector<FlameRow> & rows, double sense) {
@@ -2013,6 +2021,9 @@ FlameSummary summarize(const std::vector<FlameRow> & rows, double sense) {
         sum += r.S_c;
         s.delta += r.delta;
         s.gradient += r.gradient;
+        s.A_f += r.A_f;
+        s.A_p += r.A_p;
+        s.S_c_surface += r.S_c_surface;
         lo = std::min(lo, r.S_c);
         hi = std::max(hi, r.S_c);
         s.S_c_samples++;
@@ -2020,6 +2031,9 @@ FlameSummary summarize(const std::vector<FlameRow> & rows, double sense) {
     s.S_c = sum / double(s.S_c_samples);
     s.delta /= double(s.S_c_samples);
     s.gradient /= double(s.S_c_samples);
+    s.A_f /= double(s.S_c_samples);
+    s.A_p /= double(s.S_c_samples);
+    s.S_c_surface /= double(s.S_c_samples);
     s.S_c_spread = hi - lo;
     s.S_d_from = t0 + 0.5 * (t1 - t0);
     std::vector<double> t, x;
@@ -2038,18 +2052,26 @@ FlameSummary summarize(const std::vector<FlameRow> & rows, double sense) {
 }
 
 /** @brief The table of the flame per snapshot, as probes write theirs: names, units, provenance, then a row each. */
-void write_flame_table(const std::vector<FlameRow> & rows, const std::string & species, const std::string & path) {
+void write_flame_table(const std::vector<FlameRow> & rows, const std::string & species, const Dimension * area,
+                       const std::string & path) {
     fs::create_directories(fs::path(path).parent_path());
     std::ofstream out(path);
-    out << "step,t,X_F,DELTA_T,DTDX_MAX,S_C,S_D,U_U,T_U,T_B,RHO_U,Y_" << species << "_U,Y_" << species << "_B\n"
-        << field_units::csv_line({dim::none, dim::time, dim::length, dim::length, dim::of(0, -1, 0, 1), dim::velocity,
-                                  dim::velocity,
-                                  dim::velocity, dim::temperature, dim::temperature, dim::density, dim::none, dim::none})
-        << "\n" << provenance::csv_comment() << "\n" << std::setprecision(std::numeric_limits<double>::max_digits10);
+    std::vector<Dimension> units = {dim::none,        dim::time,        dim::length,  dim::length, dim::of(0, -1, 0, 1),
+                                    dim::velocity,    dim::velocity,    dim::velocity, dim::temperature,
+                                    dim::temperature, dim::density,     dim::none,     dim::none};
+    out << "step,t,X_F,DELTA_T,DTDX_MAX,S_C,S_D,U_U,T_U,T_B,RHO_U,Y_" << species << "_U,Y_" << species << "_B";
+    if (area) {
+        out << ",A_F,A_P,WRINKLING,S_C_SURFACE";
+        units.insert(units.end(), {*area, *area, dim::none, dim::velocity});
+    }
+    out << "\n" << field_units::csv_line(units) << "\n" << provenance::csv_comment() << "\n"
+        << std::setprecision(std::numeric_limits<double>::max_digits10);
     for (const FlameRow & r : rows) {
         out << r.step << "," << r.t << "," << r.x_f << "," << r.delta << "," << r.gradient << "," << r.S_c << ",";
         if (std::isfinite(r.S_d)) out << r.S_d;
-        out << "," << r.u_u << "," << r.T_u << "," << r.T_b << "," << r.rho_u << "," << r.Y_u << "," << r.Y_b << "\n";
+        out << "," << r.u_u << "," << r.T_u << "," << r.T_b << "," << r.rho_u << "," << r.Y_u << "," << r.Y_b;
+        if (area) out << "," << r.A_f << "," << r.A_p << "," << r.A_f / r.A_p << "," << r.S_c_surface;
+        out << "\n";
     }
     if (!out) throw std::runtime_error("cannot write " + path);
 }
@@ -2099,6 +2121,80 @@ std::vector<double> owned_values(const output::Contents & c, const Selected & e,
     return out;
 }
 
+/** @brief A flame surface: its area and its projection along the direction of propagation (per radian if axisymmetric). */
+struct FlameSurface {
+    double area = 0.0, projected = 0.0;
+};
+
+/**
+ * @brief The mesh of the case, partitioned as the solver's, on which flame surfaces are cut: with its halo's
+ *        distribution, and the points at which the cells' linear temperature is averaged into the C0 projection.
+ */
+struct SurfaceMesh {
+    std::shared_ptr<Mesh> mesh;
+    std::unique_ptr<Distribution> dist = std::make_unique<Distribution>();
+    std::unique_ptr<node_projection::Layout> layout;
+};
+
+SurfaceMesh surface_mesh(const Input & input) {
+    Input setup(Input::table_type{});
+    for (const char * key : {"mesh", "periodic"}) {
+        if (input.contains(key)) setup.as_table()[key] = input.at(key);
+    }
+    SurfaceMesh out;
+    DistributedMesh distributed(read_mesh_block(setup), Mesh::periodic_pairs(setup));
+    distributed.distribute(partition_multijagged(distributed, comm::size()));
+    out.mesh = std::move(distributed).build_local_mesh(remap::halo_layers(1), *out.dist);
+    if (find_value_or<bool>(input, "physics", "axisymmetric", false)) out.mesh->make_axisymmetric();
+    out.layout = std::make_unique<node_projection::Layout>(*out.mesh, 1, comm::size() > 1 ? out.dist.get() : nullptr,
+                                                           false);
+    return out;
+}
+
+/**
+ * @brief The isotherm T = T_iso of the temperatures of a snapshot in global cell order: each cell's linear
+ *        temperature (its value and least-squares gradient), averaged at the mesh nodes into the C0 projection
+ *        and cut on the cells' simplices, watertight. Collective.
+ */
+FlameSurface flame_surface(const SurfaceMesh & on, const std::vector<double> & T, double T_iso, uint32_t axis) {
+    const Mesh & mesh = *on.mesh;
+    const node_projection::Layout & layout = *on.layout;
+    std::vector<double> local(mesh.n_cells);
+    for (uint32_t c = 0; c < mesh.n_cells; c++) local[c] = T[mesh.h_global_cell(c)];
+    const region::Levels levels = region::field_levels(mesh, local, T_iso);
+    const size_t n_samples = layout.sample_cells.size();
+    Kokkos::View<rtype **, Kokkos::LayoutRight> samples("flame_surface_samples", n_samples, 1);
+    const auto h_samples = Kokkos::create_mirror_view(samples);
+    for (size_t k = 0; k < n_samples; k++) {
+        const uint32_t c = layout.sample_cells[k];
+        double level = levels.values(c, 0, 0);
+        for (uint32_t d = 0; d < N_DIM; d++) {
+            level += levels.values(c, 0, 1 + d) * (layout.sample_points[k][d] - double(mesh.h_cell_coords(c, d)));
+        }
+        h_samples(k, 0) = static_cast<rtype>(level);
+    }
+    Kokkos::deep_copy(samples, h_samples);
+    Kokkos::View<double **, Kokkos::LayoutRight> averages("flame_surface_levels", layout.projection->n_groups(), 1);
+    layout.projection->begin(1);
+    layout.projection->pack(samples, layout.sample_slots, 0, 0);
+    layout.projection->average(averages, 0);
+    const auto h_averages = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), averages);
+    node_projection::Field field;
+    field.rows.assign(h_averages.data(), h_averages.data() + h_averages.size());
+    field.first = layout.first;
+    field.anchor_row = layout.anchor_row;
+    const region::Elements e = node_projection::cut(mesh, field).elements;
+    FlameSurface s;
+    for (size_t q = 0; q < e.quad_weights.size(); q++) {
+        const double w = e.quad_weights[q] * (mesh.axisymmetric ? std::max(e.quad_points[q][1], 0.0) : 1.0);
+        s.area += w;
+        s.projected += w * e.quad_normals[q][axis];
+    }
+    s.area = comm::allreduce(s.area, comm::Op::SUM);
+    s.projected = std::abs(comm::allreduce(s.projected, comm::Op::SUM));
+    return s;
+}
+
 int flame(const cli::Args & args) {
     const std::string dir = args.value_or("--output", "flame");
     const std::string report = args.value_or("--format", "text");
@@ -2117,6 +2213,7 @@ int flame(const cli::Args & args) {
     const bool reference = args.has("--reference-speed");
     const double S_ref = reference ? parse_number(args.value_or("--reference-speed", ""), "--reference-speed") : 0.0;
     if (reference && !(S_ref > 0.0)) throw UsageError("--reference-speed takes a positive speed in m/s");
+    const bool surface = args.has("--surface");
     const bool burnt_given = args.has("--burnt-temperature");
     const double T_b =
         burnt_given ? parse_number(args.value_or("--burnt-temperature", ""), "--burnt-temperature") : 0.0;
@@ -2175,9 +2272,9 @@ int flame(const cli::Args & args) {
         statistics["interval"] = Input(1);
         top["statistics"] = Input(statistics);
         solver = std::make_unique<Solver>();
-        solver->set_state_reader([&](const Mesh & mesh) {
+        solver->set_state_reader([&](const Mesh & on) {
             try {
-                return read_state(files[selected[current].file], selected[current], mesh);
+                return read_state(files[selected[current].file], selected[current], on);
             } catch (const std::exception & e) {
                 throw std::runtime_error(selected[current].snapshot.file + ": " + e.what());
             }
@@ -2195,7 +2292,11 @@ int flame(const cli::Args & args) {
         const Mesh & mesh = *solver->get_mesh();
         cells.centers = cell_centers(mesh);
         for (uint32_t c = 0; c < mesh.n_owned(); c++) cells.weights.push_back(double(mesh.h_cell_measure(c)));
+        cells.n_global = mesh.n_global_cells > 0 ? mesh.n_global_cells : mesh.n_cells;
+        cells.global.resize(mesh.n_owned());
+        for (uint32_t c = 0; c < mesh.n_owned(); c++) cells.global[c] = mesh.h_global_cell(c);
     }
+    const SurfaceMesh on = surface ? surface_mesh(input) : SurfaceMesh{};
     int32_t chosen = -1;
     if (args.has("--species")) {
         const std::string name = args.value_or("--species", "");
@@ -2261,7 +2362,23 @@ int flame(const cli::Args & args) {
             }
             const homogeneous::Profile profile =
                 homogeneous::average(cells.centers, cells.weights, {}, columns, averaged, rtol);
-            if (!comm::is_root()) continue;
+            // The isotherm of x_f, which rank 0 finds, is extracted by every rank
+            const auto measure_surface = [&](double T_mid) {
+                const double T_iso = comm::allreduce(T_mid, comm::Op::SUM);
+                std::vector<double> T;
+                if (stored) {
+                    T = output::read(files[e.file], "T", e.index);
+                } else {
+                    T.assign(cells.n_global, 0.0);
+                    for (uint32_t c = 0; c < n_owned; c++) T[cells.global[c]] = h_values(c, 0);
+                    comm::allreduce(std::span<double>(T), comm::Op::SUM);
+                }
+                return flame_surface(on, T, T_iso, axis);
+            };
+            if (!comm::is_root()) {
+                if (surface) measure_surface(0.0);
+                continue;
+            }
             const size_t n = profile.rows();
             FlameProfile p;
             p.x = profile.coords;
@@ -2285,6 +2402,13 @@ int flame(const cli::Args & args) {
             FlameRow r = flame_of(p, static_cast<uint32_t>(chosen), T_b);
             r.step = e.step;
             r.t = t;
+            if (surface) {
+                const FlameSurface f = measure_surface(0.5 * (r.T_u + r.T_b));
+                if (!(f.area > 0.0)) throw std::runtime_error("the isotherm of X_F crosses no cell");
+                r.A_f = f.area;
+                r.A_p = f.projected;
+                r.S_c_surface = r.S_c * f.projected / f.area;
+            }
             rows.push_back(r);
             n_rows = n;
             sense = p.T.front() <= p.T.back() ? -1.0 : 1.0;
@@ -2305,7 +2429,9 @@ int flame(const cli::Args & args) {
     const FlameSummary s = summarize(rows, sense);
     const std::string & burnt = species[static_cast<size_t>(chosen)];
     const std::string path = under(dir, args.value_or("--name", "flame") + ".csv");
-    write_flame_table(rows, burnt, path);
+    const bool axisymmetric = surface && on.mesh->axisymmetric;
+    const Dimension area = dim::of(0, axisymmetric ? 2 : N_DIM - 1, 0);
+    write_flame_table(rows, burnt, surface ? &area : nullptr, path);
     const auto error = [&](double v) { return 100.0 * (v / S_ref - 1.0); };
     const std::string fresh_end = std::string(sense < 0.0 ? "low" : "high") + " " + direction;
     if (report == "json") {
@@ -2317,6 +2443,7 @@ int flame(const cli::Args & args) {
         if (std::isfinite(phi)) o.add("equivalence_ratio", phi);
         o.add("burnt_temperature", std::string(burnt_given ? "given" : "peak"));
         o.add("rates", std::string(stored ? "stored" : "computed"));
+        if (surface) o.add("surface_per_radian", axisymmetric);
         std::string list = "[";
         for (size_t k = 0; k < rows.size(); k++) {
             const FlameRow & r = rows[k];
@@ -2325,6 +2452,9 @@ int flame(const cli::Args & args) {
             row.add("X_F", r.x_f).add("DELTA_T", r.delta).add("DTDX_MAX", r.gradient).add("S_C", r.S_c);
             if (std::isfinite(r.S_d)) row.add("S_D", r.S_d);
             row.add("U_U", r.u_u).add("T_U", r.T_u).add("T_B", r.T_b).add("RHO_U", r.rho_u).add("Y_U", r.Y_u).add("Y_B", r.Y_b);
+            if (surface) {
+                row.add("A_F", r.A_f).add("A_P", r.A_p).add("WRINKLING", r.A_f / r.A_p).add("S_C_SURFACE", r.S_c_surface);
+            }
             list += (list.size() > 1 ? "," : "") + row.str();
         }
         o.raw("snapshots", list + "]");
@@ -2333,6 +2463,9 @@ int flame(const cli::Args & args) {
         summary.add("DELTA_T", s.delta).add("DTDX_MAX", s.gradient);
         if (std::isfinite(s.S_d)) summary.add("S_D", s.S_d).add("DRIFT", s.drift);
         summary.add("S_D_FROM", s.S_d_from).add("S_D_SAMPLES", s.S_d_samples);
+        if (surface) {
+            summary.add("A_F", s.A_f).add("A_P", s.A_p).add("WRINKLING", s.A_f / s.A_p).add("S_C_SURFACE", s.S_c_surface);
+        }
         if (reference) {
             summary.add("REFERENCE", S_ref).add("S_C_ERROR_PERCENT", error(s.S_c));
             if (std::isfinite(s.S_d)) summary.add("S_D_ERROR_PERCENT", error(s.S_d));
@@ -2361,14 +2494,18 @@ int flame(const cli::Args & args) {
                          : "computed from each state by the case's chemistry");
     logging::section("Snapshots", count(rows.size()));
     std::vector<std::vector<std::string>> table;
+    const std::string area_unit = axisymmetric || N_DIM == 3 ? "m^2" : "m";
     for (size_t k = 0; k < rows.size(); k++) {
         const FlameRow & r = rows[k];
         table.push_back({seconds(r.t), std::to_string(r.step) + (selected[k].step_recorded ? "" : " *"),
                          format("%.6g", r.x_f), format("%.6g", r.delta), format("%.6g", r.gradient), format("%.6g", r.S_c),
                          std::isfinite(r.S_d) ? format("%.6g", r.S_d) : "-", format("%.6g", r.u_u)});
+        if (surface) table.back().insert(table.back().end(), {format("%.6g", r.A_f), format("%.4f", r.A_f / r.A_p)});
     }
-    logging::table({"t [s]", "step", "X_F [m]", "DELTA_T [m]", "DTDX_MAX [K/m]", "S_C [m/s]", "S_D [m/s]", "U_U [m/s]"},
-                   table);
+    std::vector<std::string> header = {"t [s]",     "step",      "X_F [m]",  "DELTA_T [m]", "DTDX_MAX [K/m]",
+                                       "S_C [m/s]", "S_D [m/s]", "U_U [m/s]"};
+    if (surface) header.insert(header.end(), {"A_F [" + area_unit + "]", "WRINKLING"});
+    logging::table(header, table);
     if (!selected.front().step_recorded) logging::line("  *: position in the files, which record no step.");
     logging::section("Speeds");
     item("Consumption", format("%.6g", s.S_c) + " m/s, the mean of " + count(s.S_c_samples, "snapshot") +
@@ -2384,6 +2521,14 @@ int flame(const cli::Args & args) {
     }
     item("Thermal thickness", format("%.6g", s.delta) + " m, from max |dT/dx| = " + format("%.6g", s.gradient) +
                                   " K/m: the means over the snapshots of S_C");
+    if (surface) {
+        logging::section("Flame surface", "the isotherm of X_F" + std::string(axisymmetric ? ", per radian" : ""));
+        item("Area A_F", format("%.6g ", s.A_f) + area_unit);
+        item("Projected A_P", format("%.6g ", s.A_p) + area_unit);
+        item("Wrinkling", format("%.4f", s.A_f / s.A_p));
+        item("S_C per area", format("%.6g m/s", s.S_c_surface) +
+                                 (reference ? format(", %+.3f%% from --reference-speed", error(s.S_c_surface)) : ""));
+    }
     item("Written", path);
     return 0;
 }

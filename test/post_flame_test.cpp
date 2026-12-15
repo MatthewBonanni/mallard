@@ -11,6 +11,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -53,17 +54,30 @@ struct Case {
     bool chemistry = true;
     bool snapshots = false;  // also VTKHDF snapshots of what post flame reads, OMEGA_* included
     bool rich = false;       // twice the H2 (equivalence ratio 2), nearly all of it burnt, less than half the O2
+    uint32_t across = 1;     // cells along y, h wide; one cell is 10 h wide
+    double wrinkle = 0.0;    // amplitude of the sine of one wavelength across y that displaces the profile along x
 };
+
+/** @brief The width of the strip across the flame. */
+double width(const Case & c) { return (c.across > 1 ? c.across : 10) * LENGTH / c.cells; }
 
 std::string flame_input(const std::string & dir, const Case & c) {
     const double h = LENGTH / c.cells;
-    const std::string coordinate = c.along_y ? "(" + std::to_string(LENGTH) + " - y)" : "x";
+    const auto exact = [](double v) {
+        std::ostringstream o;
+        o << std::setprecision(17) << v;
+        return o.str();
+    };
+    const std::string coordinate =
+        c.along_y      ? "(" + std::to_string(LENGTH) + " - y)"
+        : c.wrinkle > 0 ? "(x - " + exact(c.wrinkle) + " * sin(" + exact(2 * M_PI / width(c)) + " * y))"
+                        : "x";
     const std::string s =
         "0.5 * (1 + tanh((" + coordinate + " - " + std::to_string(X_0) + ") / " + std::to_string(W) + "))";
     std::ostringstream in;
-    in << "[run]\n" << c.stop << "\n"
-       << "[mesh]\ntype = \"cartesian\"\nNx = " << (c.along_y ? 1 : c.cells) << "\nNy = " << (c.along_y ? c.cells : 1)
-       << "\nLx = " << (c.along_y ? 10 * h : LENGTH) << "\nLy = " << (c.along_y ? LENGTH : 10 * h) << "\n";
+    in << std::setprecision(17) << "[run]\n" << c.stop << "\n"
+       << "[mesh]\ntype = \"cartesian\"\nNx = " << (c.along_y ? 1 : c.cells) << "\nNy = " << (c.along_y ? c.cells : c.across)
+       << "\nLx = " << (c.along_y ? 10 * h : LENGTH) << "\nLy = " << (c.along_y ? LENGTH : width(c)) << "\n";
     if (N_DIM == 3) in << "Nz = 1\nLz = " << 10 * h << "\n";
     in << "[initialize]\ntype = \"analytical\"\np = \"101325.0\"\nT = \"" << T_U << " + " << T_B - T_U << " * " << s
        << "\"\nu = [\"0.0\", \"0.0\"" << (N_DIM == 3 ? ", \"0.0\"" : "") << "]\nbalance = \"N2\"\n"
@@ -203,6 +217,14 @@ TEST(PostFlameTest, ConsumptionSpeedBurnsTheFuelTheStripLoses) {
         }
     }
     EXPECT_EQ(compared, rows.size());
+    // The stored path cuts the flame surface on a mesh of its own: the strip's cross-section in every snapshot
+    const json::Value f = measure({dir + "/flame.vtkhdf", "--species", "H2", "--surface", "-o", dir + "/surface"});
+    const double side = 10 * LENGTH / 60;
+    const double cross = N_DIM == 3 ? side * side : side;
+    for (const json::Value & row : f.find("snapshots")->array) {
+        EXPECT_NEAR(number(row, "A_F"), cross, 1e-10 * cross);
+        EXPECT_NEAR(number(row, "A_P"), cross, 1e-10 * cross);
+    }
 }
 
 TEST(PostFlameTest, PositionAndThicknessOfAResolvedTanhProfileAreItsCenterAndTwiceItsWidth) {
@@ -230,6 +252,35 @@ TEST(PostFlameTest, PositionAndThicknessOfAResolvedTanhProfileAreItsCenterAndTwi
     EXPECT_NEAR(number(given, "DELTA_T"), (T_given - T_U) / number(row, "DTDX_MAX"), 1e-12 * W);
     const double x_mid = X_0 + W * std::atanh(2.0 * (0.5 * (T_U + T_given) - T_U) / (T_B - T_U) - 1.0);
     EXPECT_NEAR(number(given, "X_F"), x_mid, 1e-2 * W);
+    // A planar flame's surface is the strip's cross-section, exactly, and the speed per unit area is S_C
+    const json::Value p = measure({dir + "/restart_000000.restart", "--surface", "-o", dir + "/surface"});
+    const json::Value & flat = p.find("snapshots")->array.front();
+    const double side = 10 * LENGTH / 600;
+    const double cross = N_DIM == 3 ? side * side : side;
+    EXPECT_NEAR(number(flat, "A_F"), cross, 1e-10 * cross);
+    EXPECT_NEAR(number(flat, "A_P"), cross, 1e-10 * cross);
+    EXPECT_NEAR(number(flat, "WRINKLING"), 1.0, 1e-10);
+    EXPECT_NEAR(number(flat, "S_C_SURFACE"), number(row, "S_C"), 1e-10 * number(row, "S_C"));
+    EXPECT_DOUBLE_EQ(number(flat, "X_F"), number(row, "X_F"));
+}
+
+TEST(PostFlameTest, TheSurfaceOfAWrinkledFlameIsTheArcOfItsSine) {
+    // The profile displaced along x by a sin(k y), one wavelength across, a k = 1: the isotherm of X_F is that
+    // sine, of arc length L_y / (2 pi) int_0^2pi sqrt(1 + cos^2) per unit depth, and it projects onto L_y
+    Case c{.cells = 120, .stop = "n_steps = 1", .across = 50};
+    const double L_y = width(c), depth = N_DIM == 3 ? 10 * LENGTH / c.cells : 1.0;
+    c.wrinkle = L_y / (2 * M_PI);
+    const std::string dir = fresh_dir("wrinkled");
+    run(dir, c);
+    const json::Value r = measure({dir + "/restart_000000.restart", "--surface", "-o", dir + "/out"});
+    const json::Value & row = r.find("snapshots")->array.front();
+    const int n = 100000;
+    double arc = 0.0;
+    for (int i = 0; i < n; i++) arc += std::sqrt(1.0 + std::pow(std::cos(2 * M_PI * (i + 0.5) / n), 2)) / n;
+    // Watertight: the projection is exact; the area within 2.2e-3 here, 3.3e-4 on a mesh twice as fine
+    EXPECT_NEAR(number(row, "A_F"), arc * L_y * depth, 5e-3 * arc * L_y * depth);
+    EXPECT_NEAR(number(row, "A_P"), L_y * depth, 1e-10 * L_y * depth);
+    EXPECT_NEAR(number(row, "WRINKLING"), arc, 5e-3 * arc);
 }
 
 TEST(PostFlameTest, ARichFlameBurnsItsOxidizer) {
