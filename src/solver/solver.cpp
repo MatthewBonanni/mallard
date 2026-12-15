@@ -39,6 +39,7 @@
 #include "log.h"
 #include "region_input.h"
 #include "region_motion.h"
+#include "plugins.h"
 #include "provenance.h"
 #include "run_endpoint.h"
 #include "run_log.h"
@@ -381,6 +382,7 @@ void Solver::setup_from_input() {
 }
 
 bool Solver::read_input(SetupStages * stages) {
+    plugins::load(input);
     independently("", [&] { init_run_parameters(); });
     if (stages && stages->resume()) return true;
     independently("", [&] { init_physics(); });

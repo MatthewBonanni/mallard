@@ -1,0 +1,11 @@
+{
+ "default": "[]",
+ "description": "Paths of [plugin](docs/guide/plugins.md) libraries that add source types to the input, relative to the working directory, e.g. `[\"build/libheat_blob.so\"]`. Each is built against this install of Mallard, which checks it at load. Default: `[]`",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#top-level-keys",
+ "set_in": [],
+ "type": "array"
+}

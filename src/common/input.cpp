@@ -920,6 +920,7 @@ std::string explain(const Diagnostic & d) {
 std::string docs_of(const std::string & key) {
     const std::string section = lower(key.substr(0, key.find_first_of(".[ ")));
     if (section == "reactor" || section == "benchmark") return "docs/input.md#mallard-reactor";
+    if (section == "plugins") return "docs/input.md#top-level-keys";
     return section.empty() ? "docs/input.md" : "docs/input.md#" + section;
 }
 

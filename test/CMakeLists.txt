@@ -17,6 +17,7 @@ set(MALLARD_TEST_SOURCES
     initial_state_test.cpp
     point_cloud_test.cpp
     source_terms_test.cpp
+    plugins_test.cpp
     rotating_frame_test.cpp
     case_template_test.cpp
     front_end_test.cpp
@@ -163,6 +164,23 @@ endif()
 target_include_directories(mallard-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(mallard-test PRIVATE MALLARD_EXECUTABLE="$<TARGET_FILE:mallard>")
 add_dependencies(mallard-test mallard)
+# The example plugin, as a plugin of this build, and built for the other dimension, which loading must refuse;
+# the plugins' Kokkos symbols resolve to the test executable's
+set_target_properties(mallard-test PROPERTIES ENABLE_EXPORTS ON)
+foreach(plugin_dim ${Mallard_DIM} other)
+    if(plugin_dim STREQUAL "other")
+        math(EXPR plugin_dim "5 - ${Mallard_DIM}")
+        set(plugin_target mallard_test_plugin_other)
+    else()
+        set(plugin_target mallard_test_plugin)
+    endif()
+    add_library(${plugin_target} MODULE ${PROJECT_SOURCE_DIR}/examples/plugin/heat_blob.cpp)
+    mallard_plugin_target(${plugin_target} ${plugin_dim})
+    mallard_target_warnings(${plugin_target})
+    add_dependencies(mallard-test ${plugin_target})
+    string(TOUPPER ${plugin_target} plugin_macro)
+    target_compile_definitions(mallard-test PRIVATE ${plugin_macro}="$<TARGET_FILE:${plugin_target}>")
+endforeach()
 # The run-control tests start runs on several ranks with the MPI launcher
 if(Mallard_ENABLE_MPI AND MPIEXEC_EXECUTABLE)
     target_compile_definitions(mallard-test PRIVATE MALLARD_MPIEXEC="${MPIEXEC_EXECUTABLE}")
