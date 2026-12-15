@@ -14,9 +14,12 @@
 
 #include "input.h"
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <optional>
+#include <tuple>
+#include <vector>
 
 #include <Kokkos_Core.hpp>
 
@@ -26,6 +29,9 @@
 #include "region_input.h"
 #include "region_motion.h"
 #include "provenance.h"
+#include "curved.h"
+#include "face_reconstruction.h"
+#include "teno.h"
 
 region::CellFields Solver::cell_fields() const {
     region::CellFields fields;
@@ -85,13 +91,23 @@ void Solver::read_sources(region::Regions & regions) {
 
 void Solver::read_frame() {
     frame = RotatingFrame();
-    if (!contains_optional(input, "frame")) return;
+    if (!contains_optional(input, "frame")) {
+        for (const BoundaryEntry & e : boundary_entries) {
+            if (!e.fields || !e.fields->is_absolute()) continue;
+            throw InputError({.key = e.where_name + ".frame",
+                              .message = "is \"absolute\", but the case has no [frame]: velocities are already "
+                                         "those of the laboratory",
+                              .fix = "Remove frame from the boundary, or add [frame] for a rotating frame",
+                              .docs = "docs/guide/sources.md#rotating-frame"});
+        }
+        return;
+    }
     const Input & table = input.at("frame");
     const std::string docs = "docs/guide/sources.md#rotating-frame";
 #if N_DIM == 2
-    frame.omega[2] = find_real(input, "frame", "angular_velocity", dim::rate);
+    frame.omega[2] = find_double(table, "angular_velocity", dim::rate);
 #else
-    const std::vector<rtype> w = find_real_vector(input, "frame", "angular_velocity", dim::rate);
+    const std::vector<double> w = find_double_vector(input, "frame", "angular_velocity", dim::rate);
     if (w.size() != 3) {
         throw InputError({.key = "frame.angular_velocity",
                           .line = line_of(table, "angular_velocity"),
@@ -103,7 +119,7 @@ void Solver::read_frame() {
     for (uint8_t i = 0; i < 3; i++) frame.omega[i] = w[i];
 #endif
     if (contains_optional(table, "origin")) {
-        const std::vector<rtype> x = find_real_vector(input, "frame", "origin", dim::length);
+        const std::vector<double> x = find_double_vector(input, "frame", "origin", dim::length);
         if (x.size() != N_DIM) {
             throw InputError({.key = "frame.origin",
                               .line = line_of(table, "origin"),
@@ -116,8 +132,8 @@ void Solver::read_frame() {
         FOR_I_DIM frame.origin[i] = x[i];
     }
     bool finite = true;
-    for (const rtype c : frame.omega) finite = finite && std::isfinite(c);
-    for (const rtype c : frame.origin) finite = finite && std::isfinite(c);
+    for (const double c : frame.omega) finite = finite && std::isfinite(c);
+    for (const double c : frame.origin) finite = finite && std::isfinite(c);
     if (!finite) {
         throw InputError({.key = "frame.angular_velocity",
                           .line = line_of(table, "angular_velocity"),
@@ -131,15 +147,119 @@ void Solver::read_frame() {
                           .fix = "Remove [frame], or run the case in 3D (a sector with rotational periodicity)",
                           .docs = docs});
     }
-    if (input.contains("particles")) {
-        throw InputError({.key = "frame.angular_velocity",
-                          .line = line_of(table, "angular_velocity"),
-                          .message = "is not yet available with [particles]: the particles would move without the "
-                                     "frame's Coriolis and centrifugal forces",
-                          .fix = "Remove [frame] or [particles]",
-                          .docs = docs});
-    }
+    check_periodic_axis();
     frame.on = true;
+    for (BoundaryEntry & e : boundary_entries) {
+        if (e.fields) e.fields->set_frame(frame);
+    }
+}
+
+void Solver::check_periodic_axis() const {
+    const std::vector<Mesh::PeriodicPair> pairs = Mesh::periodic_pairs(input);
+    const std::vector<Input> entries = contains_optional(input, "periodic")
+                                           ? find_value<std::vector<Input>>(input, "periodic")
+                                           : std::vector<Input>{};
+    const double w = std::sqrt(double(frame.omega[0]) * double(frame.omega[0]) +
+                               double(frame.omega[1]) * double(frame.omega[1]) +
+                               double(frame.omega[2]) * double(frame.omega[2]));
+    for (size_t e = 0; e < pairs.size() && e < entries.size(); e++) {
+        const Mesh::PeriodicPair & pair = pairs[e];
+        if (pair.angle == 0.0_r || !(w > 0.0)) continue;
+        double a[3] = {0.0, 0.0, 1.0}, norm = 1.0;
+        if constexpr (N_DIM == 3) {
+            norm = 0.0;
+            for (size_t i = 0; i < 3; i++) norm += double(pair.axis[i]) * double(pair.axis[i]);
+            norm = std::sqrt(norm);
+            for (size_t i = 0; i < 3; i++) a[i] = double(pair.axis[i]) / norm;
+        }
+        // The frame's axis direction and the offset of its origin from the pair's center, across the pair's axis
+        double cross = 0.0, d[3] = {}, along = 0.0, offset = 0.0, scale = 0.0;
+        for (size_t i = 0; i < 3; i++) {
+            const size_t j = (i + 1) % 3, k = (i + 2) % 3;
+            const double c = (a[j] * double(frame.omega[k]) - a[k] * double(frame.omega[j])) / w;
+            cross += c * c;
+        }
+        FOR_I_DIM {
+            d[i] = double(frame.origin[i]) - double(pair.center[i]);
+            scale = std::max({scale, std::abs(double(frame.origin[i])), std::abs(double(pair.center[i]))});
+        }
+        for (size_t i = 0; i < 3; i++) along += d[i] * a[i];
+        for (size_t i = 0; i < 3; i++) offset += (d[i] - along * a[i]) * (d[i] - along * a[i]);
+        const double tol = precision_tol<double>(1e-9, 1e-5);
+        const std::string key = "periodic[" + std::to_string(e) + "]";
+        const std::string fix = N_DIM == 3 ? "Give [frame] the axis of the periodic rotation: angular_velocity "
+                                             "along the pair's axis and origin on it (or the pair's axis and center "
+                                             "those of the frame)"
+                                           : "Give [frame] origin the pair's center, or the pair's center the "
+                                             "frame's origin";
+        if (std::sqrt(cross) > tol) {
+            throw InputError({.key = key + ".axis",
+                              .line = line_of(entries[e], entries[e].contains("axis") ? "axis" : "zones"),
+                              .message = "turns about another axis than [frame]: a periodic rotation maps the "
+                                         "relative velocity of one zone onto the other only about the frame's axis",
+                              .fix = fix,
+                              .docs = "docs/guide/sources.md#rotating-frame"});
+        }
+        if (std::sqrt(offset) > tol * std::max(scale, 1e-300)) {
+            throw InputError({.key = key + ".center",
+                              .line = line_of(entries[e], entries[e].contains("center") ? "center" : "zones"),
+                              .message = "is " + logging::real(std::sqrt(offset)) + " m from the axis of [frame]: "
+                                         "a periodic rotation maps the flow of one zone onto the other only about "
+                                         "the frame's axis",
+                              .fix = fix,
+                              .docs = "docs/guide/sources.md#rotating-frame"});
+        }
+    }
+}
+
+void Solver::init_frame_moments() {
+    auto * teno = dynamic_cast<TENO *>(face_reconstruction.get());
+    // Gas mixtures reconstruct the primitive variables, whose moments are not those of rho and rho u
+    if (teno == nullptr || is_mixture()) return;
+    const uint32_t n = mesh->n_owned(), nk = teno::n_dof(teno->degree);
+    const uint8_t degree = teno->degree;
+    std::optional<curved::Geometry> flat;
+    const curved::Geometry & geometry =
+        mesh->curved_geometry ? *mesh->curved_geometry : flat.emplace(*mesh, curved::Surfaces{});
+    // The polynomials' frame, xi = (x - x_c) / h with TENO's h of the cell
+    const auto h_scale = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->scale);
+    teno->first_moment_geometry = Kokkos::View<rtype ***>("teno_first_moment_geometry", n, nk, N_DIM);
+    teno->first_moments = Kokkos::View<rtype *[N_DIM + 1][N_DIM]>("teno_first_moments", n);
+    frame_moments.moments = teno->first_moments;
+    auto h_geometry = Kokkos::create_mirror_view(teno->first_moment_geometry);
+    gated::parallel_for("frame_moments_geometry", Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace>(0, n),
+                         [&](const size_t k) {
+        const uint32_t c = static_cast<uint32_t>(k);
+        std::vector<curved::Vec3> x;
+        std::vector<double> w;
+        geometry.cell_rule(c, degree + 1, x, w);
+        // Summed in an order of the points alone, not of the cell's faces, which partitions number apart
+        std::vector<uint32_t> order(w.size());
+        for (uint32_t q = 0; q < order.size(); q++) order[q] = q;
+        std::sort(order.begin(), order.end(), [&](const uint32_t a, const uint32_t b) {
+            return std::tie(x[a][0], x[a][1], x[a][2], w[a]) < std::tie(x[b][0], x[b][1], x[b][2], w[b]);
+        });
+        double V = 0.0;
+        for (const uint32_t q : order) V += w[q];
+        const double h = static_cast<double>(h_scale(c));
+        std::vector<double> mean(nk, 0.0), first(size_t(nk) * N_DIM, 0.0), phi(nk);
+        double centroid[N_DIM] = {};
+        for (const uint32_t q : order) {
+            double xi[N_DIM];
+            FOR_I_DIM xi[i] = (x[q][i] - double(mesh->h_cell_coords(c, i))) / h;
+            teno::monomials(degree, xi, phi.data());
+            const double wq = w[q] / V;
+            FOR_I_DIM centroid[i] += wq * xi[i];
+            for (uint32_t l = 0; l < nk; l++) {
+                mean[l] += wq * phi[l];
+                FOR_I_DIM first[l * N_DIM + i] += wq * phi[l] * xi[i];
+            }
+        }
+        for (uint32_t l = 0; l < nk; l++) {
+            FOR_I_DIM h_geometry(c, l, i) = static_cast<rtype>(first[l * N_DIM + i] - mean[l] * centroid[i]);
+        }
+    });
+    Kokkos::deep_copy(teno->first_moment_geometry, h_geometry);
 }
 
 void Solver::init_sources(region::Regions & regions) {
@@ -166,6 +286,7 @@ void Solver::init_sources(region::Regions & regions) {
         }
         FOR_I_DIM source_summary.quantity(std::string("frame origin ") + "xyz"[i],
                                           logging::real(double(frame.origin[i])), units::column("m"), "");
+        if (!geometry_only) init_frame_moments();
     }
     if (hold_mass_flow) {
         const uint64_t n_global = is_distributed() ? n_cells_global : mesh->n_owned();

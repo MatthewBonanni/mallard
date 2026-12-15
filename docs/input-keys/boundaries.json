@@ -7,8 +7,10 @@
  "docs": "docs/input.md#boundaries",
  "form": "array",
  "set_in": [
+  "examples/ash_plume/input.toml",
   "examples/average_outlet/input.toml",
   "examples/average_outlet/local.toml",
+  "examples/cad_regions/input.toml",
   "examples/channel_inflow_retau180/input.toml",
   "examples/channel_inlet/input.toml",
   "examples/channel_inlet_data/input.toml",
@@ -19,6 +21,7 @@
   "examples/channel_wmles/lm5200.toml",
   "examples/channel_wmles/tl_m1.7.toml",
   "examples/channel_wmles/tl_m3.0.toml",
+  "examples/couette_dispersion/input.toml",
   "examples/detonation_1d/input.toml",
   "examples/detonation_2d/input.toml",
   "examples/detonation_3d/input.toml",
