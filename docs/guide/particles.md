@@ -13,8 +13,12 @@ statistics of the particles in a region. With
 [evaporating droplets](#evaporating-droplets) give it their vapor, and
 [dispersed-phase fields](#dispersed-phase-fields) put them on the mesh.
 Particles enter at points, on a lattice, at random in a region or on inlets,
-at the start or continuously ([Seeding](#seeding)), with size distributions. Sprays and particle output beyond the
-final positions follow in later releases
+at the start or continuously ([Seeding](#seeding)), with size distributions.
+[Snapshots](#particle-snapshots) write every particle, with the mesh or
+alone, [crossings](#particle-crossings) record the particles leaving
+through a boundary or crossing a surface, [fluxes](#particle-fluxes) count
+them per interval, and [trajectories](#particle-trajectories)
+follow a subset of them through the run. Sprays follow in later releases
 ([#291](https://github.com/MatthewBonanni/mallard/issues/291)).
 
 - [Which particles?](#which-particles)
@@ -22,6 +26,10 @@ final positions follow in later releases
 - [Solid particles](#solid-particles): [drag](#drag-laws), [stiff particles](#stiff-particles), [walls](#walls)
 - [Per-particle quantities](#per-particle-quantities) and [particle probes](#particle-probes)
 - [Accuracy](#accuracy), [performance](#performance) and a [checklist](#checklist)
+
+The [tracers tutorial](../tutorials/tracers.md) adds tracers to a developed
+cylinder wake and measures pathlines, streaklines and a residence time step by
+step.
 
 The models are in the theory manual's
 [Lagrangian particles](../theory/particles.md), their discretization and its
@@ -80,21 +88,25 @@ spiral out, fastest near $\Omega\tau = 1$.*
 ```toml
 [particles]
 type = "tracer"
-file = "tracers.csv"
 
 [particles.lattice]
 lo = [0.1, 0.1]
 hi = [0.9, 0.9]
 n = [9, 9]
+
+[[write_data]]
+prefix = "tracers"
+particle_fields = ["U"]
+time_interval = 0.1
 ```
 
 *Used in:*
+[`cad_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#cad-regions),
 [`tracer_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#tracer-vortex),
+[`couette_dispersion`](https://matthewbonanni.github.io/mallard/docs/examples/#couette-dispersion),
 [`particle_settling`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-settling),
-[`particle_bounce`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-bounce),
-[`particle_centrifuge`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-centrifuge),
-[`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud)
-and 4 more.
+[`particle_bounce`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-bounce)
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 A tracer is a zero-Stokes particle: massless, its velocity the gas velocity
 where it is, with no effect on the flow. Mallard evaluates that velocity from
@@ -111,9 +123,9 @@ bitwise the same on any number of ranks.
 | `points` | none | Seed points, `[[x, y], ...]` (`[[x, y, z], ...]` in 3D) ([Seeding](#seeding)) |
 | `lattice` | none | A table `lo`, `hi`, `n`: a lattice of `n[d]` points per direction from `lo` to `hi` (one point along a direction: its middle) ([Seeding](#seeding)) |
 | `injectors` | none | Particles at random in a region, on boundary zones or at a point, at the start or continuously ([Injectors](#injectors)) |
-| `file` | none | CSV file of the particles at the end of the run: `id`, `x`, `y` (`z`), the velocity `V_X`, `V_Y` (`V_Z`) of solid particles, their temperature `T_P` with heat transfer, then the quantities, by id |
 | `capacity` | the number of particles, and those the [injectors](#injectors) emit over the run | Particles a rank can hold |
-| `seed` | 0 | Seed of the injectors' random numbers |
+| `seed` | 0 | Seed of the injectors' and the subgrid dispersion's random numbers |
+| `subgrid_dispersion` | `false` | The seeds, and the injectors by default, move with a subgrid velocity besides the resolved one ([Subgrid dispersion](#subgrid-dispersion)) |
 
 ### Seeding
 
@@ -125,7 +137,7 @@ Particles enter the run in these ways, which combine freely:
 | On a regular lattice | [`[particles.lattice]`](#tracers-particles) | At the start |
 | At random in a region, on boundary zones or at a point | [`[[particles.injectors]]`](#injectors) with `count`, or `mass` (solid particles) | All at once, at the start (or at its `start`) |
 | At random in a region, on boundary zones or at a nozzle, continuously | [`[[particles.injectors]]`](#injectors) with `rate` or `mass_flow` | Every step from `start` to `end` |
-| From a restart file | [`[initialize] type = "restart"`](#restarts) | The file's particles continue; a file without particles, or a `remap` start, seeds them as above |
+| From a restart file | [`[initialize] type = "restart"` or `"remap"`](#restarts) | The file's particles continue (relocated onto the mesh by a `remap`); a file without particles seeds them as above |
 
 1000 tracers at random in a disk at the start:
 
@@ -206,8 +218,19 @@ that has released its particles does not release them again, and a rate
 continues its count. A restart file written without particles (by a run without
 `[particles]`) seeds them, which adds tracers to a developed flow: run the
 flow to its statistically steady state, then restart from it with
-`[particles]`. A `remap` start seeds them too. In both, `count` injectors
-whose `start` has passed release their particles at the restart's time.
+`[particles]`; its `count` injectors whose `start` has passed release their
+particles at the restart's time.
+
+A [`remap` start](initialization.md#remap-from-another-mesh), from a restart
+file of another mesh, carries the particles over too: each goes to the cell of
+the new mesh that contains its position, with its position, velocity,
+temperature, mass, diameter, weight and quantities unchanged, so a spray run
+continues on a refined mesh with every droplet and all of its liquid. Where the
+meshes cover different domains, particles outside the new mesh are dropped,
+counted as lost and reported (`W-PARTICLES-OUTSIDE`, with the first one's id and
+position). A particle on a face goes to the cell with the lowest global id, so
+every rank count relocates the same particles into the same cells, and a remap
+onto the source's own mesh continues the run bit for bit.
 
 ### Boundaries
 
@@ -219,8 +242,8 @@ Mallard counts the particles that left the domain, that were lost (a
 particle that crossed more than a halo layer of a rank in one step, or that
 the location walk could not place on a badly distorted mesh) and, for solid
 particles, that stuck to walls; restart files carry the three counts. The ids
-missing from `file`, or the count of a [probe](#particle-probes) without a
-region, give the particles removed.
+missing from a [snapshot](#particle-snapshots), or the count of a
+[probe](#particle-probes) without a region, give the particles removed.
 
 **Pitfalls.**
 
@@ -234,6 +257,70 @@ region, give the particles removed.
   step, so such runs are not captured in CUDA graphs yet (single-rank runs
   are).
 - SIMPLER chemistry coupling is refused for now.
+
+## Subgrid dispersion
+
+```toml
+[les]                         # an explicit subgrid model drives it
+
+[particles]
+type = "tracer"
+
+[[particles.injectors]]
+name = "fuel"
+region = "fuel_inlet"
+rate = 2e5
+subgrid_dispersion = true
+
+[[particles.injectors]]
+name = "fuel_resolved"        # the same tracers, without the model, at a tenth of the rate
+region = "fuel_inlet"
+rate = 2e4
+```
+
+In an LES, tracers that move with the filtered velocity alone miss the
+subgrid eddies, and a cloud of them spreads more slowly than the scalar it
+follows. `subgrid_dispersion = true` adds to each tracer a random subgrid
+velocity $\mathbf{u}'$ of the subgrid kinetic energy of the eddy viscosity of
+`[les]`: a Langevin (Ornstein-Uhlenbeck) process of variance $2k/3$ per
+component, $k = (\nu_t / (C_k \Delta))^2$, whose time scale makes a cloud
+spread, over times beyond it, with the LES's own subgrid diffusivity
+$\nu_t / Sc_t$ ([`[les]`](../input.md#les) `Sc_t`), as the resolved scalars
+do ([theory](../theory/particles.md#subgrid-dispersion)). Where the eddy
+viscosity vanishes (laminar regions, walls of the wall-adapting models) the
+tracers follow the resolved flow.
+
+The setting is per injector (default `[particles] subgrid_dispersion`, which
+also sets the seeds'), so two populations released together, one with and
+one without, measure the model's effect in a single run; the comparison
+population needs fewer tracers. Tracers without it move bit for bit as in a
+run without the model. A tracer starts with no subgrid velocity, which
+reaches its equilibrium over the model's time scale (about $0.16 \Delta /
+\sqrt{k}$ for $Sc_t = 0.9$). The random numbers depend only on `seed`, the
+tracer's id and the step, so runs are bitwise the same on any number of ranks,
+with or without CUDA graphs, and across restarts, which carry each tracer's
+subgrid velocity.
+
+![LES of Couette flow: a cloud of tracers released by the centerline, and two plumes from one nozzle, with and without subgrid dispersion; the cloud's variance across the flow against the model's exact variance](../images/guide/particle_dispersion-light.svg#gh-light-mode-only)
+![LES of Couette flow: a cloud of tracers released by the centerline, and two plumes from one nozzle, with and without subgrid dispersion; the cloud's variance across the flow against the model's exact variance](../images/guide/particle_dispersion-dark.svg#gh-dark-mode-only)
+
+*[`couette_dispersion`](https://matthewbonanni.github.io/mallard/docs/examples/#couette-dispersion): LES of
+Couette flow (walls at ∓0.2, Smagorinsky), whose eddy viscosity is uniform.
+Left: the tracers at t = 12. Right: the variance across the flow of the 4000
+tracers of the cloud (probe `STD_y` squared) against the exact variance of
+the model's process started at rest, $\sigma^2 T^2 (2t/T - 3 + 4e^{-t/T} -
+e^{-2t/T})$ ($T = 1.27$): from its $t^3$ start to the diffusion $2 D t$
+it tends to, within the sampling error of 4000 tracers (2.2%) throughout.*
+
+**Pitfalls.**
+
+- Tracers only, for now: inertial particles need the subgrid velocity seen
+  along their own paths (crossing trajectories), which is not modeled yet.
+- The model is homogeneous: it has no drift term for gradients of $k$, so
+  over long times tracers gather slightly where the eddy viscosity is low,
+  as a random walk with a varying diffusivity does.
+- It needs an explicit subgrid model (`[les]`); implicit LES has no eddy
+  viscosity to drive it.
 
 ## Solid particles
 
@@ -258,9 +345,9 @@ interaction = "stick"
 [`particle_settling`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-settling),
 [`particle_bounce`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-bounce),
 [`particle_centrifuge`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-centrifuge),
-[`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud),
-[`particle_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-vortex)
-and 2 more.
+[`ash_plume`](https://matthewbonanni.github.io/mallard/docs/examples/#ash-plume),
+[`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud)
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 A solid particle is a small rigid sphere with a velocity of its own, which
 drag pulls toward the gas velocity and gravity (less the buoyancy of the gas it
@@ -288,9 +375,29 @@ through shear, `forces` adds the forces of
 | `"pressure_gradient"` | `-grad p / rho_p` in place of the buoyancy `-g rho / rho_p` (equal in a gas at rest) | the gas accelerates: `rho / rho_p` is not small and the flow has strong pressure gradients (shocks, nozzles, vortex cores) |
 | `"added_mass"` | half the displaced gas mass, accelerated with the gas: `rho_p` becomes `rho_p + rho / 2` in `tau` and the inertia, and `(rho g - grad p) / 2` is added to the force | `rho / rho_p` is not small (bubbles, light particles in dense gas) |
 | `"saffman_lift"` | the shear lift of [Saffman (1965)](../references.md#saffman-1965), `1.615 (6 / (pi d)) sqrt(rho mu / abs(w)) (u - v) x w` per volume, `w` the vorticity | particles slip through shear layers and boundary layers |
+| `"thermophoresis"` | the force of [Talbot et al. (1980)](../references.md#talbot-1980) down the temperature gradient, from the particle's thermal `conductivity` | particles below a few µm cross strong temperature gradients: soot and dust near cooled or heated walls, where it can outweigh settling |
 
 The gradients come from the cell's least-squares gradient. The Basset history
 force is not included.
+
+```toml
+[particles]
+type = "solid"
+diameter = 0.5e-6
+density = 1800.0
+forces = ["thermophoresis"]
+conductivity = 0.2   # W/(m K), of the particle material
+drag = "singh"       # slip at the surface, for particles near the mean free path
+```
+
+Thermophoresis drives particles toward colder gas, at about
+`0.55 nu grad T / T` (`nu = mu / rho`) for particles much smaller than the
+mean free path whatever their material. Larger particles drift at a speed
+that depends on their conductivity: up to `1.2 nu grad T / T` for poor
+conductors, far less for metals. Pair it with `drag = "singh"` for particles near the mean free path
+(below about 1 µm in air at 1 bar): Stokes and Schiller-Naumann drag have no
+slip correction there and give a thermophoretic velocity too small. It is for
+solid particles; droplets refuse it.
 
 **Heat transfer.** With `specific_heat`, each particle carries a temperature
 $T_p$, which convection relaxes toward the gas temperature at the rate of the
@@ -300,8 +407,8 @@ $$\frac{dT_p}{dt} = \frac{T - T_p}{\tau_T}, \qquad \tau_T = \frac{\rho_p c_p d^2
 \qquad Nu = 2 + 0.6 Re_p^{1/2} Pr^{1/3},$$
 
 with `k` the gas conductivity. The particle is isothermal (its Biot number is
-small) and, unless coupled two-way, does not heat the gas. Particle expressions read it as `T_P`, the
-`file` has it as a column `T_P`, and restart files carry it.
+small) and, unless coupled two-way, does not heat the gas. Particle expressions read it as `T_P`,
+[snapshots](#particle-snapshots) write it as `T_P`, and restart files carry it.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -310,12 +417,13 @@ small) and, unless coupled two-way, does not heat the gas. Particle expressions 
 | `density` | required | Material density `rho_p` |
 | `drag` | `"schiller_naumann"` | `"stokes"`, `"schiller_naumann"` or `"singh"` |
 | `gravity` | `[source] gravity`, else none | Gravity on the particles |
-| `forces` | `[]` | Further forces: `"pressure_gradient"`, `"added_mass"`, `"saffman_lift"` |
+| `forces` | `[]` | Further forces: `"pressure_gradient"`, `"added_mass"`, `"saffman_lift"`, `"thermophoresis"` |
+| `conductivity` | required with `"thermophoresis"` | Particle thermal conductivity `k_p` |
 | `specific_heat` | none (no heat transfer) | Particle specific heat `c_p`: tracks the particle temperature |
 | `velocity` | the gas velocity at each seed | Velocity of every seeded particle |
 | `temperature` | the gas temperature at each seed | Temperature of every seeded particle (with `specific_heat`) |
 
-The other keys of [`[particles]`](#tracers-particles) (seeds, `file`,
+The other keys of [`[particles]`](#tracers-particles) (seeds,
 `capacity`) are the same. Particle expressions read the particle velocity as
 `V_X`, `V_Y`, `V_Z`. Restart files carry the velocities and temperatures;
 tracers restarted as solid particles start at the gas velocity, and particles
@@ -447,12 +555,47 @@ bounce keeps $e_n^2$ of the normal kinetic energy. `e_t` below 1 models friction
 zone that is not a wall or symmetry boundary, and `[[particles.walls]]` with
 tracers, are errors.
 
+There is no splash model, and liquid wall films are out of scope: a droplet
+that reaches a wall rebounds or sticks like a solid particle, and a stuck one
+is removed and counted as deposited.
+
 ![Particles thrown sideways in a closed box: Mallard's trajectories against the exact ones, bouncing off the floor with e_n = 0.8 and off the right wall elastically](../images/guide/particle_bounce-light.svg#gh-light-mode-only)
 ![Particles thrown sideways in a closed box: Mallard's trajectories against the exact ones, bouncing off the floor with e_n = 0.8 and off the right wall elastically](../images/guide/particle_bounce-dark.svg#gh-dark-mode-only)
 
 *The [`particle_bounce`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-bounce)
 example: Mallard's particles (dots) against their exact trajectories
 (lines).*
+
+**Deposition.** A sticking wall with a [crossing](#particle-crossings) on its
+zone records where and how fast each particle landed. The
+[`ash_plume`](https://matthewbonanni.github.io/mallard/docs/examples/#ash-plume)
+example ejects ash of a range of sizes into a buoyant plume in a crosswind,
+`[source] gravity` pulling on the gas and the ash alike, and catches it on the
+ground:
+
+```toml
+[[particles.walls]]
+zones = ["bottom"]          # a symmetry plane (slip ground), or a wall
+interaction = "stick"
+
+[[particles.crossings]]
+name = "floor"
+region = "bottom"
+fields = ["V", "D_P"]       # impact velocity and diameter of each parcel
+```
+
+![The ash plume at t = 150: temperature with the airborne ash colored by diameter, where the ash landed against its diameter, and the impact velocity of the ash landing downwind against its terminal velocity](../images/guide/ash_plume-light.svg#gh-light-mode-only)
+![The ash plume at t = 150: temperature with the airborne ash colored by diameter, where the ash landed against its diameter, and the impact velocity of the ash landing downwind against its terminal velocity](../images/guide/ash_plume-dark.svg#gh-dark-mode-only)
+
+*The `ash_plume` example (a Mallard run, 256 × 96 cells). Top left: the
+plume rises in puffs, carrying the fine ash up and away while the coarse ash
+falls back around the vent at x = 1. Bottom left: the ground sorts the ash by
+size, the coarsest landing within 0.3 of the vent and the finest up to 6
+downwind. Right: the ash landing more than 2 downwind, having fallen out of
+the plume, hits the ground at its Schiller–Naumann terminal velocity (median
+ratio 0.991). Every parcel injected is airborne, on the ground, or out of the
+domain, to the fraction of a parcel the injector carries over
+(`tools/docs/ash_plume.py`).*
 
 **Pitfalls.**
 
@@ -639,6 +782,10 @@ the heat only: Abramzon & Sirignano's blowing factor lowers the heat that
 reaches the surface, so the droplet is 4 K cooler and evaporates 22% more
 slowly.*
 
+The [single-droplet evaporation tutorial](../tutorials/droplet_evaporation.md) runs a 1.05 mm water
+droplet in dry air at 298 K against the d² law and Ranz & Marshall's measurements, and follows
+the heat-up of a droplet released colder.
+
 The heat into the liquid is `Q - mdot L(T_s)`, so a droplet heats or cools to
 its wet-bulb temperature, where the heat from the gas just evaporates it. The
 liquid has a constant density and specific heat; its enthalpy is that of the
@@ -684,8 +831,8 @@ with those that left the domain, were lost or stuck (`PARTICLE_REMOVED`).
 Particle expressions read the droplet's temperature `T_P`, its diameter `D_P`,
 density `RHO_P`, the liquid's viscosity `MU_P`, conductivity `K_P` and surface
 tension `SIGMA_P` at `T_P`, and the gas temperature `T`: a droplet's Weber
-number is `RHO * ((U_X - V_X)^2 + (U_Y - V_Y)^2) * D_P / SIGMA_P`. The CSV
-`file` has the columns `T_P`, `D_P` and the droplet's mass `M_P`. With two-way coupling, `PARTICLE_SOURCE_RHOY_<species>`
+number is `RHO * ((U_X - V_X)^2 + (U_Y - V_Y)^2) * D_P / SIGMA_P`. [Snapshots](#particle-snapshots)
+also write the droplet's mass `M_P`. With two-way coupling, `PARTICLE_SOURCE_RHOY_<species>`
 writes the vapor source per volume and time.
 
 ![Water vapor mass fraction and vapor source around two-way coupled droplets released at rest into a sheared stream of hot air: each droplet leaves a trail of vapor downstream](../images/guide/droplet_vapor_field-light.svg#gh-light-mode-only)
@@ -803,6 +950,19 @@ the coupling deposits them (over `deposition_width`):
 
 They are written by `[[write_data]]` and listed by `mallard list fields`.
 
+For sprays, [`[[statistics.conditional]]` with `particles = true`](statistics.md#droplets-and-sprays)
+gives the droplets' PDF of the mixture fraction (or of any gas field or
+their own diameter), their mean diameter, temperature, mass and evaporation
+rate `MDOT_P` on it, and their number per volume of the gas in each bin:
+
+```toml
+[[statistics.conditional]]
+on = "MIXTURE_FRACTION"
+particles = true
+fields = ["D_P", "MDOT_P"]
+range = [0.0, 0.5]
+```
+
 ## Injectors
 
 ```toml
@@ -852,7 +1012,8 @@ Where:
 - `point`: every particle at a nozzle;
 - `region` a boundary zone (or several, `{type = "zones", ...}`): uniformly
   over the zone's faces, by area, with the velocity along the inward normal
-  unless `direction` is given;
+  unless `direction` is given; `weighting = "mass_flux"` weighs the faces by
+  the gas's mass flux into the domain instead (below);
 - `region` a filled region of shapes (a sphere, a box, their booleans) or of
   the mesh (`"domain"`, a cell zone), inline or by name: uniformly in its
   volume.
@@ -967,12 +1128,36 @@ sends every particle along `direction`.*
 | `velocity`, `speed` | the gas velocity where each enters | The particles' velocity, or their speed along `direction` (solid particles; at most one) |
 | `direction` | the inward normal of a zone | Direction of the velocity with `speed` |
 | `cone_angle` | 0 | Half angle of the cone of velocities, degrees |
+| `weighting` | `"area"` | How a boundary zone's faces share the parcels: `"area"`, or `"mass_flux"`, by the gas's inflow through each |
 | `diameter` | `[particles] diameter` | A diameter or a size distribution |
 | `weight` | `[particles] weight` | Particles per parcel |
 | `temperature` | `[particles] temperature`, else the gas temperature where each enters | With heat transfer |
+| `subgrid_dispersion` | `[particles] subgrid_dispersion` | Its tracers move with a subgrid velocity besides the resolved one ([Subgrid dispersion](#subgrid-dispersion)) |
 
-Every key but `name`, `point`, `region`, `count`, `mass`, `start` and `end`
-may be an expression ([Settings that vary](#injectors)).
+Every key but `name`, `point`, `region`, `count`, `mass`, `start`, `end`,
+`subgrid_dispersion` and `weighting` may be an expression ([Settings that vary](#injectors)).
+
+**Seeding with the flow.** Tracers that mark a stream (the fuel, for its
+residence time) enter where its mass enters: on an inlet whose velocity or
+density varies across it (a boundary layer, a profile, a turbulent inflow),
+`weighting = "mass_flux"` gives each face a share of the parcels in proportion
+to $\rho\,\mathbf{u}\cdot\mathbf{n}_{in}\,A$ of the gas there, recomputed
+at every step, so the parcels follow an inflow that changes in time:
+
+```toml
+[[particles.injectors]]
+name = "fuel"
+region = "fuel_inlet"
+rate = 2e5
+weighting = "mass_flux"
+```
+
+Faces where the gas leaves get none; where no gas enters through any of the
+injector's faces, they share the parcels by area. The mass flux is that of
+the cell next to each face, the cell average, so a face's share is that of
+its cell's row of the profile. The parcels are still uniform within each face, and `rate`
+stays the number of parcels per second: a flux-weighted average over the
+inlet is the plain average over these parcels.
 
 ![Parcels injected against rate times time for 0.7 parcels per step with the fraction carried over, and the mass of a mass_flow injector against mass_flow times time](../images/guide/particle_injection_rate-light.svg#gh-light-mode-only)
 ![Parcels injected against rate times time for 0.7 parcels per step with the fraction carried over, and the mass of a mass_flow injector against mass_flow times time](../images/guide/particle_injection_rate-dark.svg#gh-dark-mode-only)
@@ -1146,7 +1331,7 @@ order. Extrema and first times sample the start of every step, where the
 state is the accepted solution, so they are exact to the step: a peak between
 two steps' starts is missed by the difference.
 
-Quantities are written as columns of `file`, continue across restarts (a
+Quantities are written by [snapshots](#particle-snapshots) that list them, continue across restarts (a
 quantity the restart file does not have starts afresh), move with their
 particles between ranks, and are bitwise the same on any number of ranks.
 
@@ -1161,12 +1346,12 @@ interval = 100
 ```
 
 *Used in:*
+[`cad_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#cad-regions),
 [`tracer_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#tracer-vortex),
-[`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud),
-[`particle_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-vortex),
-[`particle_step`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-step),
-[`particle_wake`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-wake)
-and 1 more.
+[`couette_dispersion`](https://matthewbonanni.github.io/mallard/docs/examples/#couette-dispersion),
+[`ash_plume`](https://matthewbonanni.github.io/mallard/docs/examples/#ash-plume),
+[`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud)
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 A particle probe writes, every `interval` steps, the number of particles in
 its region and the mean, standard deviation, minimum and maximum of each field
@@ -1201,6 +1386,228 @@ deposition history.
   residence time of visits (per visit, total, visit counts) is a quantity:
   `integral = "in(name)"` gives the total.
 
+## Particle snapshots
+
+```toml
+[[write_data]]
+prefix = "flow"
+time_interval = 0.5
+fields = ["RHO", "U"]
+particle_fields = ["V", "T_P", "TURNS"]
+```
+
+*Used in:*
+[`tracer_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#tracer-vortex),
+[`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud),
+[`particle_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-vortex).
+
+`particle_fields` in a [`[[write_data]]`](output.md#solution-snapshots-write_data)
+entry writes the particles at each of its snapshots: their positions, `ID`,
+and the variables listed (`RHO`, `U`, `P`, `T` of the gas at each particle,
+`V`, `T_P`, and quantities by name). With `fields` too, the mesh and the
+particles are two blocks of one series, which ParaView 6.0 and later open;
+`particles = "separate"` writes them as two series instead, for ParaView 5.12
+and later; `region` keeps the particles in a volume. Files, layout and
+pitfalls: [Particle snapshots](output.md#particle-snapshots). Restart files
+carry every particle and quantity whatever the snapshots write.
+
+![Three particle snapshots of the particle_vortex example over the gas speed: heavy particles seeded in a vortex core are flung out of it and heat toward the gas temperature](../images/guide/particle_snapshots-light.svg#gh-light-mode-only)
+![Three particle snapshots of the particle_vortex example over the gas speed: heavy particles seeded in a vortex core are flung out of it and heat toward the gas temperature](../images/guide/particle_snapshots-dark.svg#gh-dark-mode-only)
+
+*Particle snapshots (`particle_fields = ["T_P", "SLIP_MAX"]`) of the
+[`particle_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-vortex)
+example at `t` = 0, 3 and 6, over the gas speed of a mesh snapshot at the same
+times (a Mallard run): the heavy particles seeded in one vortex are flung out
+of it into the strain between the vortices and heat from 0.4 toward the gas's
+1/1.4.*
+
+## Particle crossings
+
+```toml
+[[particles.crossings]]        # each particle leaving through the outlet, once
+name = "outlet"
+region = "outlet"
+fields = ["V", "RESIDENCE"]
+
+[[particles.crossings]]        # each crossing of the plane x = 0.2, either way
+name = "station"
+region = {type = "boundary", of = {type = "half_space", point = [0.2, 0, 0], normal = [-1, 0, 0]}}
+```
+
+A `[[particles.crossings]]` entry writes a row to its CSV file
+(`particle_crossings_<name>.csv`) for each particle that leaves through a
+boundary zone, or that crosses a surface: `step`, `t`, `id`, the point where
+it crossed (`x`, `y`, `z`), for a surface its `DIRECTION` (`1` out of the
+region the surface bounds, `-1` into it), then the `fields`.
+
+- **A boundary zone** (`region = "outlet"`): inlets, outlets and far-field
+  boundaries remove the particles that reach them, and walls of
+  [`[[particles.walls]]`](#solid-particles) that catch them; each is
+  recorded once, as it is removed, where its path met the boundary.
+- **A surface** (a curve in 2D): the boundary of a region of shapes,
+  `{type = "boundary", of = ...}`, a closed surface or, from a `half_space`,
+  a plane; an `intersection` or `difference` clips it (at most 2 regions per
+  piece, 8 pieces in all), e.g. the boundary of a sphere in a half space is a
+  cap and a disk. A particle is recorded at every crossing, either way.
+
+The crossing point lies on the particle's straight path through the step and
+`t` is the step's time at that fraction of the path. The `fields` take the
+variables of [snapshots](#particle-snapshots): the particle's velocity,
+temperature and quantities at the end of the step, and the gas at its last
+stage. Rows are sorted by step, then by id, so the files are bitwise the same
+on any number of ranks and with or without step graphs. A restarted run
+appends to them, after the run's `# mallard-run` line.
+
+![Crossings of the circle bounding the core probe's disk in the particle_vortex example: 20 particles leave the core, and the seeds inside less the net crossings out match the probe's count at every sample](../images/guide/particle_crossings-light.svg#gh-light-mode-only)
+![Crossings of the circle bounding the core probe's disk in the particle_vortex example: 20 particles leave the core, and the seeds inside less the net crossings out match the probe's count at every sample](../images/guide/particle_crossings-dark.svg#gh-dark-mode-only)
+
+*The [`particle_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-vortex)
+example with crossings of the boundary of its probe's disk,
+`region = {type = "boundary", of = {type = "disk", center = [0.25, 0.25], radius = 0.1}}`
+(a Mallard run). Left: the seeds and the crossing points, all out of the disk.
+Right: the 21 seeds inside less the net crossings out, by `t` of the rows,
+against the probe `core`'s count at its samples.*
+
+**Pitfalls.**
+
+- The host writes the crossings after every step, so a run with crossings
+  takes one step per step graph launch (GPU runs lose some of the graphs'
+  speed).
+- Each particle is recorded at most once per surface piece per step: a path
+  that crosses the same piece twice within a step (a grazing pass) is not.
+- Surfaces are not repeated across periodic boundaries, and a particle
+  crossing one in the step it wraps around a periodic boundary is found from
+  its unwrapped path.
+- A restart from an earlier restart file than the last appends the steps after
+  it again; take the rows of the last `# mallard-run` block for those steps.
+- The events of a step are held on the device: up to `capacity` per surface
+  piece, plus `capacity` for the boundary zones.
+
+## Particle fluxes
+
+Particle mass flux through a plane, every 100 steps:
+
+```toml
+[[particles.fluxes]]
+name = "station"
+region = {type = "boundary", of = {type = "half_space", point = [0.2, 0, 0], normal = [1, 0, 0]}}
+interval = 100
+```
+
+Deposition rate on a wall that catches the particles:
+
+```toml
+[[particles.walls]]
+zones = ["plate"]
+interaction = "stick"
+
+[[particles.fluxes]]
+name = "deposition"
+region = "plate"
+interval = 100
+```
+
+A `[[particles.fluxes]]` entry counts the particles that cross a surface or
+leave through a boundary zone, as [`[[particles.crossings]]`](#particle-crossings)
+finds them, and writes one row per `interval` steps to its CSV file
+(`particle_fluxes_<name>.csv`) instead of a row per crossing:
+
+| Column | Meaning |
+|---|---|
+| `step`, `t` | The step and time of the row |
+| `t_start` | The time of the previous row (0, or the restart's time, for the first): the row counts the crossings in (`t_start`, `t`] |
+| `PARCELS_OUT`, `PARCELS_IN`, `PARCELS_NET` | Parcels crossing out of the region the surface bounds, into it, and out less in; through a boundary zone, those leaving (`in` is 0) |
+| `PARTICLES_OUT`, `PARTICLES_IN`, `PARTICLES_NET` | Solid particles of one weight and diameter only: parcels times `weight`, the physical particles (per unit depth in 2D) |
+| `MASS_OUT`, `MASS_IN`, `MASS_NET` | Solid particles of one weight and diameter only: particles times the mass of one, `density * pi * diameter^3 / 6` |
+| `MASS_RATE` | Solid particles of one weight and diameter only: `MASS_NET / (t - t_start)`, the mass flux through the surface over the interval |
+
+A half space is the side its `normal` points away from: the plane above
+bounds `x < 0.2`, so `out` counts the particles crossing it toward `+x`,
+downstream, and `MASS_RATE` is the mass flux in that direction. Tracers are massless and get the parcel counts
+only, and so do particles whose parcels differ in weight or diameter (from
+[injectors](#injectors), or droplets), until fluxes weigh each parcel. The counts are integers summed on the device, so the rows are bitwise
+the same on any number of ranks and with or without step graphs, and no
+per-crossing rows are written or held: a run with millions of crossings
+writes one small row per interval. Steps decided on the device stop at the
+rows, as for [probes](#particle-probes).
+
+![Fluxes through the circle bounding the core probe's disk in the particle_vortex example: parcels out and in per interval, and the seeds inside less the summed net flux, which equals the probe's count at every row](../images/guide/particle_fluxes-light.svg#gh-light-mode-only)
+![Fluxes through the circle bounding the core probe's disk in the particle_vortex example: parcels out and in per interval, and the seeds inside less the summed net flux, which equals the probe's count at every row](../images/guide/particle_fluxes-dark.svg#gh-dark-mode-only)
+
+*The [`particle_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-vortex)
+example with fluxes through the boundary of its probe's disk every 50 steps,
+the probe's interval (a Mallard run). Left: the parcels out of and into the
+disk per row (20 out, none in) and their mass. Right: the 21 seeds inside
+less the summed `PARCELS_NET`, against the probe `core`'s count at the same
+steps: equal at every row.*
+
+**Pitfalls.**
+
+- A closed surface counts every crossing either way, so a particle orbiting
+  near it adds to both `out` and `in`; `net` is what changes the count inside.
+- A restart starts a new interval at its time: write restarts at multiples of
+  `interval` to keep the rows of a straight run.
+- The last row is at the last multiple of `interval`: the crossings after it
+  are not written.
+- The limits and the second-order location of
+  [`[[particles.crossings]]`](#particle-crossings) apply: a grazing pass
+  through a surface within one step is not counted.
+
+## Particle trajectories
+
+```toml
+[[particles.trajectories]]     # 1 % of the particles, every 10 steps
+name = "sample"
+interval = 10
+fraction = 0.01
+fields = ["V", "T_P"]
+
+[[particles.trajectories]]     # the particles seeded near the nozzle
+name = "nozzle"
+time_interval = 1e-4
+region = {type = "sphere", center = [0, 0, 0], radius = 0.01}
+```
+
+A `[[particles.trajectories]]` entry appends a row to its CSV file
+(`particle_trajectories_<name>.csv`) for each particle it follows, at the
+start and every `interval` steps or `time_interval` of simulated time: `step`,
+`t`, `id`, the position `x`, `y`, (`z`), then the `fields`, the variables of
+[snapshots](#particle-snapshots). Plot a pathline by selecting the rows of one
+`id`.
+
+It follows every particle unless a subset is given; both together keep the
+particles in both:
+
+- **`fraction`**: the share of the particles, chosen by a hash of their ids,
+  so the same particles on any number of ranks, and those of a smaller
+  fraction are among those of a larger one.
+- **`region`**: the particles seeded inside a region of shapes, wherever they
+  go afterwards.
+
+Rows are sorted by step, then by id, so the files are bitwise the same on any
+number of ranks and with or without step graphs. A restarted run appends to
+them, after the run's `# mallard-run` line, from its first output after the
+restart.
+
+![Trajectories of 15 of the 81 particles of the particle_vortex example, colored by their temperature: they spiral out of the vortex core, heating toward the gas temperature](../images/guide/particle_trajectories-light.svg#gh-light-mode-only)
+![Trajectories of 15 of the 81 particles of the particle_vortex example, colored by their temperature: they spiral out of the vortex core, heating toward the gas temperature](../images/guide/particle_trajectories-dark.svg#gh-dark-mode-only)
+
+*Trajectories (`interval = 10`, `fraction = 0.25`, `fields = ["T_P"]`) of the
+[`particle_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-vortex)
+example, one pathline per `id` of the CSV file, colored by `T_P` (a Mallard
+run): the hash of the ids chose 15 of the 81 particles, which spiral out of
+their vortex (dots: seeds) as they heat toward the gas temperature.*
+
+**Pitfalls.**
+
+- Each output gathers the subset's rows on rank 0: follow a fraction of a
+  large cloud, and use [snapshots](#particle-snapshots) for all of it.
+- The subset is chosen from the seed points of `[particles]`: a restart with
+  other seeds follows the particles of the new seeds' ids and points.
+- A restart from an earlier restart file than the last appends the outputs
+  after it again; take the rows of the last `# mallard-run` block for those
+  steps.
+
 ## Accuracy
 
 The particles read the gas from the reconstruction's polynomial at their
@@ -1230,6 +1637,51 @@ In practice:
 - Particle counts at a wall (deposition) and in regions are discrete:
   converge them in the number of particles as well as the mesh.
 
+### Clustering in turbulence
+
+Inertial particles in turbulence leave the vortices and gather in the strained,
+low-vorticity regions between them (preferential concentration), most strongly
+at Kolmogorov-scale Stokes numbers $St = \tau_p / \tau_\eta$ near 1. The
+[`particle_clustering`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-clustering)
+example measures it as DNS studies do: the radial distribution function
+$g(r)$ of each class of particles (pairs closer than $r$ over those of as many
+uniformly random particles) follows $g \approx c_0 (\eta / r)^{c_1}$ at the
+dissipative scales, and $c_1$ against $St$ is compared with Ireland, Bragg
+and Collins ([2016](../references.md#ireland-2016)). Eight injectors seed
+50,000 particles each at once, one diameter per injector:
+
+```toml
+[particles]
+type = "solid"
+density = 1000.0
+drag = "stokes"
+
+[[particles.injectors]]
+name = "tau_0_4"
+region = "box"          # the whole periodic box, a region of [regions]
+count = 50000
+diameter = 4.2208269018e-03
+```
+
+![Particles of two Stokes numbers over the vorticity in a slab of the box, their radial distribution functions, and the clustering exponent c1 against the Stokes number beside the DNS of Ireland et al.](../images/guide/particle_clustering-light.svg#gh-light-mode-only)
+![Particles of two Stokes numbers over the vorticity in a slab of the box, their radial distribution functions, and the clustering exponent c1 against the Stokes number beside the DNS of Ireland et al.](../images/guide/particle_clustering-dark.svg#gh-dark-mode-only)
+
+*The example on $64^3$ hexahedra (TENO5), decaying from $Re_\lambda = 35$
+(a Mallard run). Top: the particles of $St = 0.06$ and $0.53$ in a slab one
+cell thick over the vorticity magnitude at $t / \tau = 4$; the latter
+avoid the vortices. Bottom left: $g(r / \eta)$ of every class. Bottom right:
+$c_1$ of every class at five times, as the decaying turbulence lowers its
+Stokes number, against the DNS at $Re_\lambda = 88$ (line) to $597$ (band).*
+
+For $St < 0.5$, where the DNS finds $c_1$ independent of the Reynolds
+number, the run agrees with it within 0.03 on average. The peak, 0.55 at
+$St \approx 0.5$ against 0.72 at $St = 0.7$, and the clustering of heavier
+particles are lower: in the DNS they grow with $Re_\lambda$, and this run's
+$Re_\lambda$ of 13 to 17 has almost no inertial range ($48^3$ cells give
+the same $c_1$ within 0.04, so the mesh is not the cause). Clustering at
+$St \gtrsim 1$ needs the Reynolds numbers of the DNS, and so meshes that
+resolve $\eta$ at them ($256^3$ at $Re_\lambda = 100$).
+
 ## Performance
 
 - **Cost.** Each particle costs an evaluation of its cell's polynomial per
@@ -1238,13 +1690,26 @@ In practice:
   of particles costs memory and time.
 - **Linear fits.** With `FO`, `MUSCL` or troubled TENO cells, the cells
   holding particles (only those) compute a least-squares gradient each stage.
+- **Sorting.** At the start and every `sort_interval` steps (default 10) each rank moves its
+  particles into its first slots, ordered by the cell holding them, and so
+  along the mesh's [cell numbering](performance.md#cell-numbering): neighboring
+  particles then read neighboring cells' data and polynomials, and the empty
+  slots gather at the end. Results are bitwise the same with any interval, 0
+  (never) included. Sort more often (5 to 10) when particles cross a cell in a
+  few steps, less often when they barely move:
+
+    ```toml
+    [particles]
+    type = "tracer"
+    sort_interval = 10
+    ```
+
 - **Several ranks.** Particles that change rank go through the host at every
   step, which takes distributed runs with particles out of CUDA graphs. On one
   GPU, steps with particles are graphed.
-- **Output.** The CSV file and the restart files gather every particle on
-  rank 0 (restart files on every rank): fine for thousands to hundreds of
-  thousands of particles, not millions, until parallel particle output
-  ([#753](https://github.com/MatthewBonanni/mallard/issues/753)).
+- **Output.** [Snapshots](#particle-snapshots) write each rank's particles
+  in parallel. Restart files carry every particle on every rank: fine for
+  thousands to hundreds of thousands of particles, not millions.
 - **Probes** sample on the host: a probe every step of a GPU run stops the
   device at every step; sample every 10 to 100 steps.
 

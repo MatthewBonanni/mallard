@@ -1,8 +1,11 @@
 {
+ "description": "Phase averages: per cell, the time-weighted means of `fields` over the samples whose phase falls in each of `bins` equal bins, output as `PHASE_<bin>_<field>` (bins zero-padded, `PHASE_*` selects them all). The phase is either `(t - t_reference) / period` modulo 1, or set by a trigger: with the upward crossings of `level` by `variable` in the cell holding `probe` (located like a probe point), detected between consecutive samples and interpolated linearly in time, the phase of a sample at `t` is `(t - t_n) / (t_n - t_{n-1})` for the last two crossings `t_{n-1} < t_n`; phases past 1 (a period longer than the last) fall in the last bin, and samples before the second crossing are skipped. The trigger is read at every sampling step, also before `t_start`. Restart files carry the bins, their weights and the trigger state.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#statisticsphase",
+ "form": "table",
  "set_in": [
   "tools/dev/catalog_inputs/2d/mesh_file.toml",
   "tools/dev/catalog_inputs/2d/statistics.toml"

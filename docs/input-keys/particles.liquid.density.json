@@ -1,9 +1,13 @@
 {
+ "description": "Liquid density, constant. Required without `fluid`",
  "dimension": "density (kg m^-3)",
  "dims": [
-  2
+  2,
+  3
  ],
+ "docs": "docs/input.md#particlesliquid",
  "set_in": [
+  "examples/methane_spray/input.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml"
  ],
  "type": "number"

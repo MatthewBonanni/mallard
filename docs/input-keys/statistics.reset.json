@@ -1,9 +1,11 @@
 {
  "default": "false",
+ "description": "`true` starts the averages afresh on a restart instead of continuing those of the restart file (default `false`)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#statistics",
  "set_in": [],
  "type": "bool"
 }

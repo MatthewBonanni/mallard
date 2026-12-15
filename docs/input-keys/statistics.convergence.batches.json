@@ -1,9 +1,11 @@
 {
  "default": "20",
+ "description": "Batches of the batch means (at least 2), default 20",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#statisticsconvergence",
  "set_in": [
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ],

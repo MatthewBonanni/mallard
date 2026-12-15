@@ -1,9 +1,12 @@
 {
+ "description": "The kind of region: a primitive, a boolean, `boundary` or `interior`, or `where` or `isosurface` (table above)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#regions",
  "required": true,
  "set_in": [
+  "examples/cad_regions/input.toml",
   "examples/hot_gas_regions/input.toml",
   "examples/moving_heaters/input.toml",
   "examples/source_regions/input.toml",

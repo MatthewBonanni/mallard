@@ -3,10 +3,12 @@
  "defaults_by_dim": {
   "3": "18"
  },
+ "description": "(`TENO`) Cells per sector stencil, default 10 (18 in 3D)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#numericsface_reconstruction",
  "set_in": [],
  "type": "integer"
 }

@@ -1,9 +1,14 @@
 {
+ "description": "The kind of region: a primitive, a boolean, `boundary` or `interior`, or `where` or `isosurface` (table above)",
  "dims": [
-  2
+  2,
+  3
  ],
+ "docs": "docs/input.md#regions",
  "required": true,
  "set_in": [
+  "examples/couette_dispersion/input.toml",
+  "examples/droplet_turbulence/input.toml",
   "examples/particle_vortex/input.toml",
   "examples/tracer_vortex/input.toml"
  ],
@@ -11,6 +16,7 @@
  "values": [
   "annulus",
   "boundary",
+  "box",
   "circle",
   "cone",
   "cylinder",

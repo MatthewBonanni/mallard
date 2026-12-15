@@ -44,6 +44,7 @@ struct ForceFunctor {
     bool axisymmetric = false;  // per radian: tractions weighted by the face radius
 
     WallModelFlux wall_model = {};  // modeled walls: their stress and heat flux, else empty
+    ViscousFluxFunctor wall_flux = {};  // viscous_gradients = "reconstruction": the fitted walls' polynomial flux
 
     struct value_type {
         rtype v[2 * N_DIM + 1];
@@ -80,6 +81,11 @@ struct ForceFunctor {
             sum[2 * N_DIM] += A * wall_model.flux(row, N_DIM);
             return;
         }
+        rtype F[N_CONSERVATIVE] = {};
+        if (wall_flux.fitted_wall_flux(f, F)) {
+            FOR_I_DIM sum[N_DIM + i] -= F[1 + i];
+            return;
+        }
         rtype g[N_DIM][N_DIM];
         for (uint8_t v = 0; v < N_DIM; v++) {
             FOR_I_DIM g[v][i] = gradients(c, 1 + v, i);
@@ -110,10 +116,12 @@ void Solver::reduce_force(const Kokkos::View<uint32_t *> & faces, double * out) 
         gated::parallel_for("force_gradients", n_gradient_cells(), viscous_gradient());
         if (is_mixture()) update_transport();
         if (wall_model_on) update_wall_model();
+        if (polynomial_viscous) update_point_gradients();
     }
     ForceFunctor functor{faces, mesh->face_normals, mesh->face_coords, mesh->cell_coords, mesh->cells_of_face,
                          W_cells, viscous_gradients, boundary_data, physics, is_viscous(),
                          is_mixture() ? cell_transport : Kokkos::View<rtype *[3]>(), axisymmetric, wall_model.out};
+    if (polynomial_viscous && !is_mixture()) functor.wall_flux = output_viscous_flux();
     using DeviceMemory = Kokkos::DefaultExecutionSpace::memory_space;
     constexpr size_t n = 2 * N_DIM + 1;
     const Kokkos::View<rtype *> sum = monitor_sums;

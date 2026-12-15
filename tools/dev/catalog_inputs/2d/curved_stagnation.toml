@@ -1,0 +1,43 @@
+# For the key catalog only (tools/dev/input_catalog.py): an annulus whose inner
+# wall is curved onto its circle, fed through a stagnation inlet.
+
+[run]
+n_steps = 1
+
+[mesh]
+type = "annulus"
+Ntheta = 16
+Nr = 4
+
+[[mesh.curved]]
+zone = "inner"
+type = "circle"
+center = [0.0, 0.0]
+radius = 1.0
+
+[initialize]
+p = 1.0
+T = 1.0
+u = [0.0, 0.0]
+
+[[boundaries]]
+name = "inner"
+type = "inlet_stagnation"
+p0 = 1.1
+T0 = 1.0
+
+[[boundaries]]
+name = "outer"
+type = "outlet_pressure"
+p = 1.0
+
+[numerics]
+preset = "first_order"
+
+[physics]
+type = "euler"
+units = "nondimensional"
+gamma = 1.4
+p_ref = 1.0
+T_ref = 1.0
+rho_ref = 1.0

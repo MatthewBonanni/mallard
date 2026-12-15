@@ -1,7 +1,10 @@
 {
+ "description": "`[A, B, C]` of the saturation pressure `log10(p / Pa) = A - B / (T / K + C)`, default the fluid's table, or else Clausius-Clapeyron through the boiling point with `latent_heat`",
  "dims": [
-  2
+  2,
+  3
  ],
+ "docs": "docs/input.md#particlesliquid",
  "set_in": [
   "tools/dev/catalog_inputs/2d/droplets.toml"
  ],

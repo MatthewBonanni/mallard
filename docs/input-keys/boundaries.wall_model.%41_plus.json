@@ -1,8 +1,10 @@
 {
  "default": "17.0",
+ "description": "Model constants: 0.41, 17, 0.9 (`equilibrium`), Reynolds analogy factor 1.14 (`gfm`)",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#wall-models-wall_model",
  "set_in": [],
  "type": "number"
 }

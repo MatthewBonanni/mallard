@@ -1,8 +1,10 @@
 {
+ "description": "Every this many steps, look for the files `STOP`, `CHECKPOINT` and `SET` in the working directory (default none: never; if given, positive; `--set control_file_interval=N` turns them on from the command line). A file found acts like `mallard ctl stop`, `checkpoint` or `set`: at the first step whose time-step reduction reads the request, within `step_queue` steps of the step the host had reached",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#run",
  "set_in": [],
  "type": "integer",
  "unset": "control files are not polled"

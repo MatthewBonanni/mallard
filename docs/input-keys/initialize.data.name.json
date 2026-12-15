@@ -1,8 +1,10 @@
 {
+ "description": "Prefix of the variables (required)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initializedata",
  "required": true,
  "set_in": [
   "examples/shock_bubble_2d/input.toml",

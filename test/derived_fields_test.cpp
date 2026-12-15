@@ -7,10 +7,13 @@
  */
 
 #include <gtest/gtest.h>
+
+#include <iomanip>
 #include <Kokkos_Core.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <iomanip>
 #include <memory>
 #include <vector>
 #include <random>
@@ -243,6 +246,52 @@ TEST(DerivedFields, SolidBodyRotation) {
     expect_everywhere(*solver, derived::STRAIN_RATE, 0.0, roundoff(1e-6));
     expect_everywhere(*solver, derived::DILATATION, 0.0, roundoff(1e-11));
     if (N_DIM == 3) expect_everywhere(*solver, derived::HELICITY, 2.0 * w * U, roundoff(1e-11));
+}
+
+TEST(DerivedFields, AbsoluteVelocityAndRothalpyInARotatingFrame) {
+    // A uniform laboratory stream U0 x seen from a frame turning at w about an axis through x0 (oblique in 3D):
+    // the relative velocity U0 x - w x r. U_ABS is U0 x again, and the rothalpy h + |u|^2 / 2 - |w x r|^2 / 2 is
+    // h + U0^2 / 2 - U0 (w x r)_x with h = cp T = 3.5 * 2, up to the cell averages' kinetic energy of a linear
+    // velocity (about 0.01 here, varying with each cell's shape). A frame velocity of the wrong sign or point misses
+    // both, the rothalpy by up to |w x r|^2 ~ 0.5
+    const double U0 = 0.7, w[3] = {N_DIM == 3 ? 0.3 : 0.0, N_DIM == 3 ? -0.2 : 0.0, 1.1}, x0[3] = {0.4, 0.3, 0.6};
+    auto num = [](double v) {
+        std::ostringstream o;
+        o << std::setprecision(17) << v;
+        return o.str();
+    };
+    const std::string rx = "(x - " + num(x0[0]) + ")", ry = "(y - " + num(x0[1]) + ")",
+                      rz = N_DIM == 3 ? "(z - " + num(x0[2]) + ")" : "0";
+    const std::string wr[3] = {num(w[1]) + " * " + rz + " - " + num(w[2]) + " * " + ry,
+                               num(w[2]) + " * " + rx + " - " + num(w[0]) + " * " + rz,
+                               num(w[0]) + " * " + ry + " - " + num(w[1]) + " * " + rx};
+    const std::string frame =
+        N_DIM == 2 ? "[frame]\nangular_velocity = " + num(w[2]) + "\norigin = [" + num(x0[0]) + ", " + num(x0[1]) + "]\n"
+                   : "[frame]\nangular_velocity = [" + num(w[0]) + ", " + num(w[1]) + ", " + num(w[2]) + "]\norigin = [" +
+                         num(x0[0]) + ", " + num(x0[1]) + ", " + num(x0[2]) + "]\n";
+    const std::string fields = std::string("\"U_ABS_X\", \"U_ABS_Y\", \"ROTHALPY\"") + (N_DIM == 3 ? ", \"U_ABS_Z\"" : "");
+    auto solver = init_flow("1.0", velocity(num(U0) + " - (" + wr[0] + ")", "-(" + wr[1] + ")", "-(" + wr[2] + ")"),
+                            "2.0", fields, "", frame);
+    const Mesh & mesh = *solver->get_mesh();
+    for (uint32_t c = 0; c < mesh.n_owned(); c++) {
+        double r[3] = {};
+        FOR_I_DIM r[i] = double(mesh.h_cell_coords(c, i)) - x0[i];
+        const double wrx = w[1] * r[2] - w[2] * r[1];
+        EXPECT_NEAR(field(*solver, derived::U_ABS_X, c), U0, roundoff(1e-12));
+        EXPECT_NEAR(field(*solver, derived::U_ABS_Y, c), 0.0, roundoff(1e-12));
+        if (N_DIM == 3) {
+            EXPECT_NEAR(field(*solver, derived::U_ABS_Z, c), 0.0, roundoff(1e-12));
+        }
+        const double rest = field(*solver, derived::ROTHALPY, c) + U0 * wrx;
+        EXPECT_NEAR(rest, 7.0 + 0.5 * U0 * U0, 0.02);
+    }
+    // Without a frame U is the absolute velocity already
+    try {
+        init_flow("1.0", velocity("0.0", "0.0", "0.0"), "1.0", "\"ROTHALPY\"");
+        FAIL() << "ROTHALPY was accepted without a frame";
+    } catch (const InputError & e) {
+        EXPECT_NE(std::string(e.what()).find("[frame]"), std::string::npos) << e.what();
+    }
 }
 
 TEST(DerivedFields, DilatationAndStrainOfALinearField) {
@@ -518,6 +567,48 @@ TEST(DerivedFields, ScalarDissipationIsTwiceTheDiffusivityForAUnitGradient) {
         checked++;
     }
     EXPECT_GT(checked, 0u);
+}
+
+TEST(DerivedFields, ScalarDissipationOfReconstructionGradientsConverges) {
+    // The blends of the test above, Z = 1/2 + 1/4 sin(2 pi x) on a periodic box: with viscous_gradients =
+    // "reconstruction" the species gradients of chi = 2 D |grad Z|^2 are those of the TENO polynomials
+    const double W_H2 = 2.016, W_O2 = 31.998, W_AR = 39.95;
+    const double a = (1.0 / W_O2 - 1.0 / W_AR) / (1.0 / W_H2 - 1.0 / W_AR);
+    const std::string A = std::to_string(a), B = std::to_string(1.0 - a), Z = "(0.5 + 0.25 * sin(2 * pi * x))";
+    const double pi = 3.14159265358979323846;
+    std::vector<double> errors;
+    for (const uint32_t n : {8u, 16u}) {
+        const std::string prefix = "mallard_derived_chi_teno_" + std::to_string(n);
+        std::ostringstream s;
+        s << "[run]\nn_steps = 10\ncfl = 0.25\n[mesh]\ntype = \"cartesian\"\nNx = " << n << "\nNy = 3\nLx = 1.0\nLy = 1.0\n"
+          << (N_DIM == 3 ? "Nz = 3\nLz = 1.0\n[[periodic]]\nzones = [\"back\", \"front\"]\n" : "")
+          << "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
+          << "[initialize]\ntype = \"analytical\"\nn_subdivisions = 6\np = \"1.0e5\"\nT = \"400.0\"\nu = "
+          << velocity("0.0", "0.0", "0.0") << "\nY = { H2 = \"" << A << " * " << Z << "\", AR = \"" << B << " * " << Z
+          << "\", O2 = \"1 - " << Z << "\" }\n"
+          << "[numerics]\nriemann_solver = \"HLLC\"\nviscous_gradients = \"reconstruction\"\n"
+          << "[numerics.face_reconstruction]\ntype = \"TENO\"\norder = 5\n"
+          << "[physics]\ntype = \"navier_stokes\"\ngas = \"mixture\"\nmechanism = \"" << source_dir()
+          << "/mechanisms/h2o2.yaml\"\ntransport = \"unity_lewis\"\n[output]\ncheck_interval = 1000000\n"
+          << "[output.mixture]\nfuel = {Y = {H2 = " << A << ", AR = " << B << "}}\noxidizer = {Y = {O2 = 1.0}}\n"
+          << "[[write_data]]\nprefix = \"" << (rank_scratch_dir() / prefix).string()
+          << "\"\nformat = \"vtu\"\ninterval = 1000000\nfields = [\"SCALAR_DISSIPATION\", \"D_N2\"]\n";
+        Solver solver;
+        solver.set_distributed(false);
+        solver.init(parse_toml(s.str()));
+        solver.write_output_of_state(false);
+        const output::Contents contents = output::open((rank_scratch_dir() / (prefix + "_000000.vtu")).string());
+        const std::vector<double> chi = output::read(contents, "SCALAR_DISSIPATION", 0);
+        const std::vector<double> D = output::read(contents, "D_N2", 0);
+        double error = 0.0;
+        const uint32_t n_cells = solver.get_mesh()->n_owned();
+        for (uint32_t c = 0; c < n_cells; c++) {
+            const double dZ = 0.5 * pi * std::cos(2.0 * pi * x_of(solver, c));
+            error += std::fabs(chi[c] / (2.0 * D[c]) - dZ * dZ) / n_cells;
+        }
+        errors.push_back(error);
+    }
+    EXPECT_GT(std::log2(errors[0] / errors[1]), 3.0) << errors[0] << " " << errors[1];
 }
 
 TEST(DerivedFields, MixtureEntropyOfMixingAndPressure) {

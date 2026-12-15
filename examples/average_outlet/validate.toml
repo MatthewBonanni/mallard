@@ -1,0 +1,26 @@
+# This example as a validation case: `mallard validate average_outlet` runs it, post-processes it and compares
+# each metric with its reference (docs/guide/validation.md).
+[[case]]
+name = "average_outlet"
+title = "Area-averaged outlet"
+validates = "outlet_pressure with average = true: the outlet's area-averaged pressure holds its target while the pressure varies across it"
+reference = "the target pressure, 0.9 bar"
+reference_kind = "exact"
+tags = ["boundary-conditions"]
+dim = 2
+cost = "seconds on one CPU thread"
+cpu_minutes = 0.3
+docs = ["examples/README.md"]
+run = ["input.toml", "local.toml"]
+post = [["check_average_outlet.py", "solut/outlet", "solut/local"]]
+
+[[case.metric]]
+name = "average_departure"
+quantity = "largest relative departure of the averaged outlet's mean pressure from the target, from t = 2.5 ms on"
+max = 1e-3
+
+[[case.metric]]
+name = "local_end"
+quantity = "relative departure of a local outlet's mean pressure from the target at the end"
+reference = 0.02
+abs = 0.005

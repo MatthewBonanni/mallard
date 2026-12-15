@@ -228,7 +228,6 @@ void Solver::init_health() {
     const uint32_t n_owned = mesh->n_owned();
     const auto face_bc = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), boundary_data.face_bc);
     const auto bcs = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), boundary_data.bcs);
-    const std::vector<int32_t> image_face = boundary_data.host_images().face;
     std::vector<uint32_t> list;
     bool permeable = false;
     for (uint32_t f = 0; f < mesh->n_faces; f++) {
@@ -236,8 +235,7 @@ void Solver::init_health() {
         if (c1 >= 0 || c0 < 0 || static_cast<uint32_t>(c0) >= n_owned) continue;
         list.push_back(f);
         const BoundaryCondition & bc = bcs(face_bc(f));
-        const bool image = image_face[f] >= 0;
-        if (!bc.is_wall() && bc.type != BoundaryType::SYMMETRY && !image) permeable = true;
+        if (!bc.is_wall() && bc.type != BoundaryType::SYMMETRY) permeable = true;
     }
     permeable = comm::allreduce(static_cast<uint32_t>(permeable), comm::Op::MAX) > 0;
     const bool has_boundary = comm::allreduce(static_cast<uint64_t>(list.size()), comm::Op::SUM) > 0;
@@ -545,7 +543,7 @@ void Solver::health_event_row(const RunStatus & status, std::vector<MonitorValue
                            .cfl = status.cfl,
                            .wall = status.wall,
                            .eta = status.eta,
-                           .t_wall_stop = t_wall_stop ? static_cast<double>(*t_wall_stop) : 0.0,
+                           .t_wall_stop = static_cast<double>(triggers.limits().t_wall_stop.value_or(0.0_r)),
                            .rejected = n_rejected,
                            .residuals = run_health.last.residuals,
                            .monitored = std::move(monitored)};

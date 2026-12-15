@@ -40,7 +40,7 @@ Mallard; their class says only whether we found them published.
 | RHLL blended toward HLL by a pressure-jump weight | Original extension (minor) | Rotated hybrid (Nishikawa & Kitamura 2008); the weight of AUSMPW+ (Kim, Kim & Rho 2001); pressure-based shock sensing in RoeM (Kim, Kim & Rho 2003); Rotated-RoeM with a Mach-number weight (Choi et al. 2024) | The blend of the rotated flux with face-normal HLL by `min(p_L/p_R, p_R/p_L)^3`, which removes the stagnation-line carbuncle on tetrahedra | [RHLL blend](#rhll-blend) |
 | Unstructured solver with an automatic structured fast path | Original extension | Zonal structured/unstructured solvers on zones the user or mesh generator designates (Cambier, Heib & Plot 2013); structure from refining a coarse unstructured mesh (Bergen & Hülsemann 2004) | Structured blocks found in any mesh from its nodes alone, numbered along their axes, one TENO table per stencil shape and TENO and MUSCL stencils read by index, with results bitwise independent of the numbering and partition | [Structured fast path](#structured-fast-path) |
 | Mirror-image stencil entries at straight boundaries | Adapted | Mirrored ghost cells in high-order unstructured stencils (Yang, Pan & Xu 2023) | Coplanar faces as one plane with several conditions, moments reflected degree by degree, images not counted toward the candidate search's limit | [Mirror images](#mirror-images) |
-| Curved boundaries for k-exact reconstruction | Adapted | Ollivier-Gooch & Van Altena 2002; Krivodonova & Berger 2006 | Quadrature area vectors shifted to sum exactly to the face's; degree cap 3 next to curved walls | [Curved boundaries](#curved-boundaries) |
+| Curved boundaries for k-exact reconstruction | Adapted | Ollivier-Gooch & Van Altena 2002; Krivodonova & Berger 2006 | Quadrature area vectors shifted to sum exactly to the face's; the wall constraints imposed through precomputed gains on the unconstrained TENO-E central fit | [Curved boundaries](#curved-boundaries) |
 | Hybrid KEEP / Riemann flux with a Ducros sensor | Standard | Kuya, Totani & Kawai 2018; Ducros et al. 1999; Bhagatwala & Lele 2009; Ma, Lv & Ihme 2017; central flux on cell values (Subbareddy & Candler 2009) | Upwind floor, the rule for wall faces, and the central flux on the cells' values under TENO's upwind part | [Hybrid flux](#hybrid-flux) |
 | Low-Mach correction | Adapted | Thornber et al. 2008; cutoff as Weiss & Smith 1995 | Cutoff Mach number | [Low-Mach correction](#low-mach-correction) |
 | Dynamic thickened-flame efficiency | Adapted | Charlette et al. 2002 (II); Wang, Boileau & Veynante 2011; Volpiani et al. 2016 | Test filter as repeated vertex-neighbor averages sized by their covariance; exact global sums | [Dynamic efficiency](#dynamic-efficiency) |
@@ -90,7 +90,9 @@ Bounds of 5 to 7 do not remove the growing modes. Lowering the bound kept
 the measured convergence rates of every cell type and order
 ([3D stability](teno_e.md#3d-stability)). Pyramids at orders 4 and 6
 also start from larger stencils, without which pyramid lattices grow at any
-bound.
+bound, and order 4 weights its fits by the inverse centroid distance, which
+lowers the slow growth of long waves on triangle and tetrahedral lattices 40
+to 200 times.
 
 ### Ranking metric
 
@@ -305,15 +307,19 @@ its own:
   vector so that they sum exactly to the face's area vector; every cell then
   closes, and gas at rest stays at rest to round-off (without the shift
   $\lvert\mathbf{u}\rvert$ reaches $5\times 10^{-3}$ in 20 steps);
-- stencils are one-sided at curved walls and symmetry faces, and cells
-  whose central stencil reaches such a wall fit degree
-  `curved_wall_degree = 3`: one-sided fits of degree 4 and 5 grew in time
-  there, so orders 5 and 6 are fourth order at curved walls.
+- stencils are one-sided at curved walls and symmetry faces, where
+  unconstrained fits of degree 4 and 5 grow in time; the central fits of the
+  cells on them impose no flow through the wall (Ollivier-Gooch & Van
+  Altena's constrained least squares), applied as a precomputed correction
+  of the unconstrained coefficients so the TENO-E stencils and tables are
+  unchanged. Orders 5 and 6 then keep their degree, and their order, at the
+  walls; moving curved walls cap the fits reaching them at degree 3.
 
 **Evidence.** Steady vortex between circular slip walls (quadrilaterals,
 $M = 0.5$, $n_r = 64$): with straight walls orders 3 to 6 do not converge
-(orders 4 to 6 keep L1 density errors of 2e-2 to 8e-2); with curved walls the last L1 rates are
-3.03, 4.89, 4.90 and 4.92, at errors of 4.2e-8 to 3.2e-10. Supersonic
+(orders 4 to 6 keep L1 density errors of 2e-2 to 8e-2); with curved walls and the wall
+constraints the last L1 rates are 2.85, 4.81, 5.60 and 6.85 (Linf 2.85, 3.86, 4.98 and 5.89, against
+3.95 and 3.65 for orders 5 and 6 capped at degree 3), at L1 errors of 3.7e-8 to 1.8e-12. Supersonic
 ($M = 2.25$): L1 rates 3.64 to 5.57 against no convergence with straight
 walls. The TENO wall values reach the design order on circles and ellipses
 where straight-sided cells give first order
@@ -378,7 +384,7 @@ hydrostatic atmosphere are not damped and do not converge under
 refinement; with it they converge at second order. In the
 $Re_\tau = 180$ channel (MUSCL, HLLC) the wall shear is 7% low with the
 correction and 23% low without it; Sod and Shu-Osher stay within 10% in L1,
-without overshoots ([numerical methods](overview.md#low-mach-correction)).
+without overshoots ([numerical studies](overview.md#low-mach-correction)).
 
 ### Dynamic efficiency
 
@@ -444,7 +450,7 @@ number of ranks, threads or GPUs and after restarts:
 
 - each face's fluxes are stored once and every cell sums its faces in a
   fixed order, without atomics
-  ([numerical methods](overview.md#discretization));
+  ([theory](../theory/finite_volume.md#semi-discrete-equations));
 - sums that feed the solution (the dynamic model constants, the thickened
   flame's $\beta$, the mass-flow force, the transverse fits of characteristic
   boundaries) add every term exactly in integers of $2^{-1074}$, over MPI or
@@ -476,7 +482,7 @@ the point lies farthest until it is inside a cell, the visibility walk of
 point location in triangulations (Lawson 1977; Devillers, Pion &
 Teillaud 2002), on every cell type and across periodic seams. The state
 there is the containing cell's average plus its gradient times the offset
-([theory](../theory/wall_models.md#exchange-point)). The halo is deepened
+([theory](../theory/boundaries_sources.md#exchange-point)). The halo is deepened
 until each point's cell and its gradient stencil are local, so the time
 loop needs no new communication and the wall flux is the same on any rank
 count ([wall-model design](../design/wall_model.md)).

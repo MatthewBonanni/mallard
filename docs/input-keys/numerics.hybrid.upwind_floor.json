@@ -1,8 +1,10 @@
 {
  "default": "0.0",
+ "description": "Upwind fraction of the other cells, default 0; a small value (e.g. 0.05) damps grid-scale noise on very irregular meshes, at the cost of numerical dissipation the budget then reports",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#numericshybrid",
  "set_in": [
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ],

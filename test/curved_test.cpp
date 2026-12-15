@@ -511,21 +511,24 @@ TEST_P(CurvedTENOOrder, ReconstructionAtCurvedWallsConvergesAtDesignOrder) {
     // design order on curved geometry (fits of full degree at the walls); seen
     // as straight-sided cells, the same averages give second order at best.
     // Circles are projected in closed form; ellipses (a primitive and an
-    // implicit function, rotated) by closest-point iterations
+    // implicit function, rotated) by closest-point iterations. The field
+    // crosses the walls, so the fits take no wall constraints
     SKIP_IN_SINGLE_PRECISION("errors reach single-precision round-off");
     const auto [triangles, order, ellipses] = GetParam();
+    const std::string unconstrained =
+        "curved_wall_degree = " + std::to_string(order - 1) + "\ncurved_wall_constraints = false\n";
     const Walls & walls = ellipses ? ELLIPSES : CIRCLES;
     const std::string method = "TENO" + std::to_string(order);
     const std::string cells = triangles ? "triangles" : "quadrilaterals";
     const std::string kind = ellipses ? " (ellipses)" : "";
     // On the ellipses, 4 rings are not yet asymptotic for TENO4 (rate 2.9 from 4 to 8, 5.0 from 8 to 16)
     const uint32_t n1 = ellipses ? 6 : 4, n2 = 2 * n1;
-    const double e1 = curved_reconstruction_error(n1, "curved", order, triangles, "", walls);
-    const double e2 = curved_reconstruction_error(n2, "curved", order, triangles, "", walls);
+    const double e1 = curved_reconstruction_error(n1, "curved", order, triangles, unconstrained, walls);
+    const double e2 = curved_reconstruction_error(n2, "curved", order, triangles, unconstrained, walls);
     verification::expect_order({"curved", method + ", curved walls" + kind, cells, "max wall-value error",
                                 {double(n1), double(n2)}, {e1, e2}, double(order), order - 0.5});
-    const double s1 = curved_reconstruction_error(n1, "straight", order, triangles, "", walls);
-    const double s2 = curved_reconstruction_error(n2, "straight", order, triangles, "", walls);
+    const double s1 = curved_reconstruction_error(n1, "straight", order, triangles, unconstrained, walls);
+    const double s2 = curved_reconstruction_error(n2, "straight", order, triangles, unconstrained, walls);
     verification::expect_order({"curved", method + ", straight-sided cells" + kind, cells, "max wall-value error",
                                 {double(n1), double(n2)}, {s1, s2}, 2.0, -verification::UNBOUNDED, 2.3});
     EXPECT_LT(e2, 0.1 * s2);
@@ -704,6 +707,23 @@ TEST(CurvedSolver, SteadyVortexKeepsItsExactAveragesOnlyBetweenCurvedWalls) {
     }
 }
 
+TEST(CurvedSolver, WallConstraintsKeepFullDegreeFitsAtCurvedWallsStable) {
+    // Order 6 fitting degree 5 up to the curved walls: one-sided fits grow
+    // there without the wall constraints (the vortex's density drifts by 9e-4
+    // by t = 3, and on exponentially), with them by 2e-5
+    SKIP_IN_SINGLE_PRECISION("the drift is near single-precision round-off");
+    const std::string file = write_temp("curved_vortex_stable.msh", annulus_gmsh(6, 96));
+    Solver solver;
+    solver.init(parse_toml(vortex_input(file, "curved", "type = \"TENO\"\norder = 6\ncurved_wall_degree = 5\n",
+                                        "t_stop = 3.0\n")));
+    const std::vector<double> start = density(solver);
+    solver.run();
+    const std::vector<double> end = density(solver);
+    double drift = 0.0;
+    for (size_t c = 0; c < start.size(); c++) drift = std::max(drift, std::abs(end[c] - start[c]));
+    EXPECT_LT(drift, 1e-4);
+}
+
 TEST(CurvedSolver, GasAtRestStaysExactlyAtRest) {
     // Uniform gas at rest between curved walls: the face quadrature of every
     // curved cell closes, so the wall pressures balance to round-off
@@ -749,20 +769,60 @@ TEST(CurvedSolver, RestartedRunMatchesUninterruptedRunExactly) {
 }
 
 TEST(CurvedTENO, CellsReachingCurvedWallsFitAtMostTheWallDegree) {
-    // By default orders 5 and 6 fit degree 3 in cells whose stencils reach a
-    // curved wall (one-sided fits of higher degree grow in time there): the
-    // wall values then converge at fourth order, and at fifth with
-    // curved_wall_degree = 4
+    // The wall constraints keep the full degree at curved symmetry walls, whose
+    // wall values then converge at the design order. Without them, orders 5
+    // and 6 fit degree 3 in cells whose stencils reach a curved wall (one-sided
+    // fits of higher degree grow in time there), fourth order at the walls
     SKIP_IN_SINGLE_PRECISION("errors reach single-precision round-off");
     const double c1 = curved_reconstruction_error(4, "curved", 5, false, "\n");
     const double c2 = curved_reconstruction_error(8, "curved", 5, false, "\n");
-    const double f1 = curved_reconstruction_error(4, "curved", 5, false, "curved_wall_degree = 4\n");
-    const double f2 = curved_reconstruction_error(8, "curved", 5, false, "curved_wall_degree = 4\n");
+    const std::string off = "curved_wall_constraints = false\n";
+    const double f1 = curved_reconstruction_error(4, "curved", 5, false, off);
+    const double f2 = curved_reconstruction_error(8, "curved", 5, false, off);
+    verification::expect_order({"curved", "TENO5, curved walls, wall constraints", "quadrilaterals",
+                                "max wall-value error", {4, 8}, {c1, c2}, 5.0, 4.5});
     verification::expect_order({"curved", "TENO5, curved walls, wall degree 3", "quadrilaterals",
-                                "max wall-value error", {4, 8}, {c1, c2}, 4.0, 3.5, 4.5});
-    verification::expect_order({"curved", "TENO5, curved walls, wall degree 4", "quadrilaterals",
-                                "max wall-value error", {4, 8}, {f1, f2}, 5.0, 4.5});
+                                "max wall-value error", {4, 8}, {f1, f2}, 4.0, 3.5, 4.5});
     EXPECT_THROW(curved_reconstruction_error(4, "curved", 5, false, "curved_wall_degree = 1\n"), std::runtime_error);
+}
+
+TEST(CurvedTENO, WallConstraintsStopTheFlowThroughCurvedWalls) {
+    // A uniform stream between curved symmetry walls: the central fits of the
+    // wall cells, constrained, have no normal velocity at the wall points,
+    // which the unconstrained fits reproduce as the stream's
+    auto normal_velocity = [](const std::string & extra) {
+        auto mesh = annulus_mesh(8, 64, "curved");
+        BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+        Kokkos::View<rtype *[N_CONSERVATIVE]> W("W", mesh->n_cells);
+        auto h_W = Kokkos::create_mirror_view(W);
+        for (uint32_t c = 0; c < mesh->n_cells; c++) {
+            h_W(c, 0) = 1.0_r;
+            h_W(c, 1) = 0.6_r;
+            h_W(c, 2) = -0.3_r;
+            h_W(c, 3) = 1.0_r;
+        }
+        Kokkos::deep_copy(W, h_W);
+        TENO teno;
+        teno.set_mesh(mesh);
+        teno.set_boundaries(bd);
+        teno.init(parse_toml("type = \"TENO\"\norder = 5\n" + extra));
+        Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", mesh->n_faces, teno.n_face_quadrature_points());
+        teno.calc_face_values(W, face_W);
+        auto h_face_W = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W);
+        auto h_n = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno.face_quad_normals);
+        double worst = 0.0;
+        for (uint32_t f = 0; f < mesh->n_faces; f++) {
+            if (mesh->h_cells_of_face(f, 1) >= 0) continue;
+            for (uint8_t q = 0; q < teno.n_face_quadrature_points(); q++) {
+                const double un = double(h_face_W(f, q, 0, 1)) * double(h_n(f, q, 0)) +
+                                  double(h_face_W(f, q, 0, 2)) * double(h_n(f, q, 1));
+                worst = std::max(worst, std::abs(un));
+            }
+        }
+        return worst;
+    };
+    EXPECT_LT(normal_velocity(""), roundoff(1e-11));
+    EXPECT_GT(normal_velocity("curved_wall_constraints = false\n"), 0.5);
 }
 
 TEST(CurvedTENO, CentralStencilsThatReachACurvedWallFitTheWallDegree) {
@@ -787,7 +847,8 @@ TEST(CurvedTENO, CentralStencilsThatReachACurvedWallFitTheWallDegree) {
         TENO teno;
         teno.set_mesh(mesh);
         teno.set_boundaries(bd);
-        teno.init(parse_toml("type = \"TENO\"\norder = " + std::to_string(order) + "\n"));
+        teno.init(
+            parse_toml("type = \"TENO\"\norder = " + std::to_string(order) + "\ncurved_wall_constraints = false\n"));
         uint32_t reaching = 0;
         teno.for_each_stencil([&](const uint32_t c, const TENO::CellStencils & st) {
             bool reaches = false, full = false;
@@ -815,7 +876,8 @@ TEST(CurvedTENO, StencilDegreeFieldShowsTheWallDegree) {
         Solver solver;
         solver.set_distributed(false);
         const std::string recon =
-            "type = \"TENO\"\norder = 5\ncurved_wall_degree = " + std::to_string(wall_degree) + "\n";
+            "type = \"TENO\"\norder = 5\ncurved_wall_constraints = false\ncurved_wall_degree = " +
+            std::to_string(wall_degree) + "\n";
         const CheckReport r = solver.check(parse_toml(vortex_input(file, "curved", recon, "n_steps = 1\n")), options);
         ASSERT_TRUE(r.ok()) << r.errors().front();
         if (!comm::is_root()) continue;

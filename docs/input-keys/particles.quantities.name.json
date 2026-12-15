@@ -1,7 +1,9 @@
 {
+ "description": "Its name, an uppercase field name (`[A-Z][A-Z0-9_]*`) other than the variables in any case, e.g. `TURNS`. Required",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesquantities",
  "required": true,
  "set_in": [
   "examples/particle_vortex/input.toml",

@@ -1,7 +1,9 @@
 {
+ "description": "3D: the four corners of the patch [m], where `(u, v)` is (0, 0), (1, 0), (1, 1) and (0, 1), each moved to the nearest node of the outline; `[]` for a patch without corners (a disk)",
  "dims": [
-  2,
   3
  ],
- "set_in": []
+ "docs": "docs/input.md#local-coordinates",
+ "set_in": [],
+ "when": "3D, and an expression of the entry reads u or v"
 }

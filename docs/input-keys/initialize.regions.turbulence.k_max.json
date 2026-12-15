@@ -1,9 +1,11 @@
 {
+ "description": "Largest wavenumber (default \u03c0 / \u0394, \u0394 the mean cell size: (bounding-box volume / cells)^(1/d))",
  "dimension": "m^-1",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initializeturbulence",
  "set_in": [],
  "type": "number"
 }

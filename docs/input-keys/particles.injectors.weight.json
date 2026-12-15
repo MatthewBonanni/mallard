@@ -1,8 +1,10 @@
 {
+ "description": "Particles per parcel (`\"solid\"`; *expression*), default `[particles] weight`",
  "dimension": "m^-1",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesinjectors",
  "expression": {
   "variables": [
    "x",

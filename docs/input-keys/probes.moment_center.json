@@ -1,8 +1,10 @@
 {
+ "description": "Point about which `moment` takes the moments, default the origin",
  "dimension": "length (m)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#probes",
  "set_in": [
   "tools/dev/catalog_inputs/2d/mesh_file.toml"
  ],

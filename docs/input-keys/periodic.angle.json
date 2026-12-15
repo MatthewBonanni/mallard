@@ -1,10 +1,12 @@
 {
  "default": "0.0",
+ "description": "Instead of `translation`: B is A rotated by `angle` degrees (right-handed about `axis`; counterclockwise in 2D). Optional for the `start` and `end` of a generated `annulus` (its `angle`); checked if set",
  "dimension": "angle (rad)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#periodic",
  "set_in": [
   "tools/dev/catalog_inputs/2d/sector.toml",
   "tools/dev/catalog_inputs/3d/sector.toml"

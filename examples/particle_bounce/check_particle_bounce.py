@@ -2,7 +2,7 @@
 """The particle-bounce example (examples/particle_bounce): the particles at the
 end of the run against their exact trajectories.
 
-    check_particle_bounce.py particles.csv [--input input.toml]
+    check_particle_bounce.py bounce [--input input.toml]
 
 With Stokes drag in gas at rest, the motion between bounces is exact: along
 each axis, dv/dt = -v / tau + g', so v(s) = v_t + (v0 - v_t) e^(-s/tau) and
@@ -11,24 +11,37 @@ gravity and 0 across it. trajectory() steps from bounce to bounce, finding the
 next time a coordinate reaches a wall by bisection, and applies the wall's
 restitution coefficients there ([[particles.walls]]; 1 elsewhere). Mallard
 locates each bounce within its step, exactly for drag in gas at rest under
-gravity: a particle farther than 1e-6 from its exact position fails. Exits 1
-on any failure.
+gravity. The metrics are the largest distance of a particle from its exact
+position (position) and the particles that stuck in one and not the other
+(stuck_mismatches); exits 1 if one is beyond its tolerance in validate.toml
+(`mallard validate particle_bounce` runs the case and this script).
 """
 import argparse
-import csv
 import math
 import sys
 import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / ".." / ".." / "tools"))
+from mallard import validate  # noqa: E402
+
 NAMES = {(1, 0): "bottom", (1, 1): "top", (0, 0): "left", (0, 1): "right"}
 
 
-def read_particles(path):
-    with open(path) as f:
-        rows = [r for r in csv.reader(f) if r and not r[0].startswith("#")]
-    return [dict(zip(rows[0], map(float, r))) for r in rows[1:]]
+def read_particles(prefix):
+    """id, x, y, V_X, V_Y of the particles of the run's last snapshot, PREFIX_particles_<n>.vtkhdf."""
+    import h5py
+
+    path = Path(prefix)
+    files = sorted(path.parent.glob(path.name + "_particles_*.vtkhdf"), key=lambda f: int(f.stem.rsplit("_", 1)[1]))
+    if not files:
+        sys.exit(f"no {prefix}_particles_<n>.vtkhdf: run the example first")
+    with h5py.File(files[-1], "r") as f:
+        g = f["VTKHDF"]
+        points, ids, v = g["Points"][:], g["PointData/ID"][:], g["PointData/V"][:]
+    return [{"id": int(i), "x": float(p[0]), "y": float(p[1]), "V_X": float(u[0]), "V_Y": float(u[1])}
+            for i, p, u in zip(ids, points, v)]
 
 
 def walls_of(cfg):
@@ -85,7 +98,7 @@ def trajectory(x0, v0, t_end, tau, g_eff, box, walls, samples=None):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("csv", help="the particles file of the run ([particles] file)")
+    ap.add_argument("prefix", help="the prefix of the run's particle snapshots ([[write_data]] prefix)")
     ap.add_argument("--input", default=str(HERE / "input.toml"), help="the run's input file")
     args = ap.parse_args()
     cfg = tomllib.loads(Path(args.input).read_text())
@@ -94,24 +107,21 @@ def main():
     tau = p["density"] * p["diameter"] ** 2 / (18.0 * ph["mu"])
     g_eff = [g * (1.0 - rho / p["density"]) for g in p["gravity"]]
     box = [(0.0, mesh["Lx"]), (0.0, mesh["Ly"])]
-    rows = {int(r["id"]): r for r in read_particles(args.csv)}
-    failed = 0
+    rows = {int(r["id"]): r for r in read_particles(args.prefix)}
+    worst, mismatches = 0.0, 0
     for k, seed in enumerate(p["points"]):
         exact = trajectory(seed, p["velocity"], cfg["run"]["t_stop"], tau, g_eff, box, walls_of(cfg))
         if exact is None or k not in rows:
             ok = exact is None and k not in rows
-            print(f"  particle {k}: {'stuck, as exact' if ok else 'FAIL: stuck in one and not the other'}")
-            failed += not ok
+            print(f"  particle {k}: {'stuck, as exact' if ok else 'stuck in one and not the other'}")
+            mismatches += not ok
             continue
         r = rows[k]
         err = math.hypot(r["x"] - exact[0][0], r["y"] - exact[0][1])
-        ok = err < 1e-6
-        failed += not ok
+        worst = max(worst, err)
         print(f"  particle {k}: ({r['x']:.5f}, {r['y']:.5f}), exact ({exact[0][0]:.5f}, {exact[0][1]:.5f}) after "
-              f"{exact[2]} bounces: {err:.1e} off{'' if ok else '  FAIL'}")
-    print(f"{len(p['points']) - failed} of {len(p['points'])} particles within 1e-6 of the exact trajectories")
-    return 1 if failed else 0
-
+              f"{exact[2]} bounces: {err:.1e} off")
+    return validate.verdict(HERE, {"position": worst, "stuck_mismatches": mismatches})
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -99,11 +99,17 @@ struct LevelCells {
 LevelCells level_cells(const Mesh & mesh, const Region & region);
 
 /**
- * @brief The condition (its column of the levels) a surface is cut from alone, as region::cut::level_cut cuts
- *        it: of a region of a single piece cut from one condition's levels, unclipped and facing out of it, on a
- *        mesh without curved geometry; else nothing.
+ * @brief The condition (its column of the levels) a surface is cut from alone: of a region of a single piece cut
+ *        from one condition's levels, unclipped and facing out of it; else nothing.
  */
-std::optional<uint32_t> single_level(const Mesh & mesh, const Region & region);
+std::optional<uint32_t> single_level(const Region & region);
+
+/**
+ * @brief Whether region::cut::piece_cut cuts every piece of the region on the mesh (LevelCut): on a mesh without
+ *        curved geometry, pieces cut from the level of one condition alone, clipped by regions of shapes
+ *        without implicit ones, conditions, whole cells and booleans of them.
+ */
+bool cuts_on_device(const Mesh & mesh, const Region & region);
 
 /**
  * @brief Extracts the elements of a region of lower dimension than a mesh
@@ -126,6 +132,7 @@ class Extraction {
         Elements elements() const;
         /** @brief elements(mesh, region, levels). Collective. */
         Elements elements(const Levels & levels) const;
+        const Constants & constants() const { return m_constants; }
 
     private:
         const Mesh & m_mesh;

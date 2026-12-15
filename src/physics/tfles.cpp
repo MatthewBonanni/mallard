@@ -65,11 +65,13 @@ Kokkos::View<double *[4]> read_flame_table(const Input & table, ThickenedFlame &
 
 } // namespace
 
-ThickenedFlame ThickenedFlame::from_input(const Input & table, const bool flamelet) {
+ThickenedFlame ThickenedFlame::from_input(const Input & table, const bool flamelet,
+                                          const std::optional<std::array<double, 2>> & table_flame) {
     using Efficiency = ThickenedFlame::Efficiency;
     const std::string model = find_value<std::string>(table, "model");
     if (model != "tfles") throw InputError("les.combustion.model = \"" + model + "\" is not one of: tfles, pasr.");
     ThickenedFlame tf;
+    record_options("les.combustion.sensor", {"progress", "reaction", "temperature"});
     const std::string sensor = flamelet && !table.contains("sensor")
                                    ? "progress"
                                    : find_value_or<std::string>(table, "sensor", "temperature");
@@ -98,8 +100,19 @@ ThickenedFlame ThickenedFlame::from_input(const Input & table, const bool flamel
                                             .docs = "docs/guide/flamelet.md#thickened-flames"});
             }
         }
-        tf.delta_L = find_double(table, "delta_L", dim::length);
-        tf.s_L = find_double(table, "s_L", dim::velocity);
+        if (table_flame) {
+            const std::optional<double> delta_L =
+                find_double_optional(table, "delta_L", dim::length, "the thinnest flame of the fpi table (DELTA_L)");
+            const std::optional<double> s_L =
+                find_double_optional(table, "s_L", dim::velocity, "the fastest flame of the fpi table (SL)");
+            tf.delta_L_from_table = !delta_L;
+            tf.s_L_from_table = !s_L;
+            tf.delta_L = delta_L.value_or((*table_flame)[1]);
+            tf.s_L = s_L.value_or((*table_flame)[0]);
+        } else {
+            tf.delta_L = find_double(table, "delta_L", dim::length);
+            tf.s_L = find_double(table, "s_L", dim::velocity);
+        }
     } else if (sensor == "reaction") {
         tf.sensor_type = Sensor::REACTION;
         for (const char * key : {"delta_L", "s_L", "T_unburnt", "T_burnt"}) {
@@ -121,10 +134,11 @@ ThickenedFlame ThickenedFlame::from_input(const Input & table, const bool flamel
         tf.T_b = find_double(table, "T_burnt", dim::temperature);
         if (!(tf.T_b > tf.T_u)) throw InputError("les.combustion: T_burnt must exceed T_unburnt.");
     } else {
-        throw InputError("les.combustion.sensor = \"" + sensor + "\" is not one of: temperature, reaction.");
+        throw not_accepted(table, "les.combustion.sensor", sensor, {"progress", "reaction", "temperature"});
     }
     const bool reaction = tf.sensor_type == Sensor::REACTION;
     tf.n_res = find_double_or(table, "n_res", dim::none, 5.0);
+    record_options("les.combustion.efficiency", {"charlette", "dynamic", "none"});
     const std::string efficiency = find_value_or<std::string>(table, "efficiency", reaction ? "charlette" : "dynamic");
     if (efficiency == "charlette") {
         tf.efficiency = Efficiency::CHARLETTE;
@@ -133,7 +147,7 @@ ThickenedFlame ThickenedFlame::from_input(const Input & table, const bool flamel
     } else if (efficiency == "none") {
         tf.efficiency = Efficiency::NONE;
     } else {
-        throw InputError("les.combustion.efficiency = \"" + efficiency + "\" is not one of: dynamic, charlette, none.");
+        throw not_accepted(table, "les.combustion.efficiency", efficiency, {"charlette", "dynamic", "none"});
     }
     if (reaction && tf.efficiency == Efficiency::DYNAMIC) {
         throw InputError("les.combustion.efficiency = \"dynamic\" needs sensor = \"temperature\": its procedure "
@@ -151,9 +165,10 @@ ThickenedFlame ThickenedFlame::from_input(const Input & table, const bool flamel
     // Read only where they are accepted, so that the resolved input does not write them
     if (tf.efficiency != Efficiency::DYNAMIC) {
         tf.beta = find_double_or(table, "beta", dim::none, 0.5);
+        record_options("les.combustion.subgrid_velocity", {"colin", "eddy_viscosity"});
         const std::string velocity = find_value_or<std::string>(table, "subgrid_velocity", "colin");
         if (velocity != "colin" && velocity != "eddy_viscosity") {
-            throw InputError("les.combustion.subgrid_velocity = \"" + velocity + "\" is not one of: colin, eddy_viscosity.");
+            throw not_accepted(table, "les.combustion.subgrid_velocity", velocity, {"colin", "eddy_viscosity"});
         }
         tf.eddy_viscosity_velocity = velocity == "eddy_viscosity";
         tf.C_u = find_double_or(table, "C_u", dim::none, 28.0);
@@ -194,8 +209,10 @@ report::Summary ThickenedFlame::summary() const {
         s.quantity("TFLES delta_L", real(delta_L), units::column("m"), "the thinnest flame of the table");
         s.quantity("TFLES s_L", real(s_L), units::column("m/s"), "the fastest flame of the table");
     } else {
-        s.quantity("TFLES delta_L", real(delta_L), units::column("m"), "laminar flame thickness");
-        s.quantity("TFLES s_L", real(s_L), units::column("m/s"), "laminar flame speed");
+        s.quantity("TFLES delta_L", real(delta_L), units::column("m"),
+                   delta_L_from_table ? "the thinnest flame of the flamelet table" : "laminar flame thickness");
+        s.quantity("TFLES s_L", real(s_L), units::column("m/s"),
+                   s_L_from_table ? "the fastest flame of the flamelet table" : "laminar flame speed");
         if (!progress) {
             s.quantity("TFLES T_unburnt", real(T_u), units::column("K"), "the flame sensor's 0");
             s.quantity("TFLES T_burnt", real(T_b), units::column("K"), "the flame sensor's 1");

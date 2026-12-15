@@ -1,8 +1,10 @@
 {
+ "description": "The trigger point `[x, y(, z)]`, its variable and the level of its upward crossings (default 0)",
  "dimension": "length (m)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#statisticsphase",
  "required": true,
  "set_in": [
   "tools/dev/catalog_inputs/2d/mesh_file.toml"

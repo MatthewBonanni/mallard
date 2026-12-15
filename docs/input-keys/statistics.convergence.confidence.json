@@ -1,9 +1,11 @@
 {
  "default": "0.95",
+ "description": "Confidence of the intervals, default 0.95",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#statisticsconvergence",
  "set_in": [
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ],

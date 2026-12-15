@@ -1,8 +1,10 @@
 {
+ "description": "A factor for every axis, the length of one unit of the mesh file (e.g. `0.001` or `\"1 mm\"` for a mesh in mm), or one per axis `[s_x, s_y]` (`[s_x, s_y, s_z]` in 3D); nonzero",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#meshtransform",
  "set_in": [
   "tools/dev/catalog_inputs/2d/mesh_file.toml",
   "tools/dev/catalog_inputs/3d/mesh_file.toml"

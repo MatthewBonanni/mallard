@@ -32,9 +32,9 @@ Syntax and the unit table: [Units](guide/input_files.md#units).
 
 | Dimension | Keys |
 |---|---|
-| Time (s) | `run.dt`, `t_stop`, `t_wall_stop`; `write_data.time_interval`; `statistics.t_start`, `statistics.spectra.t_start`, `statistics.phase.t_start`, `period`, `t_reference`; `statistics.conditional.t_start`; `probes.time_interval`, `probes.spectra.t_start`, `length`, `time_interval`; `reactor.end_time`, `output_interval`; `benchmark.dt` |
-| Length (m) | `mesh.Lx`, `Ly`, `Lz`; `frame.origin`; `mesh.transform.scale` (the length of one mesh-file unit), `translate`; `mesh.r_inner`, `r_outer` (annulus); `periodic.translation`, `center`; `boundaries.L`, `corners`, `origin`, `toward`; `initialize.turbulence.length_scale`, `kolmogorov_scale`, `period`; `wall_model.exchange_distance`, `edge_distance`; `turbulence.length_scale`; `les.combustion.delta_L`; `probes.point`, `points`, `start`, `end`, `vertices`, `center`, `moment_center`, `radius`, `pivot`, `translate`, `size`, `inner_radius`, `length`, `base`, `base_radius`, `top_radius`, `bounds`, `spectra.strouhal.length`; `statistics.phase.probe`; `particles.points`, `lattice.lo`, `hi`, `diameter`, `minimum_diameter`, `deposition_width`; region lengths (`center`, `radius`, `size`, `vertices`, `translate`, `pivot`, `edge`, ...) |
-| Angle (plain numbers in degrees) | `mesh.transform.rotate` (2D), `rotate.angle` (3D); `probes.rotate` (2D), `rotate.angle` (3D), `angles`; region `rotate` (2D), `rotate.angle` (3D); `mesh.angle` (annulus); `periodic.angle` |
+| Time (s) | `run.dt`, `t_stop`, `t_wall_stop`; `write_data.time_interval`; `precursor.start_time`, `blend_time`; `statistics.t_start`, `statistics.spectra.t_start`, `statistics.phase.t_start`, `period`, `t_reference`; `statistics.conditional.t_start`; `probes.time_interval`, `probes.spectra.t_start`, `length`, `time_interval`; `reactor.end_time`, `output_interval`; `benchmark.dt` |
+| Length (m) | `mesh.Lx`, `Ly`, `Lz`; `frame.origin`; `mesh.transform.scale` (the length of one mesh-file unit), `translate`; `mesh.r_inner`, `r_outer` (annulus); `periodic.translation`, `center`; `boundaries.L`, `corners`, `origin`, `toward`; `initialize.turbulence.length_scale`, `kolmogorov_scale`, `period`; `wall_model.exchange_distance`, `edge_distance`; `turbulence.length_scale`; `precursor.translate`, `pivot`; `les.combustion.delta_L`; `probes.point`, `points`, `start`, `end`, `vertices`, `center`, `moment_center`, `radius`, `pivot`, `translate`, `size`, `inner_radius`, `length`, `base`, `base_radius`, `top_radius`, `bounds`, `spectra.strouhal.length`; `statistics.phase.probe`; `particles.points`, `lattice.lo`, `hi`, `diameter`, `minimum_diameter`, `deposition_width`; region lengths (`center`, `radius`, `size`, `vertices`, `translate`, `pivot`, `edge`, ...) |
+| Angle (plain numbers in degrees) | `mesh.transform.rotate` (2D), `rotate.angle` (3D); `precursor.rotate` (2D), `rotate.angle` (3D); `probes.rotate` (2D), `rotate.angle` (3D), `angles`; region `rotate` (2D), `rotate.angle` (3D); `mesh.angle` (annulus); `periodic.angle` |
 | Temperature (K) | `T` of `initialize`, `boundaries`, `sponges`, `reactor`; `boundaries.T0`; `physics.T_ref`, `T_mu_ref`; `les.combustion.T_unburnt`, `T_burnt`; `output.mixture.progress.T_unburnt`, `T_burnt`; `chemistry.T_frozen`; `radiation.T_ambient`; `particles.temperature`, `liquid.boiling_temperature`, `critical_temperature` |
 | Temperature difference (K; no `degC`, `degF`) | `physics.sutherland_S` |
 | Pressure (Pa) | `p` of `initialize`, `boundaries`, `sponges`, `reactor`, `probes.reference`, `output.reference`; `boundaries.p0`; `physics.p_ref`; `particles.liquid.boiling_pressure`, `critical_pressure` |
@@ -89,6 +89,8 @@ statistics = "run1/restart_020000.restart"
 
 ## `[run]`
 
+How long the run goes, its time step, and how the host drives it.
+
 | Key | Description |
 |---|---|
 | `cfl` | CFL number in the usual unstructured convention ([Blazek](references.md#blazek-2015) eqs. 6.20-6.21; see [time step](numerics/overview.md)): on a uniform 2D grid of spacing h, `dt = cfl * h / (abs(u) + abs(v) + 2a)`. Measured stability limits for smooth flow are 1.26-1.6 with SSPRK3 and 1.39-1.8 with RK4, depending on reconstruction and cell type ([table](numerics/overview.md#time-step)): use at most 1.2 (SSPRK3) or 1.35 (RK4), and 1.0 with SSPRK3 as a robust default, shocks included (but 0.25 for the Noh problem's infinite-strength shock with `bound_preserving`); with `[chemistry]` the splitting error may call for less (detonations: about 0.35 with Strang splitting, 1.0 with `coupling = "simpler"`). Mallard 0.5 and earlier inputs give the same time step with half their `cfl`. Exactly one of `cfl` and `dt` is required, except that with a [numerics preset](guide/numerics.md#presets) (also the default `high_order`, which applies when the input sets neither `[numerics] preset` nor `[numerics.face_reconstruction]`) and neither of them the preset sets `cfl`. |
@@ -106,12 +108,16 @@ At least one stop condition is required.
 
 ## `[mesh]`
 
+The mesh: a mesh file, or one Mallard generates.
+
 | Key | Description |
 |---|---|
 | `type` | `file` (the default), `cartesian` (quads), `cartesian_tri` (each quad split into two triangles along its bottom-left to top-right diagonal), `wedge` (quads over an 8 degree compression ramp starting at x = 0.5), or `annulus` (below) |
 | `filename` | (`file`) Mallard HDF5 mesh (`.h5` or `.hdf5`, see below), ASCII Gmsh mesh (format 2.2 or 4.1), CGNS file (`.cgns`), ANSYS Fluent mesh or case file (`.msh`, `.cas`; ASCII or binary), or OpenFOAM polyMesh (a directory: the case, its `constant/polyMesh`, or anything between), of triangles and/or quadrilaterals (2D), or tetrahedra, pyramids, prisms and/or hexahedra (3D); see mesh files below |
 | `Nx`, `Ny` | Number of quads in x and y (default 100) |
 | `Lx`, `Ly` | Domain size; the domain is `[0, Lx] x [0, Ly]` (default 1) |
+| `stretching` | (generated meshes) Clustering of the nodes toward both ends of each direction, `[beta_x, beta_y]` (`[beta_x, beta_y, beta_z]` in 3D), below (default uniform) |
+| `curved_geometry` | `false` ignores high-order nodes and `[[mesh.curved]]`: straight-sided faces everywhere ([curved boundaries](#curved-boundaries-meshcurved)). Default `true` |
 | `cell_order` | How each rank numbers its cells in memory: `auto` (default), which counts the cache lines that blocks of cells read, over the vertex layers the reconstruction reads around each cell (one; TENO of order p: (p - 1) / 2), in both orders and takes `hilbert` when it needs a tenth fewer, else `input`, then numbers the cells of structured blocks first; `hilbert` (along a Hilbert curve, owned cells and each halo layer separately) or `input` (the mesh's order). With several ranks, every order puts the owned cells within those vertex layers of another rank's cells after the other owned cells; see [cell numbering](guide/performance.md#cell-numbering). Results, restart and output files do not depend on it |
 
 Generated meshes have boundary zones named `left`, `right`, `bottom` and `top`.
@@ -203,7 +209,10 @@ OpenFOAM meshes are read from `points`, `faces` (`faceList` or
 (32- or 64-bit labels and scalars); compressed (`.gz`) and decomposed
 (`processor*`) meshes must be decompressed or reconstructed first. Each patch
 becomes a boundary zone of its name (cyclic patches too, to pair with
-`[[periodic]]`). Cells are rebuilt from their faces as for Fluent. The 2D
+`[[periodic]]`). Cells are rebuilt from their faces as for Fluent, except
+that in 3D a cell of any other shape is read as a polyhedron (faces of any
+number of nodes; one rank, first-order or MUSCL reconstruction and VTU output
+so far: see [Polyhedral cells](guide/meshes.md#polyhedral-cells)). The 2D
 build reads a mesh one cell thick in z between `empty` patches (as for 2D
 OpenFOAM runs): each cell is its face at the lowest z, the other patches give
 the boundary edges, and the empty patches disappear.
@@ -245,6 +254,8 @@ transformed mesh.
 |---|---|
 | `scale` | A factor for every axis, the length of one unit of the mesh file (e.g. `0.001` or `"1 mm"` for a mesh in mm), or one per axis `[s_x, s_y]` (`[s_x, s_y, s_z]` in 3D); nonzero |
 | `rotate` | 2D: angle in degrees, counterclockwise. 3D: `{axis = [a_x, a_y, a_z], angle = degrees}`, right-handed about the axis through the origin |
+| `rotate.axis` | (3D) The axis of `rotate`, through the origin |
+| `rotate.angle` | (3D) The angle of `rotate`, in degrees unless given a unit |
 | `translate` | `[t_x, t_y]` (`[t_x, t_y, t_z]` in 3D) |
 
 ```toml
@@ -258,7 +269,7 @@ rotate = {axis = [0, 0, 1], angle = 90}
 translate = [0.0, 0.0, 0.05]
 ```
 
-### Curved boundaries
+### Curved boundaries (`[[mesh.curved]]`)
 
 Boundary faces follow the true curved geometry where the mesh file has
 high-order boundary elements, or where `[[mesh.curved]]` projects a zone onto
@@ -274,8 +285,7 @@ edges. This brings orders 3 to 6 to their design accuracy at curved walls
 
 | Key | Description |
 |---|---|
-| `curved_geometry` | (`[mesh]`) `false` ignores high-order nodes and `[[mesh.curved]]`: straight-sided faces everywhere. Default `true` |
-| `zone` | (`[[mesh.curved]]`) Boundary zone to curve |
+| `zone` | Boundary zone to curve |
 | `type` | The surface (2D: curve) the zone lies on: a filled [region](#regions) with `filled = false` (its whole boundary), `{type = "boundary", of = ...}` of one, or in 2D a `circle` or `ellipse`. A filled region without `filled = false` is an error. Before 0.9.0: `shape` (where `"sphere"` and `"cylinder"` meant their surfaces), removed in 0.10.0; `mallard input upgrade` rewrites it |
 | `center`, `radius`, ... | The region's own keys and transforms beside `zone` (no `edge`) |
 
@@ -376,7 +386,7 @@ zones = ["back", "front"]
 | `T_mu_ref`, `sutherland_S` | (`sutherland`) Reference temperature (default 273.15) and Sutherland temperature (default 110.4) |
 | `T_mu_ref`, `viscosity_exponent` | (`power_law`) Reference temperature and exponent, both required |
 | `gas` | `perfect` (default): a calorically perfect gas set by the keys above; `mixture`: a thermally perfect mixture of the species of a mechanism (no `gamma`, `p_ref`, `T_ref`, `rho_ref`); `flamelet`: tabulated chemistry from a flamelet table, transporting the mixture fraction `Z` and progress variable `C` ([Tabulated chemistry](guide/flamelet.md); no `gamma`, `p_ref`, `T_ref`, `rho_ref`, `mechanism`, `transport`) |
-| `table` | (`flamelet`) The flamelet table, an FPV table in [Mallard's format](design/table_format.md) with `saghafian2015` thermodynamics (written by [chemtab](https://github.com/MatthewBonanni/chemtab)), its path relative to the directory the run starts in; needs a build with HDF5. Looked up in the table's precision (float64 or float32); a table of other than unity-Lewis `transport` (`mixture-averaged`, `multicomponent`) warns `W-TABLE-TRANSPORT`, and any other `transport` is an error |
+| `table` | (`flamelet`) The flamelet table, of model `fpv` (non-premixed flamelets) or `fpi` (premixed flames) in [Mallard's format](design/table_format.md) with `saghafian2015` thermodynamics (written by [chemtab](https://github.com/MatthewBonanni/chemtab)), its path relative to the directory the run starts in; needs a build with HDF5. Looked up in the table's precision (float64 or float32); a table of other than unity-Lewis `transport` (`mixture-averaged`, `multicomponent`) warns `W-TABLE-TRANSPORT`, and any other `transport` is an error |
 | `variance` | (`flamelet`, with `[les]` only) Closure of the subgrid variance of `Z` in the table lookups: `algebraic` (default without `[les.combustion]`), `min(C_Z Delta^2 |grad Z|^2, Z (1 - Z))` (Pierce & Moin 1998) with the LES filter width; `transported`: `Z2 - Z^2` of the transported second moment `Z2` (output `Y_Z2`), with the sink `2 rho D |grad Z|^2 + C_chi rho (D + D_t) Zvar / Delta^2`; `none`: zero variance, the table's `SZ = 0` slice (default, and the only choice, with `[les.combustion]`: the thickened flame is resolved); see [LES of flamelets](guide/flamelet.md#les) |
 | `C_Z` | (`flamelet`, `variance = "algebraic"`) The constant of the algebraic variance, non-negative, default 0.1 |
 | `C_chi` | (`flamelet`, `variance = "transported"`) The constant of the subgrid dissipation rate `chi_sgs = C_chi (D + D_t) Zvar / Delta^2`, positive, default 2 |
@@ -420,7 +430,7 @@ and conserved totals are per radian of the revolved domain (multiply forces by
 `2 pi` for the force on the 3D body; only the axial component is meaningful).
 `u` is `[u_x, u_r]`. Every reconstruction, Riemann solver, viscous and
 mixture model, chemistry and MPI work as in planar runs, and so do
-[curved boundaries](#curved-boundaries), revolved with the cells next to
+[curved boundaries](#curved-boundaries-meshcurved), revolved with the cells next to
 them; meshes cannot be periodic in y. Guide:
 [axisymmetric flows](guide/physics.md#axisymmetric-flows).
 
@@ -444,9 +454,9 @@ the [LES guide](guide/les.md) ([design notes](design/les.md)).
 | `model` | `sigma` (default in 3D), `wale` (default in 2D), `vreman` or `smagorinsky`; see below |
 | `C` | Model constant; defaults 1.35 (Sigma), 0.5 (WALE), 0.07 (Vreman's `c`), 0.17 (Smagorinsky) |
 | `Pr_t` | Turbulent Prandtl number, default 0.9 |
-| `Sc_t` | Turbulent Schmidt number, default 0.9 |
+| `Sc_t` | (`gas = "mixture"`, `"flamelet"`, or particles with `subgrid_dispersion`) Turbulent Schmidt number, default 0.9 |
 | `filter_width` | `scotti` (default in 3D): `V^(1/3) f(a_1, a_2)`, Scotti, Meneveau & Lilly's correction for anisotropic cells, `f = cosh(sqrt(4/27 ((ln a_1)^2 - ln a_1 ln a_2 + (ln a_2)^2)))` of the ratios `a_1 = h_1 / h_3`, `a_2 = h_2 / h_3` of the cell's extents (`V` over the eigenvalues of its projected-area tensor `1/2 sum_f A_f A_f^T / |A_f|`; 1.2 for an aspect ratio of 5, 1.4 for 10; 1 on cubes and regular cells); `volume` (the 2D default): `Delta = V^(1/d)`. For the eddy viscosity and the flamelet gas's subgrid variance only (`[les.combustion]` keeps `V^(1/3)`). Channel at `Re_tau = 395` and 590: `Re_tau` within 0.7% and 1.6% of MKM with `scotti`, 2.6% and 4.1% with `volume` |
-| `gradients` | The models' velocity gradients: `least_squares` (the least-squares gradients on the face neighbors, as the viscous fluxes'), or `reconstruction` (`TENO` only): in the cells TENO finds smooth (`TENO_SIGMA` below `troubled_threshold`), the gradient at the centroid of the central polynomial, which the reconstruction computes with it; troubled cells keep the least-squares gradients. Decaying isotropic turbulence with TENO5 and HLLC at $32^3$: spectral error 0.091 / 0.094 against 0.112 / 0.113 with `least_squares` at $32^3$, but 0.120 / 0.156 against 0.117 / 0.140 at $64^3$: experimental, for under-resolved meshes. See the [LES guide](guide/les.md#gradients-of-the-reconstruction). Default `least_squares` |
+| `gradients` | The models' velocity gradients: `least_squares` (the least-squares gradients on the face neighbors, as the viscous fluxes'), or `reconstruction` (`TENO` only): in the cells TENO finds smooth (`TENO_SIGMA` below `troubled_threshold`), the gradient at the centroid of the central polynomial, which the reconstruction computes with it; troubled cells keep the least-squares gradients. Decaying isotropic turbulence with TENO5 and HLLC at $32^3$: spectral error 0.091 / 0.094 against 0.112 / 0.113 with `least_squares` at $32^3$, but 0.120 / 0.156 against 0.117 / 0.140 at $64^3$: experimental, for under-resolved meshes. With `[numerics] viscous_gradients = "reconstruction"` the models always take `reconstruction` (wall fits in wall cells, also for the dynamic procedure and the thickened flame's vorticity), and `least_squares` is an error. See the [LES guide](guide/les.md#gradients-of-the-reconstruction). Default `least_squares`, `reconstruction` with `viscous_gradients = "reconstruction"` |
 | `dynamic` | `true`: the constant from the global dynamic procedure (Germano et al. 1991; Lilly 1992), once per step from the state: `C^2 = <L^d : M> / <M : M>` (Vreman's `c` without the square) summed over the domain, `L = (rho u u)^ - (rho u)^ (rho u)^ / rho^`, `M = 2 ((rho Delta^2 D(g) S^d)^ - rho^ Delta_hat^2 D(g^) S^d(g^))`, with `^` the volume-weighted average over a cell and its vertex neighbors, of width `Delta_hat^2 = Delta^2 + 12 / d tr(cov)` from the covariance of the neighbors' centroids (`3 Delta` on uniform hexahedra), and filtered gradients for the gradients of the filtered field. Clipped at zero; `C` is the value until the first step. The sums are exact (fixed point), so the constant is independent of the rank count. `integrals.csv` gets the column `LES_C`. Default `false` |
 
 | `model` | `nu_t` | Zero for |
@@ -492,8 +502,8 @@ for the autonomous constant-volume reactor). $F$, $E$ and $\Omega$ are computed 
 |---|---|
 | `model` | `tfles` (required) |
 | `sensor` | `progress` (the default and only sensor with `gas = "flamelet"`): the sensor $\Omega$ above of the table's normalized progress variable, $c = \Lambda$ (`C_NORM`), with `delta_L` and `s_L`; the table is looked up at zero subgrid variance ([guide](guide/flamelet.md#thickened-flames)). `temperature` (default with mixtures): the sensor $\Omega$ above, with `delta_L`, `s_L`, `T_unburnt`, `T_burnt`. `reaction`: for non-premixed and partially premixed flames, the consumption rate of `sensor_species` over the largest rate `omega_max(Z)` of the premixed flame of the cell's Bilger mixture fraction $Z$, ramped from 0 at 1% to 1 at 5% of it, zeroed where the flame is not premixed (Takeno's flame index of `sensor_species` and the oxidizer stream's most abundant species with O and without C or H is not positive), filtered by two passes of the volume average over the cell and its vertex neighbors and doubled (clipped at 1); $F$ and $E$ take `s_L(Z)` and `delta_L(Z)`; 0 (no thickening) where $Z$ is outside the table (the flammability limits). [Guide](guide/les.md#non-premixed-and-partially-premixed-flames) |
-| `delta_L` | `temperature` and `progress` only: laminar thermal thickness `(T_b - T_u) / max dT/dx` of the flame (m), e.g. from Cantera |
-| `s_L` | `temperature` and `progress` only: laminar flame speed (m/s) |
+| `delta_L` | `temperature` and `progress` only: laminar thermal thickness `(T_b - T_u) / max dT/dx` of the flame (m), e.g. from Cantera; with `progress` and an `fpi` table holding `DELTA_L`, unset means its thinnest flame, else required |
+| `s_L` | `temperature` and `progress` only: laminar flame speed (m/s); with `progress` and an `fpi` table holding `SL`, unset means its fastest flame, else required |
 | `T_unburnt`, `T_burnt` | `temperature` only: temperatures of the fresh and burnt gas (K) |
 | `flame_table` | `reaction` only, required: CSV file of premixed flames against the mixture fraction, columns `Z` (increasing), `s_L` (m/s), `delta_L` (m), `omega_max` (kg/m^3/s, the largest consumption rate of `sensor_species`); other columns are ignored. Linear in `Z`. Built by `tools/setup/flame_table.py` |
 | `fuel`, `oxidizer` | `reaction` only, required: the streams of the mixture fraction, as in [`[output.mixture]`](#outputmixture): a composition or the name of a `[[boundaries]]` entry of uniform composition; those the table was built with |
@@ -546,7 +556,8 @@ priority: see [Initialization: regions](guide/initialization.md#regions).
 |---|---|
 | `region` | The [region](#regions) (required), with an optional smooth `edge` |
 | `u`, `rho`, `p`, `T` | Values inside: numbers, quantities with units, or expressions. At most two of `rho`, `p`, `T`; one alone keeps the pressure below (else its temperature). Unset keys keep the state below |
-| `X` or `Y`, `balance` | (mixtures) The composition inside, as in `[initialize]`; unset keeps the composition below; `Z` and `C` with `gas = "flamelet"` |
+| `X` or `Y`, `balance` | (mixtures) The composition inside, as in `[initialize]`; unset keeps the composition below |
+| `Z`, `C` | (`gas = "flamelet"`) Mixture fraction and progress variable inside, as in `[initialize]`; unset keeps those below |
 | `priority` | Integer: higher priorities go on top, equal ones in the order listed (default 0) |
 | `cells` | `volume_fraction` (default): cell averages, cut cells mixing by volume; `center`: cells whose centroid is inside take the region's state whole |
 | `turbulence` | Synthetic turbulence added to the velocity inside, a table as [`[initialize.turbulence]`](#initializeturbulence): on the region's `u` if given, else on the velocity below |
@@ -577,11 +588,13 @@ Tables and point clouds from CSV files, read by the expressions of
 | `scale` | Rescale the data to these scales: `length`, `velocity`, `density`, `temperature`, e.g. `{length = 0.02, velocity = 15}`; each column by its dimension (velocities by the velocity ratio, Reynolds stresses by its square, pressures as `rho U^2`), so every column needs a unit (`"1"` if dimensionless). Default none |
 | `reference` | With `scale`: the scales of the data, e.g. `{length = 0.01, velocity = 30}` (default: the file's metadata) |
 
-A file's metadata is a comment line `# mallard-profile {...}` before its
+A file's metadata is a comment line `# mallard-profile {...}` above or under its
 header, a JSON object of `coordinates`, `at`, `units` (an object of columns
 and units), `reference` (an object of scales, numbers in SI or quantities
 such as `"10 mm"`), `source` and `transforms` (a list of strings): defaults
-of the entry's keys and a record of where the data come from. See
+of the entry's keys and a record of where the data come from;
+`mallard post average --homogeneous` writes it under the header of its
+profiles. See
 [profile files](guide/boundary_conditions.md#profile-files-metadata-and-rescaling).
 
 ### `[initialize.turbulence]`
@@ -635,14 +648,39 @@ type that takes them; which options each type takes is the guide's
 | `wall_adiabatic` | Wall (no-slip for `navier_stokes`, slip for `euler`) with zero heat flux | `u` (wall velocity, optional: a vector, or a speed with `direction`), `wall_model` (optional, below) |
 | `wall_isothermal` | Wall at temperature `T` | `T`, `u` and `wall_model` (optional, as `wall_adiabatic`) |
 | `wall_heat_flux` | Wall with heat flux `q` [W/m^2] into the fluid | `q`, `u` and `wall_model` (optional, as `wall_adiabatic`) |
-| `inlet_state` | The full inflow state: exact for supersonic inflow; for subsonic inflow it also fixes `p` and reflects acoustic waves, unless `nscbc` | `u` (a vector, or a speed along `direction`, default the inward normal), `p`, `T`; `X` or `Y` for mixtures (numbers or expressions, with an optional `balance` species as in `[initialize]`), `Z` and `C` with `gas = "flamelet"` (numbers or expressions; `C = "burnt"` for the table's burnt value at `Z`); options `nscbc` (below) and, with it, `turbulence` (below) |
-| `inlet_stagnation` | Subsonic inflow at stagnation pressure `p0` and temperature `T0`, for nozzles, ducts and intakes where the mass flow is part of the solution: the outgoing Riemann invariant of the interior sets the speed, and the state lies on the isentrope through (`T0`, `p0`) with `h(T) + |u|^2 / 2 = h(T0)`, with the mixture's own `h(T)` and `s(T, p)` for thermally perfect gases. An interior above `p0` sees the stagnation state at rest; supersonic inflow keeps the interior speed. See [docs/design/inlets.md](design/inlets.md) | `p0`, `T0`, `direction` (flow direction: numbers or expressions of `x`, `y`, `z`, `t`, into the domain at every face and time; default the inward normal of each face), `X` or `Y` for mixtures, `Z` and `C` with `gas = "flamelet"` (as `inlet_state`) |
-| `inlet_mass_flow` | Subsonic inflow at a given mass flux and temperature: the outgoing acoustic wave of the interior sets the pressure, the density follows, and the face flux is the physical flux of that state, so the mass entering is exactly the target whatever the inlet density | `T`; `mass_flux` (`rho u` into the domain [kg/(m^2 s)]: a number or expression, or a vector `m`, which flows along `m / |m|` with `m . n_in` at each face) or `mdot` (the total over the entry's faces [kg/s; per unit depth in 2D, per radian in axisymmetric runs]: a number or an expression of `t`, non-negative) with an optional `profile` (expression of `x`, `y`, `z`, `t`, non-negative, default uniform) shaping it along the inlet, rescaled to `mdot` at every stage; `direction` (numbers or expressions of `x`, `y`, `z`, `t`, into the domain at every face and time; default the inward normal of each face; not with a `mass_flux` vector); `X` or `Y` for mixtures, `Z` and `C` with `gas = "flamelet"` (as `inlet_state`) |
+| `inlet_state` | The full inflow state: exact for supersonic inflow; for subsonic inflow it also fixes `p` and reflects acoustic waves, unless `nscbc` | `u` (a vector, or a speed along `direction`, default the inward normal), `p`, `T`; `X` or `Y` for mixtures (numbers or expressions, with an optional `balance` species as in `[initialize]`), `Z` and `C` with `gas = "flamelet"` (numbers or expressions; `C = "burnt"` for the table's burnt value at `Z`); options `nscbc` (below) and, with it, `turbulence` or `precursor` (below; with `precursor` no `u`) |
+| `inlet_stagnation` | Subsonic inflow at stagnation pressure `p0` and temperature `T0`, for nozzles, ducts and intakes where the mass flow is part of the solution: the outgoing Riemann invariant of the interior sets the speed, and the state lies on the isentrope through (`T0`, `p0`) with `h(T) + |u|^2 / 2 = h(T0)`, with the mixture's own `h(T)` and `s(T, p)` for thermally perfect gases. An interior above `p0` sees the stagnation state at rest; supersonic inflow keeps the interior speed. See [docs/design/inlets.md](design/inlets.md) | `p0`, `T0`, `direction` (flow direction: numbers or expressions of `x`, `y`, `z`, `t`, into the domain at every face and time; default the inward normal of each face), `X` or `Y` for mixtures, `Z` and `C` with `gas = "flamelet"` (as `inlet_state`); option `nscbc` (below) |
+| `inlet_mass_flow` | Subsonic inflow at a given mass flux and temperature: the outgoing acoustic wave of the interior sets the pressure, the density follows, and the face flux is the physical flux of that state, so the mass entering is exactly the target whatever the inlet density | `T`; `mass_flux` (`rho u` into the domain [kg/(m^2 s)]: a number or expression, or a vector `m`, which flows along `m / |m|` with `m . n_in` at each face) or `mdot` (the total over the entry's faces [kg/s; per unit depth in 2D, per radian in axisymmetric runs]: a number or an expression of `t`, non-negative) with an optional `profile` (expression of `x`, `y`, `z`, `t`, non-negative, default uniform) shaping it along the inlet, rescaled to `mdot` at every stage; `direction` (numbers or expressions of `x`, `y`, `z`, `t`, into the domain at every face and time; default the inward normal of each face; not with a `mass_flux` vector); `X` or `Y` for mixtures, `Z` and `C` with `gas = "flamelet"` (as `inlet_state`); option `nscbc` (below) |
 | `outlet_pressure` | Outlet: imposes `p` on subsonic faces, keeping the interior temperature and velocity; supersonic faces take the interior state | `p`; options `average` (`true`: on subsonic faces, shift the local pressure so that its area average over the boundary equals `p`, preserving the transverse profile, for mixed subsonic/supersonic outflow; `p` then may depend on `t` only; default `false`; not with mixtures) or `nscbc` (below) |
 | `outlet_extrapolation` | Transmissive: the exterior state is the solution translated from inside the domain | |
 | `farfield` | Characteristic far field for a free stream: the outgoing Riemann invariant comes from the interior, the incoming one from the free stream, so waves leave and the boundary works for inflow, outflow and tangential flow alike (single gases) | `u` (a vector), `p`, `T` (free stream) |
 | `symmetry` | Slip wall / symmetry plane | |
 | `dirichlet` | Exterior state from expressions in `x`, `y`, `z`, `t`, evaluated at face centers at every stage (single gases) | `rho`, `u` (one expression per component), `p` |
+
+Each type reads only its own keys; `mallard list keys input.toml` lists those
+of the case's types, and the key catalog says which types take each key
+(`when`).
+
+| Key | Description |
+|---|---|
+| `name` | The boundary zone of the mesh the entry applies to (required) |
+| `type` | The condition, one of the types above (required) |
+| `where` | An expression of `x`, `y`, `z`: the entry takes the faces of the zone whose centers satisfy it, so that several entries share a zone. Not of `t`, the local coordinates or the data |
+| `u` | Velocity [m/s]: the inflow (`inlet_state`), free-stream (`farfield`), exterior (`dirichlet`) or wall velocity, a vector or (walls, `inlet_state`) a speed along `direction` |
+| `p` | Pressure [Pa]: of the inflow (`inlet_state`), free stream (`farfield`), exterior (`dirichlet`), or imposed at an outlet (`outlet_pressure`) |
+| `T` | Temperature [K]: of the inflow (`inlet_state`, `inlet_mass_flow`), free stream (`farfield`) or wall (`wall_isothermal`) |
+| `rho` | (`dirichlet`) Exterior density [kg/m^3] |
+| `q` | (`wall_heat_flux`) Heat flux into the fluid [W/m^2] |
+| `p0`, `T0` | (`inlet_stagnation`) Stagnation pressure [Pa] and temperature [K] |
+| `mass_flux` | (`inlet_mass_flow`) `rho u` into the domain [kg/(m^2 s)], or a vector that also gives the flow's direction; not with `mdot` |
+| `mdot` | (`inlet_mass_flow`) Total mass flow through the entry's faces [kg/s; per unit depth in 2D, per radian in axisymmetric runs], a number or an expression of `t`; not with `mass_flux` |
+| `profile` | (`inlet_mass_flow`, with `mdot`) Shape of the mass flux along the inlet, an expression of `x`, `y`, `z`, `t`, non-negative, rescaled to `mdot` at every stage (default uniform) |
+| `direction` | Flow direction of inlets, or direction of a wall's speed `u`: `N_DIM` numbers or expressions, normalized at each face (default the inward normal; not with a vector `u` or `mass_flux`) |
+| `frame` | (walls, `inlet_state` and `farfield`, with [`[frame]`](#frame)) The frame of `u`: `relative` (default, the rotating frame) or `absolute`, the laboratory frame (a wall with no `u` is then at rest in the laboratory); not with `nscbc` |
+| `X` or `Y` | (inlets, mixtures) Mole or mass fractions of the inflow by species, numbers or expressions, as in [`[initialize]`](#initialize) |
+| `balance` | (inlets, mixtures) Species taking `1 - sum` of the listed fractions |
+| `Z`, `C` | (inlets, `gas = "flamelet"`) Mixture fraction and progress variable of the inflow; `C = "burnt"` takes the table's burnt value at `Z` |
+| `average` | (`outlet_pressure`) `true`: shift the pressure of subsonic faces so that its area average over the boundary is `p`, which may then depend on `t` only (default `false`; not with `nscbc` or mixtures) |
 
 Types renamed in 0.9.0 and removed in 0.10.0 (`mallard input upgrade` rewrites
 them): `upt` is `inlet_state`, `p_out` `outlet_pressure`,
@@ -653,7 +691,7 @@ them): `upt` is `inlet_state`, `p_out` `outlet_pressure`,
 
 Not supported yet, each an error naming both, and planned in
 [#565](https://github.com/MatthewBonanni/mallard/issues/565): `nscbc` on
-`inlet_stagnation`, `inlet_mass_flow` and walls; `turbulence` without
+walls; `turbulence` on `inlet_stagnation` and `inlet_mass_flow`; `turbulence` (or `precursor`) without
 `nscbc`; `average` with `nscbc`; `farfield` with gas mixtures; a wall speed
 without `direction` (a wall moving along its normal).
 
@@ -682,7 +720,12 @@ A vector (`u` of `inlet_state`, walls and `farfield`; `mass_flux`) is either
 `N_DIM` components (each a number or an expression), or one number or
 expression, a magnitude along `direction` (normalized; default the inward
 normal of each face). A vector together with `direction` is an error; a wall
-speed needs its `direction`, and `farfield` takes a vector only. `direction`
+speed needs its `direction`, and `farfield` takes a vector only. With
+[`[frame]`](#frame), `frame = "absolute"` on a wall, `inlet_state` (without
+`nscbc`) or `farfield` gives its `u` in the laboratory frame, converted at
+each face to the relative `u - Omega x r`; a wall with `frame = "absolute"`
+and no `u` is at rest in the laboratory. The default, `"relative"`, gives
+`u` relative to the frame. `direction`
 (also the flow direction of `inlet_stagnation` and `inlet_mass_flow`) is
 `N_DIM` numbers or expressions of `x`, `y`, `z`, `t`, normalized at each
 face; at inlets it must point into the domain at every face and time.
@@ -737,22 +780,27 @@ variable at the faces and the faces outside a table. Guide:
 
 ### Characteristic boundaries (`nscbc`)
 
-An `nscbc` table on `outlet_pressure` or `inlet_state` makes it a partially
-non-reflecting Navier–Stokes characteristic boundary (Poinsot & Lele):
-outgoing waves leave, and each face's incoming acoustic wave relaxes toward
-the target, the pressure `p` (outlets) or the normal velocity `u` (inlets),
-at the rate `K = sigma c (1 - M^2) / L`. Waves of frequency `omega` reflect
-by `1 / sqrt(1 + (2 omega / K)^2)`. Inlets impose the temperature and
-tangential velocity (or relax them with `sigma_T`, `sigma_t`) and the
-composition; supersonic inflow imposes `u`, `p`, `T`. With turbulence, an
-inlet's `u` is of `x`, `y`, `z` only.
+An `nscbc` table on `outlet_pressure`, `inlet_state`, `inlet_stagnation` or
+`inlet_mass_flow` makes it a partially non-reflecting Navier–Stokes
+characteristic boundary (Poinsot & Lele): outgoing waves leave, and each
+face's incoming acoustic wave relaxes toward the target at the rate
+`K = sigma c (1 - M^2) / L`: the pressure `p` (`outlet_pressure`), the
+normal velocity `u` (`inlet_state`), the stagnation pressure `p0`
+(`inlet_stagnation`) or the mass flux (`inlet_mass_flow`). Waves of
+frequency `omega` reflect by `1 / sqrt(1 + (2 omega / K)^2)`. `inlet_state`
+imposes the temperature and tangential velocity (or relaxes them with
+`sigma_T`, `sigma_t`) and the composition; supersonic inflow imposes `u`,
+`p`, `T`. `inlet_stagnation` and `inlet_mass_flow` impose their
+`direction`, their composition and the temperature (`T`, or the one of `T0`
+at the inflow speed), for subsonic inflow. With turbulence, an inlet's `u`
+is of `x`, `y`, `z` only.
 
 | Key | Description |
 |---|---|
 | `L` | A length of the domain (required) |
 | `sigma` | Relaxation coefficient (default 0.25; 0 is perfectly non-reflecting but lets the mean drift, large values approach a fixed pressure or velocity) |
 | `beta` | The weight of the transverse terms in the incoming wave, 0 to 1: default the local Mach number at outlets, as Lodato et al. (1 is Poinsot & Lele's original condition, 0 drops them), and 0 at inlets, whose velocity they would hold off its target ([design](design/nscbc.md#transverse-terms-at-inlets)). Faces next to walls and other boundaries, and faces with reversed flow, have none, which keeps eddies that reverse the flow at the outlet from driving it unstable |
-| `sigma_T`, `sigma_t` | Inlets only: relax the temperature and tangential velocity at these rates instead of imposing them |
+| `sigma_T`, `sigma_t` | `inlet_state` only: relax the temperature and tangential velocity at these rates instead of imposing them |
 
 ```toml
 [[boundaries]]
@@ -818,12 +866,13 @@ the [guide](guide/boundary_conditions.md#synthetic-turbulence-turbulence).
 | Key | Description |
 |---|---|
 | `reynolds_stress` | `[R_xx, R_yy, R_zz, R_xy, R_xz, R_yz]` (2D: `[R_xx, R_yy, R_xy]`), numbers or expressions in `x`, `y`, `z` (not `t`, even when `u` depends on `t`), positive semidefinite |
-| `profile` | Instead of `u` and `reynolds_stress`: the statistics of a precursor run, the columns `MEAN_U_X`, `MEAN_U_Y`(, `MEAN_U_Z`) and `COV_U_X_U_X`, ... (missing off-diagonal covariances are zero) of the entry's [`[[boundaries.data]]`](#boundariesdata) of this name, read at the faces in any coordinates; or a CSV file of plane averages as `mallard post average --homogeneous` writes them, read as such an entry with its defaults (its first column the coordinate: `x`, `y`, `z`, `X`, `Y`, `Z` or a local coordinate such as `n_m`; linear) |
-| `length_scale` | Integral length scales: a number, `[L_x, L_y, L_z]` (along each direction, for all components), or one such list per velocity component. The one along the inlet normal sets the integral time scale `L / U_c` |
+| `profile` | Instead of `u` and `reynolds_stress`: the statistics of a precursor run, the columns `MEAN_U_X`, `MEAN_U_Y`(, `MEAN_U_Z`) and `COV_U_X_U_X`, ... (missing off-diagonal covariances are zero) of the entry's [`[[boundaries.data]]`](#boundariesdata) of this name, read at the faces in any coordinates; or a CSV file of plane averages as `mallard post average --homogeneous` writes them, read as such an entry with its defaults (the coordinates and units of its metadata, which `post average` writes; else its first column the coordinate: `x`, `y`, `z`, `X`, `Y`, `Z` or a local coordinate such as `n_m`; linear) |
+| `length_scale` | Integral length scales: a number, `[L_x, L_y, L_z]` (along each direction, for all components), or one such list per velocity component (not with `solenoidal`). The one along the inlet normal sets the integral time scale `L / U_c`. With `solenoidal`, those of the potential: the longitudinal integral scale of each velocity component along its own direction |
 | `convection_velocity` | `U_c` of Taylor's hypothesis (default the area-averaged mean inflow speed); with a `u` of `t`, that of `t = 0`, so set it when the mean starts at rest or varies widely |
 | `seed` | Random seed, a non-negative integer (default 1); inlets also differ by their position in `[[boundaries]]` |
 | `zero_net_flux` | `true` (default) removes the area mean of the normal fluctuation over the inlet at every instant, which would otherwise drive a plane acoustic wave; it also removes about `4 L_y L_z / A` of the normal Reynolds stress for an inlet of area `A` |
 | `points_per_length` | Resolution of the generator's grid on the inlet: points per smallest integral length (default 6, at least 2) |
+| `solenoidal` | `true`: the fluctuations are the curl of a filtered vector potential (a stream function in 2D), with the streamwise derivative from Taylor's hypothesis, so they are divergence-free and enter the flow in full instead of shedding their dilatational part as pressure next to the inlet (half the energy of isotropic turbulence in 2D, a third in 3D). Exactly divergence-free for a uniform isotropic `reynolds_stress` and one `length_scale`; otherwise Lund's rescaling leaves a divergence of the order of the anisotropy. Default `false` |
 
 ```toml
 [[boundaries]]
@@ -837,6 +886,43 @@ nscbc = { L = 6.0 }
 [boundaries.turbulence]
 reynolds_stress = [0.01, 0.01, 0.01, 0.0, 0.0, 0.0]
 length_scale = 0.25
+```
+
+### Precursor inflow (`[boundaries.precursor]`)
+
+An `inlet_state` with `nscbc` and a `precursor` table takes its target velocity
+from the planes a precursor run wrote with a `[[probes]]` entry of
+`type = "plane"` and `format = "planes"`: loaded at setup, interpolated
+bilinearly to the faces and linearly in time at every stage, and looped over
+when the run outlasts them. The inlet takes no `u`. The planes are normal to
+an axis and evenly spaced in time; `rotate` turns them onto an inlet that is
+not. `fields` adds the temperature or density. Runs are bitwise
+the same on any number of ranks and across restarts. See the
+[guide](guide/boundary_conditions.md#precursor-inflow-precursor).
+
+| Key | Description |
+|---|---|
+| `planes` | The directory of the plane files: the plane probe's `file` (required) |
+| `start_time` | The precursor's time at the run's `t = 0`; the planes before it are not read. Default: the first plane's time |
+| `blend_time` | When the run outlasts the record: the overlap over which its end fades into its start, keeping the variance of the fluctuations; 0 jumps. Default: the plane spacing (at most half the record) |
+| `mean_scale` | Factor on the record's time mean at each point (default 1) |
+| `fluctuation_scale` | Factor on the fluctuations about that mean (default 1) |
+| `translate` | A face at `x` reads the planes at `x - translate` (default zero) |
+| `rotate` | Turns the planes onto an inlet normal to no axis: the planes' point `q` lands at `R (q - pivot) + pivot + translate` and their velocity turns by `R`. 2D: an angle in degrees, counterclockwise; 3D: `{axis = [x, y, z], angle = degrees}` or `{axes = [[...], [...], [...]]}` |
+| `pivot` | The center of `rotate` (default zero) |
+| `fields` | What the planes set: `"U"` (the velocity, always) and `"T"` (target temperature) or `"RHO"` (target density, as the temperature `p / (R rho)` at the inlet's `p`): the record's mean plus `fluctuation_scale` times its fluctuation; single gases only. Default `["U"]` |
+
+```toml
+[[boundaries]]
+name = "inlet"
+type = "inlet_state"
+p = 17.857
+T = 1.0
+nscbc = { L = 12.566 }
+
+[boundaries.precursor]
+planes = "../precursor/planes"
+start_time = 40.0
 ```
 
 ## `[[sponges]]`
@@ -864,6 +950,8 @@ T = 300.0
 
 ## `[numerics]`
 
+The discretization: reconstruction, Riemann solver, convective flux and time integrator.
+
 | Key | Description |
 |---|---|
 | `preset` | `high_order` (TENO-E 5), `second_order` (MUSCL), `first_order`, `les` (second order) or `reacting` (second order): a validated combination of `face_reconstruction` (`type` and its `order` or `limiter`), `riemann_solver`, `convective_flux`, `time_integrator` and `[run] cfl`, each used only where the input does not set that key (a reconstruction option only when the reconstruction type is the preset's; `cfl` only when `[run]` sets neither `cfl` nor `dt`). What each chooses and why: [Numerics: presets](guide/numerics.md#presets). `robust` and `accurate`, their names before 0.10, were removed in 0.11.0; `mallard input upgrade` rewrites them to `second_order` and `high_order`. Default: `high_order` when the input has no `[numerics.face_reconstruction]` table; none (the defaults below) when it has one |
@@ -873,8 +961,8 @@ T = 300.0
 | `check_nan` | Check every conservative and partial density for non-finite values right after each step, so a diverging step writes no output (one more reduction per step). Without it the run still stops at the next step, through the time-step reduction; see [run control](guide/running.md). Default `false` |
 | `double_flux` | (gas mixtures) `true` for the double-flux scheme: each cell's energy is updated with its own `cp / cv` and energy offset frozen over the time step on both sides of its faces, and reset to the true equation of state after the step, so pressure and velocity stay exactly uniform across contacts between different gases. Energy is then not exactly conserved (about 0.2% over a multicomponent shock tube). Default `false` |
 | `low_mach_cutoff` | Low-Mach correction of the convective flux: the velocity jump across each interior face is scaled by `z = min(1, max(M_L, M_R, low_mach_cutoff))` before the Riemann solver, so that upwind dissipation scales with the flow speed rather than the sound speed. Default 0.1; 1 disables it. See [`numerics/overview.md`](numerics/overview.md) |
-| `convective_flux` | `riemann` (default): the Riemann solver at every face; `hybrid`: the kinetic-energy-preserving central flux of Kuya, Totani & Kawai (2018) on the same reconstructed states, blended into the Riemann solver where a shock sensor fires, `F = F_KEEP + phi (F_Riemann - F_KEEP)`. For large-eddy simulation: the central flux adds no dissipation, so the SGS model does the work (see `[integrals] budget`). `phi` is the larger of the face's two cells': 1 where the Ducros sensor restricted to compressions, `(div u)^2 / ((div u)^2 + |omega|^2 + eps)` with `div u < 0` and `eps = (dilatation_scale c / h)^2`, exceeds `sensor_threshold`, else `upwind_floor`. Boundary faces other than walls and symmetry planes use the Riemann solver. Species stay upwinded with the blended mass flux. Contacts and expansions are central: on Sod's problem the density error is about 1.8 times the Riemann solver's, with a 0.1% overshoot at the contact |
-| `viscous_gradients` | (`navier_stokes`) Face gradients of the viscous stress and heat flux: `least_squares` (default; the mean of the two cells' least-squares gradients, second order) or `reconstruction` (`TENO` of order 4 or more, single gas, planar, no LES, hybrid flux, curved faces or rotational periodicity; the viscous time-step limit is 2.05 times as strict): on faces between cells TENO finds smooth, the gradients of the two cells' central polynomials at each face quadrature point, averaged, plus the jump of their values over the distance of the cell centers by 4/3 (Nishikawa 2010), so order `order - 1`; other faces keep `least_squares`. See [Numerics: viscous gradients](guide/numerics.md#viscous-gradients) |
+| `convective_flux` | `riemann` (default): the Riemann solver at every face; `hybrid`: the kinetic-energy-preserving central flux of Kuya, Totani & Kawai (2018) on the same reconstructed states, blended into the Riemann solver where a shock sensor fires, `F = F_KEEP + phi (F_Riemann - F_KEEP)`. For large-eddy simulation: the central flux adds no dissipation, so the SGS model does the work (see `[integrals] budget`). `phi` is the larger of the face's two cells': 1 where the Ducros sensor restricted to compressions, `(div u)^2 / ((div u)^2 + |omega|^2 + eps)` with `div u < 0` and `eps = (dilatation_scale c / h)^2`, exceeds `sensor_threshold`, else `upwind_floor`; with TENO, `div u` and `omega` come from the central polynomials in the cells it finds smooth (least squares in troubled cells). Boundary faces other than walls and symmetry planes use the Riemann solver. With `central = "reconstructed"`, the other faces of their cells take the central part on the cells' values, since the one-sided gradients there make MUSCL's states add energy ([design](design/les.md#negative-numerical-dissipation-at-open-boundaries-278)). Species stay upwinded with the blended mass flux. Contacts and expansions are central: on Sod's problem the density error is about 1.8 times the Riemann solver's, with a 0.1% overshoot at the contact |
+| `viscous_gradients` | (`navier_stokes`) Face gradients of the viscous stress and heat flux: `least_squares` (default; the mean of the two cells' least-squares gradients, second order) or `reconstruction` (`TENO` of order 4 or more, no flamelet gases or curved faces; the viscous time-step limit is 2.05 times as strict): on faces between cells TENO finds smooth, the gradients of the two cells' central polynomials at each face quadrature point, averaged, plus the jump of their values over the distance of the cell centers by 4/3 (Nishikawa 2010), so order `order - 1`; cells whose stencils mirror cells across a wall take one-sided fits with the wall's velocity and isothermal temperature instead, which also give the wall faces' gradients; symmetry faces take the cell's polynomial; gas mixtures also take the temperature and mole fraction gradients of the species diffusion fluxes from the polynomials of `W` and the mass fractions (walls of mixtures keep `least_squares`); other faces keep `least_squares`; derived fields, statistics and resolution diagnostics take the same polynomials' gradients at the cell centroids (wall fits in wall cells, species polynomials for mixtures), and so do the LES models (`les.gradients`). See [Numerics: viscous gradients](guide/numerics.md#viscous-gradients) |
 
 ### `[numerics.error_control]`
 
@@ -888,14 +976,20 @@ Error-based time steps ([Ranocha et al. 2022](references.md#ranocha-2022)), with
 
 ### `[numerics.hybrid]`
 
+The shock sensor and central flux of `convective_flux = "hybrid"`.
+
 | Key | Description |
 |---|---|
 | `sensor_threshold` | Ducros sensor above which a cell compressing the flow is a shock, default 0.65 (1 disables the Riemann solver) |
 | `upwind_floor` | Upwind fraction of the other cells, default 0; a small value (e.g. 0.05) damps grid-scale noise on very irregular meshes, at the cost of numerical dissipation the budget then reports |
 | `dilatation_scale` | `kappa` in the sensor's `eps = (kappa c / h)^2`, with each cell's sound speed `c` and size `h = V^(1/d)`, default 1e-5: a compression without vorticity is a shock only above `|div u| = kappa sqrt(sensor_threshold / (1 - sensor_threshold)) c / h`, so round-off compressions of uniform flow are not. Up to about 0.01 every shock is still flagged (`|div u| h / c` of order 0.05 and more) and acoustic noise (about 3e-3) stops being; but upwinding the noise's compressions is what damps it, and Sod's problem is 25% less accurate at 0.01. 0 drops `eps`. [Design](design/les.md#43-low-dissipation-convective-flux-decision-7) |
-| `central` | The central flux's states: `cell_averages`, KEEP on the two cells' values, which changes the kinetic energy by exactly the pressure work on interior faces (second order where the sensor is off; the reconstructed states still feed the Riemann part); or `reconstructed`, KEEP on the reconstructed face states, which conserves kinetic energy only to the reconstruction's accuracy and can add it. Default `cell_averages` with TENO (with TENO's states the central flux adds kinetic energy), `reconstructed` with MUSCL and first order (the `les` preset's; with no viscosity or SGS model to remove energy, MUSCL's states add it too, so Euler runs set `cell_averages`). With a gas mixture, `cell_averages` takes each cell's `gamma` and `e0` (with `double_flux`, the cell's frozen ones). [Design](design/les.md#44-central-flux-for-teno-689) |
+| `central` | The central flux's states: `cell_averages`, KEEP on the two cells' values, which changes the kinetic energy by exactly the pressure work on interior faces (second order where the sensor is off; the reconstructed states still feed the Riemann part); or `reconstructed`, KEEP on the reconstructed face states, which conserves kinetic energy only to the reconstruction's accuracy and can add it. Default `cell_averages` with TENO or `two_point = "ranocha"` or `"gouasmi"` (with TENO's states the central flux adds kinetic energy), `reconstructed` with MUSCL and first order (the `les` preset's; with no viscosity or SGS model to remove energy, MUSCL's states add it too, so Euler runs set `cell_averages`). With a gas mixture, `cell_averages` takes each cell's `gamma` and `e0` (with `double_flux`, the cell's frozen ones). [Design](design/les.md#44-central-flux-for-teno-689) |
+| `two_point` | The central part's two-point flux: `keep` (default), the kinetic-energy- and entropy-preserving flux of Kuya, Totani & Kawai; or `ranocha`, Ranocha's entropy-conservative flux, which with `central = "cell_averages"` (its default) changes the entropy `-rho s / (gamma - 1)` by round-off only on interior faces, keeps pressure and velocity uniform across contacts, and changes the kinetic energy only by the pressure work, like `keep`, single gas only; or `pep`, the pressure-equilibrium-preserving flux: KEEP with the internal energy flux of the face value of `rho e`, mean(p / (gamma - 1)) (KEEP-PE, Shima et al.), which keeps pressure and velocity uniform to round-off across contacts for a single gas and with `double_flux`, and for a conservative gas mixture adds sum_k mean(eps_k) F_k over the species fluxes (APEC, Terashima, Ly & Ihme), which keeps them 7-70 times closer to uniform than `keep` across contacts between different gases, conserving energy. Not with `[chemistry]` or a flamelet gas: where flame fronts expand hot gas into fresh gas, it overshoots the temperature by thousands of K. Or `gouasmi`, the entropy-conservative flux of gas mixtures (Gouasmi et al., for thermally perfect species), which on the cells' values (`central = "cell_averages"`, its default and the only choice) changes the mixture entropy `-rho s` by round-off only on interior faces and carries the species itself: log-mean partial densities in the central part, upwinded ones in the Riemann part only. A species absent from one side of a face (zero `rho Y_k`) does not cross it in the central part, so gases with no species in common meet without the central part moving them. Gas mixtures with species thermodynamics only, not with `double_flux` or a flamelet gas. [Theory](theory/fluxes.md#entropy-conservative-central-flux), [pressure equilibrium](theory/fluxes.md#pressure-equilibrium-preserving-central-flux), [mixtures](theory/fluxes.md#entropy-conservative-flux-of-gas-mixtures) |
+| `dissipation` | The dissipation where the sensor fires (and with `upwind_floor`): `riemann` (default), the Riemann solver on the reconstructed states; or `entropy_stable`, matrix dissipation in the entropy variables added to the entropy-conservative flux on the cells' values, which makes every interior face dissipate entropy whatever the reconstruction. `entropy_stable` sets the defaults `two_point = "ranocha"` (`gouasmi` for a gas mixture) and `central = "cell_averages"` and needs them. For a gas mixture the dissipation is scalar, the faster cell's `abs(u_n) + a` times `dU/dv` of the mean state, on the cells' jump in the entropy variables: entropy stable, first order where the sensor fires. [Theory](theory/fluxes.md#entropy-stable-dissipation), [mixtures](theory/fluxes.md#entropy-conservative-flux-of-gas-mixtures) |
 
 ### `[numerics.face_reconstruction]`
+
+How each cell's solution is reconstructed at its faces.
 
 | Key | Description |
 |---|---|
@@ -916,12 +1010,14 @@ Error-based time steps ([Ranocha et al. 2022](references.md#ranocha-2022)), with
 | `single_precision_tables` | (`TENO`, 3D, not with gas mixtures) Keep the pseudo-inverses on the device in single precision: about 40% less device memory for 3D TENO5 (25 instead of 40 KB per hexahedron, 31 instead of 51 KB per tetrahedron on an A100, everything included), so about 1.6 times the cells per GPU, and a 3-8% faster step. Results change at single-precision round-off: below 1e-7 of each field's range for smooth flow, but up to 1e-3 (order 3: 7e-3) behind shocks, where the stencil selection of some cells goes the other way (3D blast on hexahedra, 60-80 steps; [design notes](design/performance.md)); the cache, if any, holds the tables in single precision too. Default false |
 | `troubled_capacity` | (`TENO`) Fraction of the reconstructed cells that the troubled-cell passes take at a time, which sizes their scratch; more troubled cells are done in further rounds. Below 1, every round recomputes its cells' central coefficients, so results do not depend on which cells share a round. Default 0.125 in 3D (1 in 2D) |
 | `curved_mirrors` | (`TENO`) Also take mirror images across curved wall and symmetry faces (across each face's plane) into the stencils, default false: stencils are one-sided at curved walls, where mirroring is only second-order consistent (curved far fields and inflows keep their mirror images) |
-| `curved_wall_degree` | (`TENO`) Largest degree of the central polynomials of cells whose stencils reach a curved wall or symmetry face without mirror images, default 3: one-sided fits of degree 4 and 5 grow in time there, so orders 5 and 6 are fourth order at curved walls and of their order elsewhere |
+| `curved_wall_constraints` | (`TENO`) Impose no flow through curved symmetry faces and walls at rest in the central fits of the cells on them (boundary-constrained least squares), default true: their stencils keep the full degree, and orders 5 and 6 their order at the walls ([theory](theory/finite_volume.md#teno-e)); ignored with `curved_mirrors` |
+| `curved_wall_degree` | (`TENO`) Largest degree of the central polynomials of cells whose stencils reach a curved wall or symmetry face without mirror images that `curved_wall_constraints` does not cover (moving walls, or with it off), or two such walls facing each other (a gap the stencil spans), default 3: one-sided fits of degree 4 and 5 grow in time there unconstrained, so orders 5 and 6 are fourth order at such walls and of their order elsewhere |
 
 ## `[chemistry]`
 
 Finite-rate chemistry of gas mixtures (`gas = "mixture"` with a mechanism
-that has reactions). By default each step is Strang split: every owned cell
+that has reactions); with `gas = "flamelet"` only `enabled` applies.
+By default each step is Strang split: every owned cell
 that needs it is advanced as an adiabatic, constant-volume reactor over
 `dt / 2`, then the flow takes its step, then the reactors take another
 `dt / 2` (by default, `fuse_half_steps`, the second half step is fused with
@@ -937,7 +1033,7 @@ variable-order BDF, in double precision in every build.
 
 | Key | Description |
 |---|---|
-| `enabled` | `false` keeps the mixture non-reacting (default `true`) |
+| `enabled` | `false` keeps the mixture non-reacting (default `true`); with `gas = "flamelet"`, the only key of `[chemistry]`, `false` drops the table's source of `C` ([inert flamelet runs](guide/flamelet.md#inert-runs)) |
 | `integrator` | `rosenbrock` (default; RODAS) or `bdf` (variable-order BDF, orders 1-5, with the Jacobian and its factorization kept over many sub-steps; CVODE's strategy). BDF is faster where cells take one or a few sub-steps per call, as at the small time steps of detonations and compressible flames (n-dodecane and n-hexane at `dt` = 1e-8 s: 1.4-1.7 times RODAS's throughput on CPUs, up to 1.4 on an A100), and gains less at larger time steps, since every call restarts it at order 1 (1.1-1.5 times at 1e-6 s). Its error estimate is that of the solution it keeps, so at the same `rtol` and `atol` it is less accurate than RODAS where species below `atol` matter (H2/air ignition delays 2.3% early at `atol = 1e-10`, within 2e-5 at `1e-14`); see the [design notes](design/chemistry.md#bdf-integrator-issue-143) |
 | `coupling` | `strang` (default) or `simpler`; `simpler` does not combine with `fuse_half_steps`, `numerics.double_flux` or `numerics.convective_flux = "hybrid"` (SIMPLER's flow integrator amplifies non-dissipative operators such as the hybrid flux's central part; see the [design notes](design/chemistry.md#simpler-balanced-splitting-option)) |
 | `rtol` | Relative tolerance on the mass fractions and `T` (default `1e-6`) |
@@ -1163,11 +1259,12 @@ the same bit for bit on any number of ranks, and every rank holds them.
 
 | Key | Description |
 |---|---|
-| `on` | One variable (a PDF) or an array of two (a joint PDF): any of the `[statistics]` fields. Required |
+| `on` | One variable (a PDF) or an array of two (a joint PDF): any of the `[statistics]` fields, and with `particles` the particle's own `D_P`, `T_P`, `M_P`, `MDOT_P`, `V_X`, `V_Y`, `V_Z`. Required |
 | `bins` | Equal bins of each range: an integer for every variable, or an array of one per variable, 1 to 65536 and at most 1048576 in all (default 50) |
 | `range` | `[low, high]` of the variable (`[[low, high], [low, high]]` for two), in its units; default `[0.0, 1.0]` for `MIXTURE_FRACTION`, `PROGRESS_VARIABLE` and `C_NORM`, required for other variables. The upper end falls in the last bin |
-| `fields` | Variables whose conditional mean and variance to keep: any of the `[statistics]` fields (default none: the PDF only) |
-| `weight` | `"volume"` (default) or `"mass"`: density-weighted (Favre) PDFs and moments |
+| `fields` | Variables whose conditional mean and variance to keep: any of the `[statistics]` fields, and with `particles` the particle's own variables of `on` (default none: the PDF only) |
+| `particles` | `true`: the samples are the [particles](guide/statistics.md#droplets-and-sprays), at the fields of their cells, instead of the cells (default `false`) |
+| `weight` | `"volume"` (default) or `"mass"`: density-weighted (Favre) PDFs and moments; with `particles`, `"number"` (default: the particles of each parcel) or `"mass"` (their mass) |
 | `region` | A region of the mesh's dimension, its name, or a region of the mesh: each cell weighted by its fraction in it (default the whole mesh) |
 | `file` | Output CSV file, default `conditional_<on>.csv` (`conditional_<on>_<on>.csv` for two variables); entries need files of their own |
 | `interval`, `t_start` | Sampling, default those of `[statistics]` |
@@ -1180,7 +1277,9 @@ header and a units line, then a row per bin, the second variable's bins
 fastest: the bin centers, `PDF` (the bin's weight over the total weight and
 the bin's width: per unit of each variable), and per field `MEAN_<f>`,
 `COV_<f>_<f>` (the conditional variance) and `RMS_<f>`, `nan` in bins no
-cell reached. Restart files (format version 6) carry each entry's weights,
+cell reached. A `particles` entry whose `on` are all cell fields also bins the
+cells' volumes, and writes after `PDF` the particles per volume of the bin,
+`NUMBER_DENSITY` (`MASS_DENSITY` by `"mass"`). Restart files (format version 6) carry each entry's weights,
 means and sums of squared deviations by its position in the list; one holding
 an entry of other variables, bins or fields there is an error unless
 `statistics.reset = true`. `mallard post average --conditional` computes them
@@ -1232,15 +1331,16 @@ ranks. A probe that is not due costs nothing.
 |---|---|
 | `name` | Probe name |
 | `fields` | Any of the `[statistics]` fields, `U` and `RHOU` for all components, `Y_*` and `RHOY_*` for every species; and the averages `[statistics]` keeps (`MEAN_<A>`, `MEAN_U`, `COV_<A>_<B>`, `PHASE_<bin>_<A>`), each sample's the value of its cell in both `sampling` modes |
-| `type` | `point`, `points`, `line`, `polyline`, `circle`, `arc`, `curve`, `cut_plane`, and in 3D `surface` (below); without it, `point` or `start`/`end` select a point or a line |
+| `type` | `point`, `points`, `line`, `polyline`, `circle`, `arc`, `curve`, `cut_plane`, `plane`, and in 3D `surface` (below); without it, `point` or `start`/`end` select a point or a line |
 | `region` | Instead of `type`: a [region](#regions), or the name of one in [`[regions]`](#named-regions-regions) or of the mesh, whose cells the probe reduces (below): weighted by `f V` for a filled region, or with `sampling = "point"` the reconstruction integrated over each cell's part inside; a surface, curve or points at its quadrature points (with `sampling`, and fluxes through surfaces, 2D curves); a 3D surface with `n_points` on a grid of samples, and a filled region with `n_points` samples at the nodes of a grid inside it too (below). Default none |
 | `boundary` | Instead of a type: a boundary zone name, or a list of them; each face is a sample (below) |
 | `boundary_type` | Instead of, or with, `boundary`: every zone whose `[[boundaries]]` condition has this `type`, or `wall` for all walls |
 | `reference` | `{rho, u = [...], p}`: free stream of `CF` and `CP`. Default: `[output] reference` |
 | `sampling` | `cell` (default): the average of the cell holding each sample. `point`: the value at the sample, from the reconstruction (see below); for a filled region, the reconstruction integrated over the region (below) |
+| `continuity` | `"discontinuous"` (default): point values from the polynomial of the cell holding each sample. `"C0"`: values of the [C0 projection](guide/probes.md#continuous-values), the reconstruction averaged over the cells sharing each mesh node (with TENO, each node of the welded high-order view) and interpolated across each cell at the polynomials' degree, as the C0 snapshots show it, continuous from cell to cell; the sampling block records `"continuity": "C0"`. Implies `sampling = "point"`; `"cell"` is an error, as are fields with no value at a point (statistics, fluxes, `RHOY_*`), boundary probes, and regions that move or follow the solution. On curved cells, the nodes and samples lie on their exact shape |
 | `interval` / `time_interval` | Every this many steps (default 1) / this much simulation time; with `time_interval` the time step is shortened to land on each output time, as for `[[write_data]]` |
-| `format` | `csv` (default), `hdf5` (builds with `-DMallard_ENABLE_HDF5=ON`), `vtkhdf` (likewise: one VTKHDF `PolyData` file of the samples, as vertices or polylines, with their point values at every output time; ParaView opens it as a time series) or `vtp` |
-| `file` | Output file, default `probe_<name>.csv`, `.h5`, `.vtkhdf` or `.pvd` |
+| `format` | `csv` (default), `hdf5` (builds with `-DMallard_ENABLE_HDF5=ON`), `vtkhdf` (likewise: one VTKHDF `PolyData` file of the samples, as vertices or polylines, with their point values at every output time; ParaView opens it as a time series), `vtp`, or for a `plane`, `planes`: one file `<file>/<n>.plane` per output, which a [precursor inflow](#precursor-inflow-boundariesprecursor) reads ([format](guide/probes.md#planes-for-precursor-inflows)) |
+| `file` | Output file, default `probe_<name>.csv`, `.h5`, `.vtkhdf` or `.pvd`; with `format = "planes"` a directory, default `probe_<name>.planes` |
 | `samples` | `false` writes only the reductions (default `true`) |
 | `average` | `true`: write the running time averages of the samples instead (columns `MEAN_<variable>`), sampled on the `[statistics]` schedule (below); default `false` |
 | `spectra` | Time spectra of the samples or reductions (table below); default none |
@@ -1257,12 +1357,19 @@ Types (`[x, y(, z)]` points):
 | `point` | `point` |
 | `points` | `points = [[...], ...]`, or `points_file`: a text file of one point per row (numbers split by commas or blanks; `#` starts a comment, a header row is skipped) |
 | `line` | `start`, `end`, `n_points` (at least 2) evenly spaced points |
+| `plane` | `start`, `end`: opposite corners of a rectangle normal to a coordinate axis (they share that coordinate); `n_points = [n_1, n_2]` (2D: a number) points along the other axes in ascending order, ends included; `translate` only |
 | `polyline` | `vertices` (at least 2), `n_points` per segment, ends included |
 | `circle` | `center`, `radius`, `n_points` (at least 3); 3D: `normal`, and optionally `reference`, the direction of the first point (default: the axis least aligned with the normal, projected) |
 | `arc` | as `circle`, with `angles = [start, end]` in degrees from the x axis (3D: from `reference`) and `n_points` from start to end, ends included |
 | `curve` | `x`, `y`(, `z`): expressions of the parameter `s` over `s_range = [s0, s1]` (default `[0, 1]`), `n_points` evenly spaced in `s` |
 | `cut_plane` | `point`, `normal`: the exact intersection of the plane (a line in 2D) with the mesh, one sample per cut cell; optional `bounds = [[lo...], [hi...]]` keeps the part inside that box |
 | `surface` (3D) | `x`, `y`, `z`: expressions of `u` and `v` over `u_range`, `v_range` (default `[0, 1]`), `n_points = [n_u, n_v]` |
+
+| Key | Description |
+|---|---|
+| `point` | (`point`, `cut_plane`, or without `type`) The point [m] |
+| `start`, `end` | (`line`, or without `type`) The ends of the line [m] |
+| `n_points` | Samples of a curve, `[n_u, n_v]` of a `surface`, or a grid of samples of a region (below) |
 
 The curves (`line`, `polyline`, `circle`, `arc`, `curve`) take `n_points = "cells"` instead of a number: one sample per cell the curve crosses (below).
 
@@ -1575,8 +1682,8 @@ Lagrangian particles: massless tracers, solid spheres or evaporating droplets
 ([Particles](guide/particles.md); equations in the theory manual's
 [Lagrangian particles](theory/particles.md)). Restart files carry them and their
 quantities: a run restarted from a file with particles continues them and does
-not seed; a file without particles (or a `remap` start) seeds them from these
-keys.
+not seed (a `remap` start relocates them onto its mesh, dropping those outside
+it); a file without particles seeds them from these keys.
 
 | Key | Description |
 |---|---|
@@ -1585,7 +1692,8 @@ keys.
 | `density` | Material density (`"solid"`; a droplet's is the liquid's). Required for solid particles |
 | `drag` | `"stokes"`, `"schiller_naumann"` or `"singh"` (`"solid"`; [drag laws](guide/particles.md#drag-laws)), default `"schiller_naumann"` |
 | `gravity` | Gravity on the particles (`"solid"`), default `[source] gravity`, else none |
-| `forces` | Forces besides drag and gravity (`"solid"`): any of `"pressure_gradient"` (in place of the buoyancy), `"added_mass"`, `"saffman_lift"`, default none |
+| `forces` | Forces besides drag and gravity (`"solid"`): any of `"pressure_gradient"` (in place of the buoyancy), `"added_mass"`, `"saffman_lift"`, `"thermophoresis"`, default none |
+| `conductivity` | Thermal conductivity of the particle material (`"solid"` with `"thermophoresis"` in `forces`). Required there |
 | `velocity` | Velocity of every seeded particle (`"solid"`, `"droplet"`), default the gas velocity at its seed |
 | `specific_heat` | Specific heat of the particle material (`"solid"`): the particles exchange heat with the gas (Ranz-Marshall), default none (no heat transfer) |
 | `temperature` | Temperature of every seeded particle (`"solid"` with `specific_heat`, default the gas temperature at its seed; `"droplet"`, below the liquid's `critical_temperature`, required) |
@@ -1595,9 +1703,10 @@ keys.
 | `weight` | Particles per parcel (`"solid"`, `"droplet"`; per meter of depth in 2D), default 1 |
 | `deposition_width` | Standard deviation of the Gaussian that the coupling sources and dispersed-phase fields spread over (`"solid"`, `"droplet"`), default 0 (each particle's own cell) |
 | `points` | Seed points, `[[x, y], ...]` (`[[x, y, z], ...]` in 3D), default none |
-| `file` | CSV file of the particles at the end of the run (`id`, `x`, `y`, `z`, the velocity `V_X`, `V_Y`, `V_Z` of solid particles, their temperature `T_P` with heat transfer or as droplets, a droplet's diameter `D_P` and mass `M_P`, then the quantities, by id), default none |
 | `capacity` | Particles each rank can hold, default the number seeded (or restored from the restart file) plus those the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`) |
-| `seed` | Seed of the injectors' random numbers, default 0 |
+| `seed` | Seed of the injectors' and the subgrid dispersion's random numbers, default 0 |
+| `subgrid_dispersion` | `true`: the seeds (and the injectors, by default) move with a Langevin subgrid velocity of the eddy viscosity of `[les]` besides the resolved one (`"tracer"`; [Subgrid dispersion](guide/particles.md#subgrid-dispersion)), default `false` |
+| `sort_interval` | Steps between sorts of each rank's particles by the cell holding them, which keeps the particles of a cell, and of the cells near it, together in memory ([Performance](guide/particles.md#performance)); 0 never sorts. Results are bitwise the same with any value. Default 10 |
 
 ### `[particles.liquid]`
 
@@ -1645,7 +1754,7 @@ when it enters ([Settings that vary](guide/particles.md#injectors)).
 |---|---|
 | `name` | Its name: letters, digits and `_`, unique. Required |
 | `point` | Where a nozzle injects, `[x, y]` (`[x, y, z]` in 3D) |
-| `region` | Boundary zones (a zone name, injecting uniformly over their faces by area), or a filled region of shapes or of the mesh that does not move (uniformly in its volume), inline or a name |
+| `region` | Boundary zones (a zone name, injecting uniformly over their faces, by area or by `weighting`), or a filled region of shapes or of the mesh that does not move (uniformly in its volume), inline or a name |
 | `count` | Parcels released at once, at random, at `start` (at the run's start by default, before the first step); a restarted run does not release them again |
 | `mass` | Total mass released at once at `start`, as `count` (`"solid"`; per meter of depth in 2D): `count` is `mass / (weight m)` rounded, `m` the mean particle mass of `diameter` |
 | `rate` | Parcels per second; an expression of `t` |
@@ -1655,18 +1764,24 @@ when it enters ([Settings that vary](guide/particles.md#injectors)).
 | `speed` | Their speed (`"solid"`; *expression*), along `direction`, default the gas velocity where each enters |
 | `direction` | Direction of their velocity with `speed` (components are *expressions*), default the inward normal on boundary zones (required elsewhere) |
 | `cone_angle` | Half angle in degrees, in [0, 90], of the cone about the direction the velocities fill (uniformly in angle in 2D, in solid angle in 3D; *expression*), default 0 |
+| `weighting` | How the faces of boundary zones share the parcels: `"area"` (uniformly over the faces), or `"mass_flux"` (in proportion to the gas's inflow `rho u . n` times the area of each, recomputed every step; none where the gas leaves, by area where none enters), default `"area"` |
 | `diameter` | A diameter (*expression*), or a size distribution `{distribution, basis, ...}` (`"solid"`), default `[particles] diameter` |
 | `weight` | Particles per parcel (`"solid"`; *expression*), default `[particles] weight` |
 | `temperature` | Temperature of the particles (`"solid"` with `specific_heat`; *expression*), default `[particles] temperature`, else the gas temperature where each enters |
+| `subgrid_dispersion` | `true`: its particles have [subgrid dispersion](guide/particles.md#subgrid-dispersion) (`"tracer"`), default `[particles] subgrid_dispersion` |
 
 A size distribution is a table of (its parameters `size`, `spread`, `median`, `sigma`,
 `exponent`, `min` and `max` are *expressions*, but not those of `"table"`):
 
-| Distribution key | Description |
+| Key | Description |
 |---|---|
-| `distribution` | `"rosin_rammler"` (`size` X, `spread` q: 1 - F = exp(-(d/X)^q)), `"log_normal"` (`median`, `sigma` of ln d), `"nukiyama_tanasawa"` (`size` X, `spread` q, `exponent` p: f ~ d^p exp(-(d/X)^q)), `"uniform"` (`min`, `max`) or `"table"` (`diameters` and `pdf`, linear between them). Required |
-| `basis` | `"number"` (the PDF of the particles' diameters) or `"mass"` (of their mass). Required |
-| `min`, `max` | Diameters it is clipped to, default the 1e-9 and 1 - 1e-9 quantiles of the distribution in its basis (the support of `"uniform"` and `"table"`) |
+| `diameter.distribution` | `"rosin_rammler"` (`size` X, `spread` q: 1 - F = exp(-(d/X)^q)), `"log_normal"` (`median`, `sigma` of ln d), `"nukiyama_tanasawa"` (`size` X, `spread` q, `exponent` p: f ~ d^p exp(-(d/X)^q)), `"uniform"` (`min`, `max`) or `"table"` (`diameters` and `pdf`, linear between them). Required |
+| `diameter.basis` | `"number"` (the PDF of the particles' diameters) or `"mass"` (of their mass). Required |
+| `diameter.min`, `diameter.max` | Diameters it is clipped to, default the 1e-9 and 1 - 1e-9 quantiles of the distribution in its basis (the support of `"uniform"` and `"table"`) |
+| `diameter.size`, `diameter.spread` | (`rosin_rammler`, `nukiyama_tanasawa`) Size X and spread q |
+| `diameter.exponent` | (`nukiyama_tanasawa`) Exponent p |
+| `diameter.median`, `diameter.sigma` | (`log_normal`) Median diameter and the standard deviation of ln d |
+| `diameter.diameters`, `diameter.pdf` | (`table`) Diameters, increasing, and the PDF at each |
 
 ### `[[particles.walls]]`
 
@@ -1714,6 +1829,53 @@ Statistics of particle expressions over the particles in a region
 | `interval` | Steps between rows, default 1 |
 | `file` | Its CSV file, default `particle_probe_<name>.csv` |
 
+### `[[particles.crossings]]`
+
+The particles leaving through a boundary zone, once each, or crossing a
+surface, at each crossing ([Particle crossings](guide/particles.md#particle-crossings)):
+per row `step`, `t` (of the crossing), `id`, the crossing point `x`, `y`, (`z`),
+for a surface `DIRECTION`, then the fields. At most 8 entries.
+
+| Key | Description |
+|---|---|
+| `name` | Its name. Required |
+| `region` | A boundary zone (by name) particles leave through, or a surface (a curve in 2D) of regions of shapes that does not move: the boundary of a filled region, clipped to at most 2 others (`intersection`, `difference`), at most 8 pieces over every entry. Required |
+| `fields` | Particle variables (`RHO`, `U`, `P`, `T`, `V`, `T_P`) and names of `[[particles.quantities]]`, vectors by name, default none |
+| `file` | Its CSV file, default `particle_crossings_<name>.csv` |
+
+### `[[particles.fluxes]]`
+
+The particles crossing a surface or leaving through a boundary zone, counted
+per interval ([Particle fluxes](guide/particles.md#particle-fluxes)): per row
+`step`, `t`, `t_start` (the start of the interval), `PARCELS_OUT`,
+`PARCELS_IN`, `PARCELS_NET`, and for solid particles of one weight and diameter (seeded, not droplets)
+`PARTICLES_OUT`, `PARTICLES_IN`, `PARTICLES_NET`, `MASS_OUT`, `MASS_IN`,
+`MASS_NET`, `MASS_RATE`. At most 8 entries.
+
+| Key | Description |
+|---|---|
+| `name` | Its name. Required |
+| `region` | As in `[[particles.crossings]]`: a boundary zone (by name) or a surface of regions of shapes that does not move; its pieces count toward the 8 of `[[particles.crossings]]`. Required |
+| `interval` | Steps between rows, default 1 |
+| `file` | Its CSV file, default `particle_fluxes_<name>.csv` |
+
+### `[[particles.trajectories]]`
+
+A subset of the particles at the start and every `interval` or `time_interval`
+([Particle trajectories](guide/particles.md#particle-trajectories)): per row
+`step`, `t`, `id`, the position `x`, `y`, (`z`), then the fields, sorted by
+step and id. At most 8 entries.
+
+| Key | Description |
+|---|---|
+| `name` | Its name. Required |
+| `interval` | Steps between outputs; give it or `time_interval` |
+| `time_interval` | Simulated time between outputs; give it or `interval` |
+| `fraction` | The share of the particles followed, by a hash of their ids, in (0, 1], default 1 |
+| `region` | Follow the particles seeded inside this filled region of shapes (by name or inline) that does not move, default every particle |
+| `fields` | Particle variables (`RHO`, `U`, `P`, `T`, `V`, `T_P`) and names of `[[particles.quantities]]`, vectors by name, default none |
+| `file` | Its CSV file, default `particle_trajectories_<name>.csv` |
+
 ## `[[triggers]]`
 
 A condition on the run and what to do once it holds, evaluated after every
@@ -1743,6 +1905,7 @@ Optional source terms, added per unit volume.
 |---|---|
 | `gravity` | `[g_x, g_y]` (`[g_x, g_y, g_z]` in 3D); adds `rho g` to the momentum and `rho u . g` to the energy equation |
 | `rho`, `rhou`, `rhoE` | Expressions (default none) for the mass, momentum and energy sources, as in `[[sources]]` without a region (they read the same variables) |
+| `rhoY` | (mixtures) Table of species partial-density sources, as in `[[sources]]` |
 | `time_dependent` | Ignored, with a warning: expressions of `t` are re-evaluated at every stage on the device, others once (Mallard 0.8 and earlier evaluated every expression once unless this was `true`) |
 | `mass_flow` | `[m_x, m_y]` (`[m_x, m_y, m_z]` in 3D): hold the volume average of `rho u` along this vector at its magnitude with a uniform body force `f` per unit volume along it (constant mass flow, e.g. a periodic channel). At every Runge-Kutta stage `f` cancels the rate of change of that average from all other terms (one global sum, exact, so the same on any number of ranks) and closes any remaining gap within the time step, so a flow started at the target stays there to rounding. The energy gains the force's work `f . u`. |
 
@@ -1752,11 +1915,13 @@ The scheme is not exactly well balanced: hydrostatic states carry small spurious
 
 Optional: solve in a frame rotating at a constant angular velocity. Velocities
 everywhere in the input (initial state, walls, inflows) and in the output are
-relative to the frame; walls without `u` turn with it. The momentum gains the
+relative to the frame (boundary velocities may be given in the laboratory
+frame with [`frame = "absolute"`](#values); the derived output fields
+`U_ABS_X`, `U_ABS_Y`, `U_ABS_Z` and `ROTHALPY` are absolute); walls without `u` turn with it. The momentum gains the
 Coriolis and centrifugal forces `-2 rho Omega x u + rho a_c`,
 `a_c = -Omega x (Omega x r)`, and the energy their work `rho u . a_c`; wall and
 symmetry ghost states continue the centrifugal pressure gradient. Not available
-with `[particles]` or `axisymmetric`. Guide: [rotating frame](guide/sources.md#rotating-frame).
+with `axisymmetric`; particles feel its Coriolis and centrifugal forces. Guide: [rotating frame](guide/sources.md#rotating-frame).
 
 | Key | Description |
 |---|---|
@@ -1821,7 +1986,7 @@ rhou = ["10 * (0.125 - mean_ke / mean_rho) / (mean_ke / mean_rho) * rho * u_x", 
 
 Regions select parts of space in `[[sources]]`, `[[sponges]]`,
 `[[initialize.regions]]`, `[[probes]]` and `[[write_data]]`, and their surfaces are the curved
-walls of [`[[mesh.curved]]`](#curved-boundaries) (explained with figures in the
+walls of [`[[mesh.curved]]`](#curved-boundaries-meshcurved) (explained with figures in the
 [geometry guide](guide/geometry.md#regions)). Each `region` key takes a table,
 or the name of a region defined once in [`[regions]`](#named-regions-regions)
 or of a [region of the mesh](#regions-of-the-mesh). A region is a primitive, a
@@ -1861,13 +2026,47 @@ units (`radius = "5 mm"`) and angles are in degrees unless given a unit;
 | `torus` | `center`, `axis` (default z in 2D), `major_radius`, `minor_radius` | filled |
 | `half_space` | `point` (default origin), `normal` | filled: the side `(x - point) . normal < 0` |
 | `implicit` | `f`, an expression in `x`, `y`, `z` | filled: `f < 0`. Smooth edges are in units of `f` (exact when `f` is a distance, e.g. `"sqrt(x^2 + y^2) - 1"`) |
-| `stl`, `obj` | `file`: an STL (binary or ASCII) or OBJ file, its path relative to the directory the run starts in (required); `units`: the unit of length of its coordinates, `"m"`, `"mm"`, `"in"`, ... (required: the files do not state it) | filled: inside the file's closed surface, which must be watertight and manifold; cavities and separate bodies allowed, not crossing each other; in 2D its section by z = 0 ([Regions from CAD surfaces](guide/geometry.md#regions-from-cad-surfaces)). With `filled = false`, the surface itself; an open one (edges of one triangle only) is a surface (2D: curve) only, facing as its first triangle by the right-hand rule ([Open surfaces from CAD](guide/geometry.md#open-surfaces-from-cad)) |
+| `stl`, `obj` | `file`: an STL (binary or ASCII) or OBJ file, its path relative to the directory the run starts in (required); `units`: the unit of length of its coordinates, `"m"`, `"mm"`, `"in"`, ... (required unless the file states it: `units = mm` or `units: mm` in a binary STL header, an ASCII STL `solid` line or an OBJ file's leading comments; a `units` that disagrees with the file is an error) | filled: inside the file's closed surface, which must be watertight and manifold; cavities and separate bodies allowed, not crossing each other; in 2D its section by z = 0 ([Regions from CAD surfaces](guide/geometry.md#regions-from-cad-surfaces)). With `filled = false`, the surface itself; an open one (edges of one triangle only) is a surface (2D: curve) only, facing as its first triangle by the right-hand rule ([Open surfaces from CAD](guide/geometry.md#open-surfaces-from-cad)) |
 | `where` | `condition`: comparisons (`<`, `<=`, `>`, `>=`) of expressions in `x`, `y`, `z`, `t` and the solution's `RHO`, `U_X`, `U_Y`, `U_Z` (3D), `P`, `T`, `Y_<species>`, `MACH`, `H`, `X_<species>`, `VORTICITY` (3D: `VORTICITY_X`, `_Y`, `_Z`) and `Q_CRITERION` (SI units), joined by `and`, `or`, `not` and parentheses, e.g. `"T > 1500 and Y_OH > 1e-3"` | filled: where the condition holds on the solution ([Regions defined by the solution](guide/geometry.md#regions-defined-by-the-solution)) |
 | `isosurface` | `field`: one of the variables of `where`; `value`, in the field's units (`"1500 K"`) | surface (2D: curve) where `field` equals `value`, facing toward increasing `field` (`flip = true`: decreasing): the boundary of `{type = "where", condition = "<field> < <value>"}` |
 | `union`, `intersection` | `regions` = `[{...}, ...]` | of regions of one dimension; an `intersection` of one surface or curve with filled regions clips it |
 | `difference` | `a` and `b` (or `regions`, the first minus the others) | `a` without `b`: filled regions, or a surface or curve `a` clipped to outside filled ones |
 | `boundary` | `of`: a region or its name | one dimension lower: a filled region's closed surface (2D: curve), a flat surface's edge curve, the edges of open boundary zones |
 | `interior` | `of`: a closed surface (2D: a closed curve) or its name | the filled region it encloses |
+
+The keys of a region, by `type` above:
+
+| Key | Description |
+|---|---|
+| `type` | The kind of region: a primitive, a boolean, `boundary` or `interior`, or `where` or `isosurface` (table above) |
+| `center` | Center [m] of a `sphere`, `ellipsoid`, `cylinder`, `annulus`, `box`, `rectangle`, `disk`, `circle`, `ellipse` or `torus` |
+| `radius` | Radius [m] of a `sphere`, `cylinder`, `annulus`, `disk` or `circle` |
+| `inner_radius` | Inner radius [m] of a `cylinder` (default 0: solid) or `annulus` |
+| `length` | Length [m] of a `cylinder` (default infinite) or `cone` along its axis |
+| `size` | Edge lengths [m] of a `box` or `rectangle` |
+| `axis` | Axis of a `cylinder`, `cone` or `torus` (default z in 2D) |
+| `normal` | Normal of a 3D flat surface or curve, or of a `half_space` |
+| `reference` | (3D flat surfaces and curves) A vector not along `normal` giving the first in-plane axis (below) |
+| `point` | A point [m] of a `half_space`'s plane (default the origin) |
+| `bounds` | (`cut_plane` of `[[write_data]]`) `[[lo...], [hi...]]` [m]: keeps the part of the plane inside that box |
+| `semi_axes` | Semi-axes [m] of an `ellipsoid` or `ellipse` |
+| `base`, `base_radius`, `top_radius` | Center of the base [m] and the radii [m] of a `cone` (`top_radius` default 0) |
+| `major_radius`, `minor_radius` | Radii [m] of a `torus` |
+| `vertices` | Vertices [m] of a `polygon` |
+| `f` | (`implicit`) Expression in `x`, `y`, `z` that is negative inside |
+| `file`, `units` | (`stl`, `obj`) The surface file and the unit of length of its coordinates (both required) |
+| `condition` | (`where`) Comparisons of expressions of the solution that hold inside |
+| `field`, `value` | (`isosurface`) The variable of `where` and the value [its units] of the surface |
+| `regions` | (`union`, `intersection`, `difference`) The regions combined, tables or names |
+| `a`, `b` | (`difference`) The region and what is taken out of it |
+| `of` | (`boundary`, `interior`) The region whose boundary or interior it is, a table or a name |
+| `edge` | (outermost filled region of primitives) Width [m] of a smooth edge (default 0: sharp; below) |
+| `filled` | (filled regions and flat surfaces) `false`: the region's boundary instead (default `true`; below) |
+| `flip` | (surfaces and curves) `true` reverses the side they face (below) |
+| `resolution` | (extracted surfaces and curves) Halvings of each cell's triangles (tetrahedra) where they cross it (below) |
+| `repeat.count` | Copies of `repeat` |
+| `repeat.translate` | Translation of each copy of `repeat` from the one before |
+| `repeat.rotate`, `repeat.pivot` | Rotation of each copy of `repeat` from the one before, and its center (default the origin) |
 
 `reference` (3D flat surfaces and curves) is any vector not along `normal`;
 its part in the plane is the first in-plane axis (default: the axis of x, y, z
@@ -1893,9 +2092,10 @@ Centers, `point`, `base`, sizes (`radius`, `inner_radius`, `length`, `size`,
 `base_radius`, `top_radius`, `major_radius`, `minor_radius`), `translate`,
 `rotate` angles, `scale` and an implicit `f` may be expressions of `t` (time,
 s): the region moves, placed where it is at each stage
-([Moving regions](guide/geometry.md#moving-regions)). Filled regions alone
-move, in `[[sources]]`, `[[sponges]]`, `[[probes]]` and `[[write_data]]`;
-elsewhere, and for surfaces, curves and points, a moving region is an error. On a mesh with
+([Moving regions](guide/geometry.md#moving-regions)). Filled regions move in
+`[[sources]]`, `[[sponges]]`, `[[probes]]` and `[[write_data]]`, and surfaces,
+curves and points in `[[probes]]` and `[[write_data]]`, extracted where they
+are at each write; elsewhere a moving region is an error. On a mesh with
 `[[periodic]]` boundaries, a region that crosses one wraps into the domain
 ([Periodic boundaries](guide/geometry.md#periodic-boundaries)).
 
@@ -2026,6 +2226,10 @@ fields = ["T"]
 region = "flame_zone"
 ```
 
+| Key | Description |
+|---|---|
+| `<name>` | A region of this name, a table as any `region` key takes ([Regions](#regions)) |
+
 Each key of `[regions]` (equivalently a table `[regions.<name>]`) names a
 region, which any `region` key, and any part of a boolean, may give by its
 name instead of a table. A named region is read, and its volume fractions
@@ -2042,9 +2246,12 @@ Used when Mallard runs on several MPI ranks (`mpirun -n N mallard -i input.toml`
 | Key | Description |
 |---|---|
 | `partitioner` | `multijagged` (default: cells split into equal slabs along x, each slab along y, and in 3D along z, with the number of pieces per axis that leaves the least area between the blocks of the mesh's bounding box; a box of cuboid cells gets cuboid parts), `hilbert` (cells split along a Hilbert curve of their centroids) or `graph` (dKaMinPar on the cell connectivity, minimizing the faces between ranks; needs a build with `Mallard_ENABLE_KAMINPAR`). Results are the same bit for bit |
+| `particle_weight` | The cost of a particle relative to a cell in the partition of a run that restarts from a file with particles (default `0.1`, measured on CPUs: a particle's drag, walk and migration cost a tenth of a cell's step): each particle adds this many cells' weight to its cell, up to 1/32 of the average rank's weight, so that a dense spray spreads over the ranks; `0` weighs cells alone. Results are the same bit for bit ([details](guide/parallel.md#particles)) |
 | `halo_exchange` | `nccl` (NCCL operations on the GPU's stream: no host synchronization per exchange; default when built with `Mallard_ENABLE_NCCL`) or `mpi` (nonblocking MPI; the default otherwise). Results are the same bit for bit |
 
 ## `[output]`
+
+The run's terminal output, run record, run report and output files' writing.
 
 | Key | Description |
 |---|---|
@@ -2071,6 +2278,8 @@ Gas mixtures: what the [mixture fields](guide/output.md#mixture-fields) `MIXTURE
 | `fuel`, `oxidizer` | The two streams of Bilger's mixture fraction, both or neither: a composition (`{X = {CH4 = 1}}`, `{Y = {...}}`, numbers) or the name of a `[[boundaries]]` entry whose uniform `X` or `Y` they take (`"fuel_inlet"`) |
 | `fuel_species`, `oxidizer_species` | The species of the flame index. Default: with the streams, the most abundant species of the fuel stream with C or H, and of the oxidizer stream with O and neither C nor H (`CH4` and `O2` of methane and air) |
 | `progress` | `{species = [...], burnt = ...}`: c = the sum of the species' mass fractions divided by `burnt` (default 1: the raw sum); or `{T_unburnt = ..., T_burnt = ...}`: c = (T - T_unburnt) / (T_burnt - T_unburnt) |
+| `progress.species` | The species whose mass fractions sum to the progress variable |
+| `progress.T_unburnt`, `progress.T_burnt` | Temperatures of the unburnt and burnt gas, from which the progress variable is the reduced temperature |
 
 The run's summary reports the size of the files written and the time spent writing them (in the background with `async`); `output` in its wall time is what the run waited for.
 
@@ -2088,17 +2297,21 @@ forces color, e.g. under `mpirun`); logs written to files are plain ASCII.
 
 ## `[[write_data]]`
 
+Snapshots of the solution (one entry per series of files) and restart files.
+
 | Key | Description |
 |---|---|
 | `prefix` | Output path prefix; directories are created as needed |
-| `format` | Which to choose: [output](guide/output.md#which-format). `vtkhdf` (default: VTK's HDF5 format, see below; ParaView 5.12+, PyVista, the [Python package](guide/python.md), h5py), `vtu` (with a `.pvd` series next to it; any VTK XML reader, e.g. Tecplot, and builds without HDF5), `xdmf` (XDMF indexes over HDF5 files, see below; VisIt, meshio, ParaView of any version) or `restart`. `hdf5`, the name of `xdmf` before 0.10.0, is an error (VTKHDF is HDF5 too); `mallard input upgrade` rewrites it to `vtkhdf`. Builds without HDF5, or without parallel HDF5 on several ranks, default to `vtu` with a warning |
+| `format` | Which to choose: [output](guide/output.md#which-format). `vtkhdf` (default: VTK's HDF5 format, see below; ParaView 5.12+, PyVista, the [Python package](guide/python.md), h5py), `vtu` (with a `.pvd` series next to it; any VTK XML reader, e.g. Tecplot, and builds without HDF5), `xdmf` (XDMF indexes over HDF5 files, see below; VisIt, meshio, ParaView of any version) or `restart`. `hdf5`, the name of `xdmf` before 0.10.0, is an error (VTKHDF is HDF5 too); `mallard input upgrade` rewrites it to `vtkhdf`. Builds without HDF5, or without parallel HDF5 on several ranks, default to `vtu` with a warning; meshes with [polyhedral cells](guide/meshes.md#polyhedral-cells) default to `vtu` and take `vtu` or `restart` only |
 | `series` | (`vtkhdf`) `true` (default): a file per snapshot, `PREFIX_NNNNNN.vtkhdf`, written once, its mesh arrays linked to `PREFIX_mesh.vtkhdf`, and the series file `PREFIX.vtkhdf` (VTKHDF temporal data: HDF5 virtual datasets over the snapshots' files), which a restarted run continues after its snapshots up to the restart time; `false`: each snapshot whole, `PREFIX_NNNNNN.vtkhdf`, indexed by `PREFIX.vtkhdf.series`, for scripts that take one snapshot file at a time or move or delete snapshots as they go |
 | `interval` / `time_interval` | Write every this many steps / this much simulation time (exactly one). With `time_interval` the time step is shortened to land on each output time. |
 | `fields` | (`vtkhdf`, `vtu`, `xdmf`) Any of `RHO`, `RHOU_X`, `RHOU_Y`, (3D) `RHOU_Z`, `RHOE`, `U_X`, `U_Y`, (3D) `U_Z`, `P`, `T`, `H`, `CFL`, `MACH` (with each cell's frozen gamma for mixtures), the vectors `RHOU` and `U` (written with 3 components, zero z in 2D), `VORTICITY` (3D: the vector of `VORTICITY_X`, `VORTICITY_Y`, `VORTICITY_Z`; 2D: the scalar dv/dx - du/dy), `Q_CRITERION` (the Q-criterion: half the squared norm of the rotation rate minus that of the strain rate, with the hoop strain in axisymmetric runs; called `Q` before 0.10.0, which is now an error), `LAMBDA2` (the middle eigenvalue of S² + Ω², negative in vortex cores) and `SCHLIEREN` (the density gradient magnitude, kg/m⁴), with the gradients of the `[integrals]` monitor (TENO reconstruction polynomials, else least squares; see [derived fields](guide/output.md#derived-fields)), with TENO `TENO_SIGMA` (the troubled-cell indicator; stencil selection is active where it exceeds `troubled_threshold`), and for mixtures `Y_<species>`, `X_<species>` and `RHOY_<species>` (with `navier_stokes` also `MU`, `LAMBDA` and the diffusion coefficients `D_<species>`, and with `soret` the thermal diffusion coefficients `DT_<species>` [kg/(m s)]; with `[chemistry]` also `HRR`, `CHEM_COST` and the mass production rates `OMEGA_<species>` [kg/(m³ s)]; with `[radiation]` also `QRAD` [W/m³]), with `[[sources]]` (or `[source]` expressions) `SOURCE_<conservative>` and `SOURCE_RHOY_<species>`, the sources per unit volume, and `P_MAX`, the largest pressure of each cell at the end of any step so far (a numerical soot foil of detonation cells; restart files then carry it, so it continues across restarts), the `[statistics]` averages `MEAN_<A>`, `COV_<A>_<B>` and `PHASE_<bin>_<A>`, and the [mesh and stencil fields](guide/output.md#mesh-and-stencil-fields) `NON_ORTHOGONALITY`, `SKEWNESS`, `ASPECT_RATIO`, `VOLUME_RATIO` and `STENCIL_SIZE`, `STENCIL_SECTORS`, `STENCIL_DEGREE`, `STENCIL_CONDITION`, `STENCIL_WALL`, `STENCIL_SEAM`, `STENCIL_PARTITION`, and the [structured fast path](guide/performance.md#structured-fast-path)'s `STRUCTURED_BLOCK` (-1 outside the blocks), `BLOCK_PATH` and (TENO) `TENO_TABLE_GROUP` (-1 with other reconstructions). A trailing `*` selects every field with that prefix, e.g. `Y_*`; `mallard list fields input.toml` lists those of a case |
 | `region` | (`vtkhdf`, `vtu`) Default none, the whole mesh. A [region](#regions), inline or by name, whose snapshot to write instead: a filled region (an area in 2D) writes the cells it covers, with only their nodes, and `REGION_FRACTION`, each cell's volume fraction of it (a [moving](guide/geometry.md#moving-regions) one, or one [defined by the solution](guide/geometry.md#regions-defined-by-the-solution), the cells it covers at each write); a boundary zone (by name), another surface, curve or points of a region (one sample at each of its [elements](guide/geometry.md#surfaces-and-curves-on-a-mesh)) or a probe type as a region (`cut_plane`, `line`, ...) writes the point values a `[[probes]]` entry with `sampling = "point"` writes there, as one `PREFIX.vtkhdf` PolyData of every snapshot (`vtkhdf`) or `PREFIX_NNNNNN.vtp` files and `PREFIX.pvd` (`vtu`): the `[[probes]]` `fields` as point values, any other variable as the value of each sample's cell; `"domain"` is the whole mesh. Every region is written at the end of the run too. Not for `xdmf` |
+| `particle_fields` | (`vtkhdf`, with `[particles]`) The [particles](guide/output.md#particle-snapshots) at each snapshot, with their positions and `ID`: variables of particle expressions (`RHO`, `U`, `P`, `T` of the gas at each particle; `V`, `T_P`, `D_P`), `M_P` of droplets, and names of `[[particles.quantities]]`; vectors by name (`U`, `V`), with 3 components. Default none. With `region`, the particles in it, a volume of primitives that does not move. An entry needs `fields` or `particle_fields`, or both |
+| `particles` | (with `fields` and `particle_fields`) `combined` (default): the series file `PREFIX.vtkhdf` indexes the mesh and the particles as two blocks, a VTKHDF `PartitionedDataSetCollection` that ParaView 6.0+ reads; `separate`: the mesh's series `PREFIX.vtkhdf` and the particles' `PREFIX_particles.vtkhdf`, for ParaView 5.12+; with `series = false` always separate |
 | `regions` | (`vtkhdf`, `vtu`) Instead of `region`: a list of regions, each written as `region` writes it, to `PREFIX_<name>` (a named region or zone) or `PREFIX_<index>` (inline, from 0) |
-| `high_order` | (`vtkhdf`, `vtu`, the whole mesh, TENO) Also write the [high-order view](guide/output.md#high-order-view), `PREFIX_high_order...` in the same format and layout: each cell a VTK Lagrange cell (pyramids two tetrahedra) of the degree of the reconstruction polynomials (order 3: quadratic), its nodes holding the requested fields from them (in troubled cells from the polynomial the stencil selection chooses for the whole cell), on the exact shape of curved boundaries, the other fields as cell data; the solution files are unchanged. `false`: the cell values alone. `true` is an error with MUSCL or first order and without a field of the state (`RHO`, `U`, `P`, `T`, `MACH`, ...), and the key is one on other formats and volume regions. On a boundary zone, cut plane, or surface or curve of `[regions]` (TENO): write each element as a [Lagrange cell](guide/output.md#surfaces-from-the-polynomials) of the polynomials' degree, its nodes holding their values and the fields of their derivatives, `false` one value per element; `true` is an error on points, lines and resampled surfaces. Default: on where it applies (a whole-mesh `vtkhdf` or `vtu` entry of a TENO run with a field of the state, and those regions of a TENO run), off elsewhere |
-| `continuity` | (`vtkhdf`, `vtu`, an `isosurface` or unbounded `cut_plane` region) `"discontinuous"` (default): each element from its own cell's reconstruction, as written so far. `"C0"`: the [C0 projection](guide/output.md#continuous-surfaces): the reconstruction's values averaged at the mesh nodes over the cells sharing them, the surface cut from that continuous field, watertight with shared vertices, the fields of the reconstruction as point data there, a `NORMAL` per vertex, cell fields as cell data, and the file labeled `continuity = "C0"`. Degree 1 for now; `"C0"` is an error on other regions, the whole mesh, and with `high_order = true`. Default: `"discontinuous"` |
+| `high_order` | (`vtkhdf`, `vtu`, the whole mesh, TENO) Also write the [high-order view](guide/output.md#high-order-view), `PREFIX_high_order...` in the same format and layout: each cell a VTK Lagrange cell (pyramids two tetrahedra) of the degree of the reconstruction polynomials (order 3: quadratic), its nodes holding the requested fields from them (in troubled cells from the polynomial the stencil selection chooses for the whole cell), on the exact shape of curved boundaries, the other fields as cell data; the solution files are unchanged; with `continuity = "C0"`, the cells' coincident nodes one point, the average of their polynomials there. `false`: the cell values alone. `true` is an error with MUSCL or first order and without a field of the state (`RHO`, `U`, `P`, `T`, `MACH`, ...), and the key is one on other formats and volume regions. On a boundary zone, cut plane, or surface or curve of `[regions]` (TENO): write each element as a [Lagrange cell](guide/output.md#surfaces-from-the-polynomials) of the polynomials' degree, its nodes holding their values and the fields of their derivatives, `false` one value per element; `true` is an error on points, lines and resampled surfaces. Default: on where it applies (a whole-mesh `vtkhdf` or `vtu` entry of a TENO run with a field of the state, and those regions of a TENO run), off elsewhere |
+| `continuity` | (`vtkhdf`, `vtu`, `xdmf`; the whole mesh, a volume region, an `isosurface`, a `cut_plane`, a shape with `filled = false`, or a boundary zone) `"discontinuous"` (default): each element from its own cell's reconstruction, as written so far. `"C0"`: the [C0 projection](guide/output.md#continuous-surfaces): the reconstruction's polynomials averaged over the cells sharing each mesh node (and, with TENO, points inside the crossed edges, for the polynomials' degree), across periodic boundaries too, the surface cut from that continuous field (a shape's from its exact distance, a bounded cut plane clipped to its box), watertight with shared vertices, the fields of the reconstruction as point data there, a `NORMAL` per vertex, cell fields as cell data, and the file labeled `continuity = "C0"`. Of the whole mesh and volume regions, the fields of the reconstruction as point data at the mesh nodes ([continuous volumes](guide/output.md#continuous-volumes)), the mass fractions `Y_*` among them (from the species' reconstruction; in TENO's troubled cells its stencils chosen once per cell, an approximation where the step's faces choose differently; they can leave [0, 1] slightly), cell fields as cell data. Of a boundary zone, the average of its faces' boundary states at each node they share ([continuous boundary zones](guide/output.md#continuous-boundary-zones)), a no-slip wall's velocity zero there. With TENO, the [high-order view](guide/output.md#continuous-volumes) welded: the cells' coincident nodes one point, the average of their polynomials there. On meshes with curved cells, the nodes of curved cells lie on their exact shape, a welded point where its lowest-numbered cell places it; isosurfaces, cut planes, and shapes are cut from the curved cells' straight versions. `"C0"` is an error on other regions and in restart files. Default: `"discontinuous"` |
 | `compression` | `none` (default) or `zlib`, lossless: VTU arrays are compressed as ParaView's `vtkZLibDataCompressor` reads them (needs `Mallard_ENABLE_ZLIB`); VTKHDF and XDMF's HDF5 datasets are chunked, byte-shuffled and deflated (HDF5's standard filters, which every HDF5 reader has); restart files become version 5 (6 with averaged spectra), each variable in byte-shuffled, deflated chunks (`Mallard_ENABLE_ZLIB` to write and to read them), and restart bitwise like uncompressed ones. Filled regions only: boundary zones and other regions of lower dimension are written uncompressed |
 | `relative_error` | (`vtkhdf`, `vtu`, `xdmf`, with `compression = "zlib"`) Error bound of lossy compression: each cell value is rounded to the fewest mantissa bits that keep it within this relative error of itself (\|x′ − x\| ≤ `relative_error` · \|x\|; zeros, subnormals, infinities and NaNs are kept), and the zeroed trailing bits compress well. The mesh stays exact. Restart files are always lossless |
 | `chunk_cells` | (`restart`, with `compression = "zlib"`) Cells per compressed chunk (default 65536); a rank reading some cells decompresses only the chunks that hold them |

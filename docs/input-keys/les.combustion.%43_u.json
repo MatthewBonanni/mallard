@@ -1,9 +1,11 @@
 {
  "default": "28.0",
+ "description": "`charlette` only: constant of `subgrid_velocity = \"eddy_viscosity\"`, default 28 (a priori from a DNS at `Delta = 0.8 delta_L`; 22-39 over `Delta = 0.4-1.6 delta_L`)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#lescombustion",
  "set_in": [],
  "type": "number"
 }

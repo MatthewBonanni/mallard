@@ -303,12 +303,14 @@ TEST(TENOTest, CellsWhoseFaceValuesFallBackToTheMeanHaveNoPolynomial) {
     }
     Kokkos::deep_copy(W, h_W);
     auto teno = make_teno(mesh, bd, 5, "troubled_threshold = 1e9\nbound_preserving = false\n");
-    teno->polynomials = Kokkos::View<rtype **[2][N_CONSERVATIVE]>("polynomials", (mesh->n_cells + 1) / 2, teno->n_dof_large);
     const uint8_t n_quad = teno->n_face_quadrature_points();
+    teno->face_point_gradients = {decltype(teno->face_point_gradients.values)("point_gradients", mesh->n_faces,
+                                                                    FacePointGradients::n_slots(n_quad)),
+                             euler.R, euler.gamma};
     Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", mesh->n_faces, n_quad);
     teno->calc_face_values(W, face_W);
     auto h_face_W = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W);
-    auto h_p = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->polynomials);
+    auto h_p = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->face_point_gradients.values);
     uint32_t n_mean = 0;
     for (uint32_t c = 0; c < mesh->n_cells; c++) {
         bool mean = true;
@@ -320,7 +322,11 @@ TEST(TENOTest, CellsWhoseFaceValuesFallBackToTheMeanHaveNoPolynomial) {
             }
         }
         n_mean += mean;
-        EXPECT_EQ(std::isnan(h_p(c / 2, 0, c % 2, 0)), mean) << "cell " << c;
+        for (uint32_t k = mesh->h_offsets_faces_of_cell(c); k < mesh->h_offsets_faces_of_cell(c + 1); k++) {
+            const uint32_t f = mesh->h_faces_of_cell(k);
+            const uint8_t side = mesh->h_cells_of_face(f, 0) == int32_t(c) ? 0 : 1;
+            EXPECT_EQ(std::isnan(h_p(f, 0, side, 0)), mean) << "cell " << c << ", face " << f;
+        }
     }
     EXPECT_GT(n_mean, 0u);
 }
@@ -1465,11 +1471,11 @@ class TENOLattice : public ::testing::TestWithParam<LatticeCase> {};
 
 TEST_P(TENOLattice, LongWavesOfTheLinearizedSchemeGrowAtTheRecordedRate) {
     // Largest real part of the Bloch symbol of the scheme linearized at rest
-    // (HLLC), over wavevectors up to 0.12 cycles per block. Orders 3 and 5 are
-    // neutral to the noise of the finite differences. Order 4 is a known
-    // failure on triangles (#1136): with the default 18-entry stencils the
-    // Riemann solver's jump term feeds long acoustic waves. A fix brings its
-    // rates under the bound of orders 3 and 5; then give order 4 that bound
+    // (HLLC), over wavevectors up to 0.12 cycles per block: neutral to the
+    // noise of the finite differences. Unweighted, the order-4 fits of the
+    // default 18-entry stencils fed long acoustic waves through the Riemann
+    // solver's jump term, at 1.2e-5 (cartesian_tri) and 9.4e-7 (crossed
+    // squares) sound speeds over the block size (#1136)
     if (sizeof(rtype) == sizeof(float)) {
         GTEST_SKIP() << "finite differences of the right-hand side need double precision";
     }
@@ -1487,7 +1493,7 @@ TEST_P(TENOLattice, LongWavesOfTheLinearizedSchemeGrowAtTheRecordedRate) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Triangles, TENOLattice,
-                         ::testing::Values(LatticeCase{"cartesian_tri", 3, -1.0, 1e-7}, LatticeCase{"cartesian_tri", 4, 1.0e-5, 1.5e-5},
+                         ::testing::Values(LatticeCase{"cartesian_tri", 3, -1.0, 1e-7}, LatticeCase{"cartesian_tri", 4, -1.0, 1e-7},
                                            LatticeCase{"cartesian_tri", 5, -1.0, 1e-7}, LatticeCase{"crossed_squares", 3, -1.0, 1e-7},
-                                           LatticeCase{"crossed_squares", 4, 0.8e-6, 1.3e-6},
+                                           LatticeCase{"crossed_squares", 4, -1.0, 1e-7},
                                            LatticeCase{"crossed_squares", 5, -1.0, 1e-7}));

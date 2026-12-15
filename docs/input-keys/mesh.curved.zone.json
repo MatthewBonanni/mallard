@@ -1,11 +1,14 @@
 {
+ "description": "Boundary zone to curve",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#curved-boundaries-meshcurved",
  "required": true,
  "set_in": [
   "examples/taylor_couette_rotating/inertial.toml",
-  "examples/taylor_couette_rotating/input.toml"
+  "examples/taylor_couette_rotating/input.toml",
+  "tools/dev/catalog_inputs/2d/curved_stagnation.toml"
  ],
  "type": "string"
 }

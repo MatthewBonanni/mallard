@@ -42,8 +42,9 @@ integrated block).
 
 Removing and inserting never moves a live particle: free slots are found by a
 prefix sum over `id == EMPTY`, and the *k*-th incoming particle takes the
-*k*-th free slot. Slot order never enters a result: particles do not interact
-in this layer, and output sorts by id.
+*k*-th free slot. Only the periodic [sort by cell](#sorting-by-cell-540) moves
+them. Slot order never enters a result: particles do not interact in this
+layer, and output sorts by id.
 
 The default capacity is the global particle count, so that every rank can hold
 every particle and migration never runs out of slots: the seeds plus, for each
@@ -189,6 +190,64 @@ owned, and the flow is bitwise independent of the rank count, so trajectories
 are too (tested on 2 and 3 ranks). Counters of removed particles are integer
 atomics.
 
+## Sorting by cell (#540)
+
+Particles enter the free slots wherever they are and then move through the
+mesh, so after a while consecutive slots hold particles of unrelated cells:
+the stage kernels gather the cell data, polynomials and TENO tables of
+scattered cells, deposition groups its slots by cell from scratch, and the
+empty slots are spread among the live ones. At setup, and every
+`[particles] sort_interval` steps (default 10; 0 never) after relocation,
+migration and injection,
+`Particles::sort` moves the live particles into the first slots ordered by
+local cell, and within a cell by id. Local cells follow the rank's locality
+numbering (#478: Hilbert curve or structured blocks), so the particle order
+inherits it, and particles of neighboring cells share cache lines of cell
+data.
+
+`particles::CellSort` is a counting sort: integer atomic counts per cell, an
+exclusive scan of the counts into each cell's range of new slots, a scatter of
+the slots into their cells' ranges by atomic decrements, and then a sort of
+each cell's range by id (insertion below 17 slots, heapsort above). The
+scatter's order within a cell depends on the schedule; the sort by id removes
+that, so the permutation is a function of the cells and ids alone, and the
+same on every backend and thread count. Each array a slot carries from one
+step to the next (`x`, `aux`, `props`, `id`, `cell`, the injected particles'
+`at_gas` flags, and the crossings' start positions and ids) is then gathered
+into one scratch buffer, of the widest array's bytes per slot, and copied
+back, so the Views keep their allocations and the step graph's pointers stay
+valid; empty slots get `EMPTY` ids and zeros. Arrays a step rewrites before
+reading (stage scratch, `step_start`, deposition values, droplet work memory)
+are left alone. Every kernel has a size fixed at setup and nothing is read
+back to the host, so the sort runs inside the step graph under a conditional
+node set from the device step counter, and in the host's step through
+`Particles::sort_due`.
+
+Results are bitwise the same with and without sorting, on any rank count and
+with step graphs or without (`ParticleSortTest`), because nothing depends on
+the slot order: each particle's update reads only its own slot and the flow,
+deposition and probe sums are exact, and output sorts by id (snapshot rows
+come in slot order, as they come in rank order). The sort costs about two
+passes over the particle arrays.
+
+**Measured (CPU, 2 threads, 2D build, 40 steps).** Particles released at once
+at random positions over the whole domain, the case that scatters slots most;
+milliseconds per step of time stepping, less the same run without particles:
+
+| Case | never | every step | every 20 steps |
+|---|---|---|---|
+| 1e6 tracers, 512^2 cells, TENO4, RK4 | 1,340-1,560 | 610-730 | 980-1,230 |
+| 5e5 two-way solid spheres, 256^2 cells, deposition width | 908 | 781 | 857 |
+
+Sorting every step costs nothing measurable: the particles' share of the step
+falls by 2.2x for tracers, whose polynomial evaluations gather cell data, and
+by 14% for solid spheres, whose drag and deposition are arithmetic. With an
+interval the gain comes after the first sort (step 20 of 40 above, which halves
+it); in the tracer case the particles crossed under a tenth of a cell per
+step, so order barely decayed between sorts. The default of 10 sorts early
+and costs little where particles move a cell per step; the step graph then
+holds the sort's dozen or so small kernels once per 10 steps.
+
 ## Injection (#759)
 
 `Injectors` (`particle_injection.h`) emits, after every step, the parcels each
@@ -225,7 +284,14 @@ enter; no generator state exists to save, distribute or advance. Every rank
 holds the global CDF of each injector's elements (zone faces by area, cells by
 volume times the region's fraction), sorted by global cell id and face
 centroid so it is the same on any partition; every rank draws every parcel's
-element and only the owner places it. Points use `locate_points`. Within an
+element and only the owner places it. An injector weighted by mass flux
+rewrites its part of the CDF before each injection: one kernel puts each
+face's $\max(0, \rho\mathbf{u}\cdot\mathbf{n}_{in}) A$ from its cell's
+conservative state, on the rank owning the face and 0 on the others, an
+`allreduce_device` sums them (NCCL on the step stream, MPI as the fallback;
+exact, since each entry has one nonzero term), and one thread per injector
+sums them in entry order, the same on every rank. All of it is capturable, so
+the weights follow the flow at every step of a graphed run. Points use `locate_points`. Within an
 element a parcel is uniform in a simplex (a face is a fan of triangles, a cell
 of tetrahedra) chosen by volume; an analytic region rejects points outside its
 signed distance. A cell's tries succeed at the rate of its fraction, so the
@@ -565,27 +631,82 @@ a file's particles onto another mesh is #541).
 
 ## Output
 
-This layer writes the final positions as CSV (`[particles] file`), sorted by
-id, gathered to rank 0. Trajectories, exit records, snapshots and their
-parallel I/O are #753; `Particles::gather` is the interface it replaces.
+Particle snapshots ride `[[write_data]]` (`particle_fields`), so every reason
+a snapshot is written (interval, start, end, stop, checkpoint, trigger,
+divergence) writes the particles too, through the writer's own async queue,
+run record and restart resumption. `Particles::stage_snapshot` (capturable, in
+the step graph's staged outputs) evaluates each slot's position and variables
+on the device, with the slot's id or `EMPTY` outside the region, into pinned
+mirrors; the writer then takes this rank's particles in slot order
+(`Particles::snapshot`).
+
+There is no gather: each rank writes its own particles with collective
+parallel HDF5 at the offset of an exclusive scan of the ranks' counts, with an
+`ID` array, and nothing sorts them. The order of the rows therefore depends on
+the rank count and on migration history, while the set of (id, values) pairs
+does not, bitwise; readers match particles by id. Sorting by id would need a
+global sort (or a gather) at every snapshot for an order that readers and
+ParaView do not need. A snapshot costs one kernel over the slots and a copy of
+the live particles, so it scales with the particles per rank.
+
+Each snapshot's particles are a file of their own, a non-temporal `PolyData`,
+following the write-once series of the mesh (`docs/design/output_objects.md`):
+a file is written once and never reopened, and the series file indexes the
+files through virtual datasets. With mesh fields too, the default series file
+is a VTKHDF 2.1 `PartitionedDataSetCollection` (`VTKHDF/mesh`,
+`VTKHDF/particles`, an `Assembly` of soft links), each block a temporal
+dataset of its own steps, which VTK reads from 9.5 (ParaView 6.0). Mesh-only
+series keep the plain `UnstructuredGrid` index (VTKHDF 2.0, ParaView 5.12),
+and particle-only series a plain temporal `PolyData` index:
+`particles = "separate"` produces exactly the two plain series, so ParaView
+5.12 remains supported by a key. The collection index is rewritten from the
+two blocks' step lists, as the plain index is (`vtkhdf_series::write_collection`).
+
+Crossings (`[[particles.crossings]]`) are events, not states, so they are
+appended on the device during the step and written by the host after it.
+`relocate` records them: before the walk, a kernel compares each particle's
+position at the step's start (kept per slot with its id, after relocation and
+migration) with its unrelocated end, which is continuous across periodic
+faces, against each surface piece's carrier (regula falsi along the straight
+path, then the clips); in the walk, a particle removed at a face of a recorded
+zone is recorded with the point where its path meets the face's plane. A
+second kernel evaluates the fields from the slot before migration can reuse
+it. The host reads the count after every step (a step graph launch per step),
+gathers the events to rank 0 and sorts them by entry, id and fraction of the
+step, which makes the files rank-count independent. Events are few next to the
+particles, so this gather does not contradict the snapshots' design.
+
+Trajectories (`[[particles.trajectories]]`) are snapshots of a subset, staged
+by the snapshots' kernel with a membership filter: a per-seed-id bit mask
+built at initialization from a hash of the id (`fraction`) and the region at
+the seed point. The mask is a function of the input alone, so restarts need no
+per-particle state for it and the subset is rank-count independent; injected
+particles (#759) will need their membership carried with them. Each output is
+gathered to rank 0, sorted by id and appended to one CSV file per entry, which
+suits the subsets the key exists for; whole clouds belong in snapshots. Time
+schedules use the writers' `OutputClock`, and the step graph's horizon stops at
+each output.
 
 ## Not in this layer
 
 - **Graphable migration** (above): distributed runs with particles are not
   graphed yet.
-- **Parallel particle I/O** (#753): restart files gather every particle on
-  every rank, which suits thousands of particles, not millions.
+- **Parallel particle restart I/O**: restart files still gather every particle on
+  every rank into header arrays sorted by id, which suits thousands of particles,
+  not millions; per-rank sections of the restart file need a restart format
+  version. Snapshots do not gather.
 - **Remapped restarts** (#541): `type = "remap"` seeds the particles from
   `[particles]` instead of relocating the file's.
 - **Of #759:** injection from data (a file of particles, or another run's
   exits), moving injection regions, rates as expressions of time, arrays of
   injectors (#501), per-injector dispersion, and the case view's glyphs.
-- **Compaction**: kernels run over every slot; dense packing of the live
-  particles (or sorting them by cell, for memory locality) matters at the
-  scale of #291, with parcel splitting and merging.
+- **Shorter kernels**: kernels run over every slot; with the live particles
+  first after a sort (#540) they could run over the live count instead, which
+  needs that count on the device for the launch sizes of the step graph.
+  Parcel splitting and merging (#291).
 - **Particle fields in the registry** (#502) and Lagrangian statistics (#764).
-- **Further models** (#757 follow-ups): thermophoresis, the Basset force,
-  splashing, drag and heat transfer of solid particles in mixtures,
+- **Further models** (#757 follow-ups): thermophoresis of droplets, the
+  Basset force, splashing, drag and heat transfer of solid particles in mixtures,
   and validation against DNS of particle-laden flow.
 - **Of #758:** four-way coupling (collisions), statistics and probes of the
   dispersed-phase fields, and run-health warnings.

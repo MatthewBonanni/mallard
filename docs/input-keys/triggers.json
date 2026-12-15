@@ -1,8 +1,11 @@
 {
+ "description": "A condition on the run and what to do once it holds, evaluated after every step ([Triggers](docs/guide/running.md#triggers)). Each number a condition compares `t` with is a time a step lands on.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#triggers",
+ "form": "array",
  "set_in": [
   "examples/forced_isotropic_turbulence/input.toml",
   "examples/source_regions/input.toml"

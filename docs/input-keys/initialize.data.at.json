@@ -1,7 +1,9 @@
 {
+ "description": "One expression of `x`, `y`, `z` per coordinate, where a point reads the data (default: the file's metadata, else the coordinates, if named `x`, `y`, `z`)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#initializedata",
  "expression": {
   "variables": [
    "x",

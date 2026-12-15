@@ -1,9 +1,11 @@
 {
  "default": "32",
+ "description": "Fourier modes per wavenumber shell, at most (default 32)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initializeturbulence",
  "set_in": [],
  "type": "integer"
 }

@@ -1,8 +1,10 @@
 {
+ "description": "With `angle`, 3D only: the axis direction (default `[0, 0, 1]`)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#periodic",
  "required": true,
  "set_in": [
   "tools/dev/catalog_inputs/3d/sector.toml"

@@ -1,9 +1,11 @@
 {
  "default": "\"file\"",
+ "description": "`file` (the default), `cartesian` (quads), `cartesian_tri` (each quad split into two triangles along its bottom-left to top-right diagonal), `wedge` (quads over an 8 degree compression ramp starting at x = 0.5), or `annulus` (below)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#mesh",
  "set_in": [
   "examples/riemann_2d_quads/remap.toml",
   "examples/taylor_green_3d/remap.toml"

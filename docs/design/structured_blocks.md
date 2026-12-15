@@ -201,9 +201,10 @@ every unstructured kernel keep their layout; owned cells stay below
 `n_owned()`, which the halo exchange, the overlap and owner-computes partition
 faces rely on.
 
-- Cells within $R$ of a box face go unstructured, including at partition faces,
-  since halo cells are numbered after owned cells (the partition counts
-  above). The cells along a periodic boundary inside a rank stay on the block
+- Cells within $R$ of a box face are not in the box, including at partition
+  faces, since halo cells are numbered after owned cells (the partition counts
+  above); they read their stencils through lattice positions
+  ([step 5](#implementation)). The cells along a periodic boundary inside a rank stay on the block
   path: their offsets reach the cells across it ([block shapes](#implementation)).
 - Faces keep the numbering of the cells' order and their global orientation;
   the block kernels write face states through `faces_of_cell`, as the
@@ -464,10 +465,9 @@ One pull request per step, as a stack on #431:
 6. The documentation of [Documentation](#documentation).
 
 **Block shapes (step 3).** The TENO smooth pass takes the block path for the
-cells of a block whose packed central stencil holds no mirror image. Each such
-cell's slots are the cell plus a list of offsets, and the cells with one list
-form a block shape (`teno::BlockStencils`: the per-cell shape and the shapes'
-offsets). The kernel reads cell $c$'s entry $s$ as $c + o_s$, with the
+cells of a block. Each such cell's slots are the cell plus a list of offsets,
+and the cells with one list form a block shape (`teno::BlockStencils`: the
+per-cell shape and the shapes' offsets). The kernel reads cell $c$'s entry $s$ as $c + o_s$, with the
 pseudo-inverse it would read anyway (#994's shared table, through the cell's
 index). Only the source of the entries changes, so the two paths are bitwise
 equal by construction, and the shapes need no agreement over the ranks: a
@@ -477,6 +477,48 @@ the block path too: their offsets wrap the index, and each position along the
 seam is one more block shape. The shapes are found from the packed stencils at
 setup and after `rebuild_cells`. Keys from the block indices would depend on
 the partition near partition faces (#986).
+
+**Mirror images (step 4, #1614).** An image slot holds the image's cell and
+its mirror boundary face. The cell is at an offset like any other entry; the
+face is face slot $k$ of the cell at a second offset $o'_s$ (the cell that owns
+the face), so the shape stores $(o_s, o'_s, k)$ for its image slots
+(`teno::BlockShape`). Along a straight wall of a block, the cells at one
+distance from the wall have one such list, so they share a shape. Shapes with
+images come after those without (`BlockStencils::n_plain`), and only theirs
+read the face pairs: the interior's block row is unchanged. Images across a
+rotational periodic boundary, whose entries also turn the state, keep the
+packed stencil. MUSCL's block shapes mark boundary face slots
+(`MUSCLTables::BOUNDARY`), whose states come from the face as before. On the
+measured meshes every cell of a walled box takes the block path (TENO5 on a
+$48^3$ box with symmetry walls: 77% before), and the entries, faces and
+pseudo-inverses read are the packed stencil's, so results are bitwise
+unchanged.
+
+**Lattice positions (step 5, #1614).** Blocks are found among the cells
+beyond $R$ of the halo, so the cells along a partition cut, and those beside a
+block that a box cannot hold, read their stencils one by one. Every local cell,
+owned or halo, of a connected set of hexahedra (quadrilaterals) that detection
+indexes also takes a lattice position, $i + n_i (j + n_j k)$ over the set's
+bounding box (`structured_lattice`, from the same walk across faces, periodic
+seams included), and `BlockStencils::lattice` holds the cell at each position.
+The owned cells outside the blocks whose stencils lie in one lattice, and the
+block cells whose stencils leave their block (whose offsets from $c$ would
+depend on how the cells past it are numbered, one shape per cell), take shapes
+from `BlockStencils::n_direct` on, whose offsets count from the cell's
+position ($\text{lattice}[p_c + o_s]$), mirror faces too. A cut along any axis,
+its edges and corners, and the staircases of a Hilbert partition then need no
+special case: the shapes are one per distance from each seam or wall, as
+inside a block. On 3 ranks of $48^3$ boxes (multi-jagged slabs and Hilbert
+staircases, periodic, walled and a stretched channel), every owned cell takes
+the block path, from 65-92% with the blocks and walls alone, and TENO5's shapes per rank drop from up
+to 13,246 to at most 439 (50 in the periodic box). The cost is one indirect
+read per slot on those cells and 4 B per lattice position and per cell (about
+8 B per local cell; TENO's tables shrink by more, with fewer shapes); the
+interior cells of the blocks keep reading $c + o_s$. As for the blocks, the shapes come from the packed stencils, so the
+entries read are the same and results are bitwise unchanged. Not chosen:
+numbering the band cells along the cut as end slabs of their block with its
+strides, and the halo across the cut likewise, which needs no indirection but
+covers cuts along a single axis only.
 
 On GPUs the team pass gives each thread its own cell's row, by offsets or
 packed, so a team that straddles the edge of the block path stays on it for
@@ -503,9 +545,10 @@ time is the neighbors' states it reads, not the least-squares solve.
 row cell's face slots that sums the fit ($g = \mathrm{fma}(w_k, W_j - W_i,
 g)$) and keeps the extrema, then limits and extrapolates from registers: each
 neighbor's state is read once, not twice, and the cell's gradient is not
-written. The cells of a block whose faces all have a neighbor take them as the
-cell plus their block shape's offsets (`MUSCLTables::block`, a
-`teno::BlockStencils`) instead of through `faces_of_cell` and `cells_of_face`.
+written. The cells of a block take their face neighbors as the cell plus their
+block shape's offsets (`MUSCLTables::block`, a `teno::BlockStencils`) instead
+of through `faces_of_cell` and `cells_of_face`, and their boundary faces' states
+from the faces.
 The separate kernels call the same pass, so the fused and separate kernels
 and the block and face paths are bitwise equal.
 On an A100 against the rows alone: +4.8% cells/s on the walled MUSCL

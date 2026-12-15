@@ -1,7 +1,9 @@
 {
+ "description": "`inlet_state` only: relax the temperature and tangential velocity at these rates instead of imposing them",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#characteristic-boundaries-nscbc",
  "set_in": []
 }

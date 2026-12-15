@@ -1,0 +1,153 @@
+# Ash settling out of a buoyant plume in a crosswind (2D build): solid
+# particles, gravity, and deposition on the ground.
+#
+# A heat source on the ground at x = 1 (a Gaussian of radius 0.25, 0.049 of
+# power per unit depth) drives a plume up through an isothermal atmosphere
+# blowing at 0.03 from the left; the plume bends over and rises in puffs. A
+# vent in the source ejects ash at 0.3 upward, within 15 degrees: 200 parcels
+# per unit time of solid particles 2000 times denser than the air, diameters
+# uniform in [0.4, 3.4] x 10^-3, whose terminal velocities (Schiller-Naumann)
+# range from 0.004 to 0.23. The coarse ash falls back around the vent; the
+# fine ash rides the plume and falls out of it downwind or leaves through the
+# top and the right; the ground (a slip wall, `[[particles.walls]]` with
+# interaction = "stick") catches it, sorted by size. Crossings record every
+# parcel the ground catches and every one leaving, with its velocity and
+# diameter.
+#
+# Nondimensionalization: the ambient density and sound speed at the ground
+# are 1. Gravity g = 0.05 acts on the gas and the ash ([source] gravity), so
+# the atmosphere is hydrostatic, p = p0 exp(-g y / (R T0)), 19% thinner at the
+# top; the left, right, and top are far-field boundaries at the hydrostatic
+# state and the wind. The ash is one-way coupled.
+#
+# Run (from this directory; 20,890 steps, about 7 minutes on two CPU threads):
+#   mallard -i input.toml
+#   python check_ash_plume.py .
+#   python animate_ash_plume.py . --mp4 ash_plume.mp4
+# Result at t = 149.4: of the 29,870.9 parcels injected (rate x t), 3,627 are
+# airborne, 23,022 on the ground, 838 out of the right, and 2,383 out of the
+# top: 0.90 unaccounted, the fraction of a parcel the injector carries over.
+# The median landing point moves from 0.28 downwind of the vent for the
+# coarsest fifth of the diameters to 1.10 for the finest; the 450 parcels
+# landing more than 2 downwind hit the ground at 0.991 times their terminal
+# velocity (median; 10-90% in [0.92, 1.04], the plume still stirring the air).
+# The hot gas peaks at 2.5 times the ambient temperature and Mach 0.5.
+
+[run]
+t_stop = 150.0
+cfl = 0.8
+
+[mesh]
+type = "cartesian"
+Nx = 256
+Ny = 96
+Lx = 8.0
+Ly = 3.0
+
+[initialize]
+type = "analytical"
+u = ["0.03", "0.0"]
+p = "exp(-0.07 * y) / 1.4"
+T = "1 / 1.4"
+
+[[boundaries]]
+name = "bottom"
+type = "symmetry"
+
+[[boundaries]]
+name = "left"
+type = "farfield"
+u = [0.03, 0.0]
+p = "exp(-0.07 * y) / 1.4"
+T = 0.7142857142857143
+
+[[boundaries]]
+name = "right"
+type = "farfield"
+u = [0.03, 0.0]
+p = "exp(-0.07 * y) / 1.4"
+T = 0.7142857142857143
+
+[[boundaries]]
+name = "top"
+type = "farfield"
+u = [0.03, 0.0]
+p = "exp(-0.07 * y) / 1.4"
+T = 0.7142857142857143
+
+[source]
+gravity = [0.0, -0.05]
+rhoE = "0.5 * exp(-((x - 1) / 0.25)^2 - (y / 0.25)^2)"
+
+[numerics]
+riemann_solver = "HLLC"
+time_integrator = "SSPRK3"
+
+[numerics.face_reconstruction]
+type = "MUSCL"
+
+[physics]
+type = "navier_stokes"
+units = "nondimensional"
+gamma = 1.4
+p_ref = 0.7142857142857143
+T_ref = 0.7142857142857143
+rho_ref = 1.0
+mu = 2.0e-4
+Pr = 0.72
+
+[particles]
+type = "solid"
+density = 2000.0
+drag = "schiller_naumann"
+capacity = 10000    # parcels airborne at once: at most 4,331 here
+
+[[particles.injectors]]
+name = "vent"
+region = {type = "rectangle", center = [1.0, 0.2], size = [0.3, 0.2]}
+rate = 200.0
+speed = 0.3
+direction = [0.0, 1.0]
+cone_angle = 15.0
+diameter = {distribution = "uniform", basis = "number", min = 0.4e-3, max = 3.4e-3}
+
+[[particles.walls]]
+zones = ["bottom"]
+interaction = "stick"
+
+[[particles.crossings]]
+name = "floor"
+region = "bottom"
+fields = ["V", "D_P"]
+
+[[particles.crossings]]
+name = "left"
+region = "left"
+fields = ["D_P"]
+
+[[particles.crossings]]
+name = "right"
+region = "right"
+fields = ["D_P"]
+
+[[particles.crossings]]
+name = "top"
+region = "top"
+fields = ["D_P"]
+
+[[particles.probes]]
+name = "airborne"
+fields = ["D_P"]
+interval = 100
+
+[integrals]
+interval = 100
+
+[output]
+check_interval = 500
+
+[[write_data]]
+prefix = "./solut/plume"
+time_interval = 1.0
+fields = ["T", "U", "VORTICITY"]
+particle_fields = ["V", "D_P"]

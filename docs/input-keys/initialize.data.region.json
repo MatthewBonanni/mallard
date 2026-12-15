@@ -1,6 +1,8 @@
 {
+ "description": "Instead of `at`, one coordinate: the signed distance to this [region](docs/input.md#regions)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#initializedata",
  "set_in": []
 }

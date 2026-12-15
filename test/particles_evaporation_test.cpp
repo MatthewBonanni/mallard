@@ -20,6 +20,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <numbers>
 #include <span>
 #include <sstream>
@@ -262,6 +263,27 @@ TEST(DropletTest, DropletIsRemovedAtTheMinimumDiameterAfterItsLifetime) {
     }
 }
 
+TEST(DropletTest, SnapshotsHoldTheDropletsTemperatureDiameterAndMass) {
+    const double d0 = 50e-6;
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(quiescent(d0, 340.0, "d2_law", run(20, 1e-5))));
+    solver.run();
+    Particles & p = *solver.get_particles();
+    const uint32_t k = p.add_snapshot({"T_P", "D_P", "M_P"}, nullptr, "write_data[0].particle_fields", 0);
+    EXPECT_FALSE(p.snapshot_reads_gas(k));
+    p.stage_snapshot(k);
+    Kokkos::fence();
+    const ParticleCloud cloud = p.snapshot(k);
+    const auto records = p.gather();
+    ASSERT_EQ(records.size(), 1u);
+    ASSERT_EQ(cloud.values.size(), 3u);
+    EXPECT_LT(records[0].d, d0);
+    EXPECT_NEAR(cloud.values[0], records[0].T, roundoff(1e-12) * records[0].T);
+    EXPECT_NEAR(cloud.values[1], records[0].d, roundoff(1e-12) * records[0].d);
+    EXPECT_NEAR(cloud.values[2], records[0].m, roundoff(1e-12) * records[0].m);
+}
+
 TEST(DropletTest, IsolatedDropletHeatsToTheWetBulbTemperatureOfAbramzonAndSirignano) {
     // At rest (Sh* = Nu* = 2), the droplet stops heating where the heat into the liquid,
     // mdot (cp_v (T - T_s) / B_T - L), vanishes: B_T = cp_v (T - T_s) / L, B_T = (1 + B_M)^phi - 1,
@@ -313,14 +335,14 @@ constexpr double WEIGHT = 2e5;
  * @brief Droplets of diameter d0 thrown through a Taylor-Green flow of a periodic box of 10 cm, in a two-way
  *        coupled closed system of air between 600 and 1400 K, with the given extra [particles] keys.
  */
-std::string thrown(double d0, uint32_t n_steps, const std::string & extra = "") {
+std::string thrown(double d0, uint32_t n_steps, const std::string & extra = "", uint32_t n = 8) {
     std::ostringstream keys;
     keys.precision(17);
     keys << "coupling = \"two-way\"\nweight = " << WEIGHT << "\ndiameter = " << d0
          << "\ntemperature = 320.0\nvelocity = " << vector3(9.0, -4.0, 2.0) << "\n" << extra
          << "[particles.lattice]\nlo = " << vector3(0.007, 0.011, 0.013) << "\nhi = " << vector3(0.093, 0.087, 0.041)
          << "\nn = " << (N_DIM == 3 ? "[5, 4, 2]" : "[5, 4]") << "\n";
-    return box(0.1, 8,
+    return box(0.1, n,
                "[\"5 * sin(2 * pi * x / 0.1) * cos(2 * pi * y / 0.1)\", \"-5 * cos(2 * pi * x / 0.1) * sin(2 * pi * y / "
                "0.1)\"" + std::string(N_DIM == 3 ? ", \"0.0\"]" : "]"),
                run(n_steps, 5e-6), keys.str(), "", "1000 + 400 * sin(2 * pi * x / 0.1)");
@@ -393,14 +415,44 @@ TEST(DropletTest, ClosedBoxConservesMassVaporMomentumAndEnergyToRoundOff) {
     }
 }
 
+namespace {
+
+/** @brief [[statistics.conditional]] of the droplets of thrown() on the gas temperature, sampled at its last step. */
+std::string droplet_statistics(const std::string & dir, double t_start) {
+    return "[statistics]\nt_start = " + number(t_start) + "\n"
+           "[[statistics.conditional]]\non = \"T\"\nparticles = true\nbins = 4\nrange = [600.0, 1400.0]\n"
+           "fields = [\"D_P\", \"T_P\", \"M_P\", \"U_X\"]\nfile = \"" + dir + "/number.csv\"\n"
+           "[[statistics.conditional]]\non = \"T\"\nparticles = true\nweight = \"mass\"\nbins = 4\n"
+           "range = [600.0, 1400.0]\nfields = [\"D_P\", \"MDOT_P\"]\nfile = \"" + dir + "/mass.csv\"\n";
+}
+
+bool same_bits(const ConditionalStatistics::Result & a, const ConditionalStatistics::Result & b) {
+    const auto same = [](const std::vector<double> & x, const std::vector<double> & y) {
+        if (x.size() != y.size()) return false;
+        for (size_t i = 0; i < x.size(); i++) {
+            if (!(x[i] == y[i] || (std::isnan(x[i]) && std::isnan(y[i])))) return false;
+        }
+        return true;
+    };
+    return a.total == b.total && a.samples == b.samples && same(a.weight, b.weight) && same(a.mean, b.mean) &&
+           same(a.variance, b.variance) && same(a.density, b.density);
+}
+
+} // namespace
+
 TEST(DropletTest, CoupledDropletsAreBitwiseIndependentOfRanksAndStepGraphs) {
-    // Droplets in the hotter air evaporate within the run, some on each rank, the others not
-    const std::string input = thrown(8e-6, 140, "deposition_width = 0.02\n");
+    // Droplets in the hotter air evaporate within the run, some on each rank, the others not; their conditional
+    // statistics are exact sums, the same bit for bit
+    const std::string input = thrown(8e-6, 140, "deposition_width = 0.02\n") +
+                              droplet_statistics((rank_scratch_dir() / "droplet_ranks").string(), 3e-4);
     Solver serial;
     serial.set_distributed(false);
     serial.init(parse_toml(input));
     serial.run();
     const std::vector<particles::Record> expected = serial.get_particles()->gather();
+    const auto & conditional = serial.get_statistics().get_conditional();
+    ASSERT_EQ(conditional.size(), 2u);
+    ASSERT_GT(conditional[0].result().samples, 0u);
     const uint64_t evaporated = serial.get_particles()->evaporated();
     ASSERT_GT(evaporated, 0u);
     ASSERT_GT(expected.size(), 0u);
@@ -414,6 +466,9 @@ TEST(DropletTest, CoupledDropletsAreBitwiseIndependentOfRanksAndStepGraphs) {
             EXPECT_EQ(records[k].m, expected[k].m) << "droplet " << k;
         }
         EXPECT_EQ(s.get_particles()->evaporated(), evaporated);
+        for (size_t e = 0; e < 2; e++) {
+            EXPECT_TRUE(same_bits(s.get_statistics().get_conditional()[e].result(), conditional[e].result())) << e;
+        }
     };
     if (comm::size() == 1) {
         expect_matches_serial_with_and_without_step_graphs(input, check);
@@ -427,7 +482,7 @@ TEST(DropletTest, RestartedDropletsContinueExactly) {
     const std::string dir = (rank_scratch_dir() / "droplet_restart").string();
     const std::string writer = "[[write_data]]\nprefix = \"" + dir + "/restart\"\nformat = \"restart\"\ninterval = 70\n";
     const auto input = [&](uint32_t n_steps, const std::string & init, const std::string & extra) {
-        std::string text = thrown(8e-6, n_steps, "deposition_width = 0.02\n") + extra;
+        std::string text = thrown(8e-6, n_steps, "deposition_width = 0.02\n") + droplet_statistics(dir, 1e-4) + extra;
         if (!init.empty()) {
             const size_t at = text.find("[initialize]");
             const size_t end = text.find("[numerics]");
@@ -459,6 +514,120 @@ TEST(DropletTest, RestartedDropletsContinueExactly) {
     EXPECT_EQ(second.get_particles()->evaporated(), straight.get_particles()->evaporated());
     EXPECT_GT(straight.get_particles()->evaporated(), first.get_particles()->evaporated());
     EXPECT_EQ(totals(second), totals(straight));
+    for (size_t e = 0; e < 2; e++) {
+        EXPECT_TRUE(same_bits(second.get_statistics().get_conditional()[e].result(),
+                              straight.get_statistics().get_conditional()[e].result())) << e;
+    }
+}
+
+namespace {
+
+/** @brief thrown() with n cells per side, starting from [initialize] init in place of its own. */
+std::string thrown_from(uint32_t n_steps, const std::string & init, const std::string & extra = "", uint32_t n = 8) {
+    std::string text = thrown(8e-6, n_steps, "deposition_width = 0.02\n", n) + extra;
+    if (!init.empty()) {
+        const size_t at = text.find("[initialize]");
+        text.replace(at, text.find("[numerics]") - at, "[initialize]\n" + init);
+    }
+    return text;
+}
+
+/** @brief [initialize] of a remap from file, written on thrown()'s mesh of 8 cells per side. */
+std::string remap_from(const std::string & file) {
+    return "type = \"remap\"\nfile = \"" + file + "\"\n[initialize.mesh]\ntype = \"cartesian\"\nNx = 8\nNy = 8\nLx = 0.1\n"
+           "Ly = 0.1\n" + std::string(N_DIM == 3 ? "Nz = 4\nLz = 0.05\n" : "");
+}
+
+} // namespace
+
+TEST(DropletTest, ARemapOnTheSameMeshAndAnotherRankCountContinuesExactly) {
+    // On several ranks rank 0 continues the distributed run's file serially
+    const std::string dir = (scratch_dir() / "droplet_remap_ranks").string();
+    const std::string writer = "[[write_data]]\nprefix = \"" + dir + "/restart\"\nformat = \"restart\"\ninterval = 70\n";
+    Solver straight;
+    straight.init(parse_toml(thrown_from(140, "")));
+    straight.run();
+    // Collective: before the other ranks leave
+    const std::vector<particles::Record> expected = straight.get_particles()->gather();
+    const uint64_t evaporated = straight.get_particles()->evaporated();
+    Solver first;
+    first.init(parse_toml(thrown_from(70, "", writer)));
+    first.run();
+    comm::barrier();
+    if (!comm::is_root()) return;
+    Solver second;
+    second.set_distributed(false);
+    second.init(parse_toml(thrown_from(140, remap_from(dir + "/restart_000070.restart"))));
+    second.run();
+    const std::vector<particles::Record> records = second.get_particles()->gather();
+    ASSERT_GT(expected.size(), 0u);
+    ASSERT_EQ(records.size(), expected.size());
+    for (size_t k = 0; k < records.size(); k++) {
+        EXPECT_EQ(records[k].id, expected[k].id);
+        EXPECT_EQ(records[k].x, expected[k].x) << "droplet " << k;
+        EXPECT_EQ(records[k].v, expected[k].v) << "droplet " << k;
+        EXPECT_EQ(records[k].T, expected[k].T) << "droplet " << k;
+        EXPECT_EQ(records[k].m, expected[k].m) << "droplet " << k;
+    }
+    EXPECT_EQ(second.get_particles()->evaporated(), evaporated);
+}
+
+TEST(DropletTest, ARemapOntoAFinerMeshKeepsEveryDropletAndTheLiquidMass) {
+    // Each rank runs serially and writes its own files; 12 cells per side do not nest in 8
+    const std::string dir = (rank_scratch_dir() / "droplet_remap_finer").string();
+    const std::string writer = "[[write_data]]\nprefix = \"" + dir + "/restart\"\nformat = \"restart\"\ninterval = 70\n";
+    Solver first;
+    first.set_distributed(false);
+    first.init(parse_toml(thrown_from(70, "", writer)));
+    first.run();
+    const std::vector<particles::Record> expected = first.get_particles()->gather();
+    ASSERT_GT(expected.size(), 0u);
+    Solver finer;
+    finer.set_distributed(false);
+    finer.init(parse_toml(thrown_from(140, remap_from(dir + "/restart_000070.restart"), "", 12)));
+    const std::vector<particles::Record> records = finer.get_particles()->gather();
+    ASSERT_EQ(records.size(), expected.size());
+    double liquid = 0.0, expected_liquid = 0.0;
+    for (size_t k = 0; k < records.size(); k++) {
+        EXPECT_EQ(records[k].id, expected[k].id);
+        EXPECT_EQ(records[k].x, expected[k].x) << "droplet " << k;
+        EXPECT_EQ(records[k].v, expected[k].v) << "droplet " << k;
+        EXPECT_EQ(records[k].T, expected[k].T) << "droplet " << k;
+        liquid += WEIGHT * records[k].m;
+        expected_liquid += WEIGHT * expected[k].m;
+    }
+    EXPECT_EQ(liquid, expected_liquid);
+    EXPECT_EQ(finer.get_particles()->removed(), first.get_particles()->removed());
+    // and the run continues from them
+    finer.run();
+    EXPECT_GT(finer.get_particles()->count(), 0u);
+}
+
+TEST(DropletTest, ARemapCountsTheDropletsOutsideTheNewMeshAsLost) {
+    const std::string dir = (rank_scratch_dir() / "droplet_remap_shorter").string();
+    const std::string writer = "[[write_data]]\nprefix = \"" + dir + "/restart\"\nformat = \"restart\"\ninterval = 70\n";
+    Solver first;
+    first.set_distributed(false);
+    first.init(parse_toml(thrown_from(70, "", writer)));
+    first.run();
+    const std::vector<particles::Record> all = first.get_particles()->gather();
+    std::vector<uint64_t> inside;
+    for (const auto & r : all) {
+        if (r.x[0] < 0.05) inside.push_back(r.id);
+    }
+    ASSERT_GT(inside.size(), 0u);
+    ASSERT_LT(inside.size(), all.size());
+    // Half as long along x: the [mesh] table comes before [initialize.mesh]
+    std::string input = thrown_from(140, remap_from(dir + "/restart_000070.restart"));
+    const size_t at = input.find("Lx = ");
+    input.replace(at, input.find('\n', at) - at, "Lx = 0.05");
+    Solver shorter;
+    shorter.set_distributed(false);
+    shorter.init(parse_toml(input));
+    const std::vector<particles::Record> records = shorter.get_particles()->gather();
+    ASSERT_EQ(records.size(), inside.size());
+    for (size_t k = 0; k < records.size(); k++) EXPECT_EQ(records[k].id, inside[k]);
+    EXPECT_EQ(shorter.get_particles()->removed()[1], first.get_particles()->removed()[1] + all.size() - inside.size());
 }
 
 TEST(DropletTest, UnsupportedInputIsRefusedNamingTheKey) {
@@ -496,10 +665,157 @@ TEST(DropletTest, UnsupportedInputIsRefusedNamingTheKey) {
     expect_error(replaced("temperature = 300", "minimum_diameter = 1.0\ntemperature = 300"), "particles.minimum_diameter");
     expect_error(replaced("temperature = 300", "temperature = 700"), "particles.temperature");
     expect_error(replaced("temperature = 300", "density = 1000.0\ntemperature = 300"), "particles.density");
+    expect_error(replaced("temperature = 300", "forces = [\"thermophoresis\"]\ntemperature = 300"), "particles.forces");
     expect_error(replaced("specific_heat = 4216.0", "specific_heat = 42160.0"), "particles.liquid.specific_heat");
     expect_error(replaced("critical_temperature = 647.1", "critical_temperature = 350"), "particles.liquid.critical_temperature");
     expect_error(replaced("latent_heat = 2257000.0", "antoine = [1.0, 2.0]\nlatent_heat = 2257000.0"), "particles.liquid.antoine");
+    // Refused as droplets' injectors, not for the keys of one (a temperature is for heated solid particles)
+    try {
+        Solver solver;
+        solver.set_distributed(false);
+        solver.init(parse_toml(good + "[[particles.injectors]]\nname = \"cold\"\npoint = " + vector3(0.7, 0.5, 0.25) +
+                               "\ncount = 1\ntemperature = 275.0\n"));
+        ADD_FAILURE() << "no error for particles.injectors";
+    } catch (const InputError & e) {
+        EXPECT_NE(std::string(e.what()).find("particles.injectors: are not available for droplets"), std::string::npos)
+            << e.what();
+    }
     std::string no_liquid = good;
     no_liquid.erase(no_liquid.find("[particles.liquid]"));
     expect_error(no_liquid, "particles.liquid");
+}
+
+TEST(DropletTest, ConditionalStatisticsOfDropletsAreThoseOfTheDroplets) {
+    // Thrown droplets sampled once, at the last step: each droplet counts its parcel (or its parcel's mass) in the
+    // bin of its cell's temperature, with its diameter, temperature, mass and its cell's U_X; the droplets per
+    // volume of a bin are those of its cells
+    const std::string dir = (rank_scratch_dir() / "droplet_conditional").string();
+    const uint32_t n_steps = 20;
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(thrown(40e-6, n_steps) + droplet_statistics(dir, (n_steps - 0.5) * 5e-6)));
+    solver.run();
+    solver.copy_device_to_host();
+    const Mesh & mesh = *solver.get_mesh();
+    const auto & entries = solver.get_statistics().get_conditional();
+    ASSERT_EQ(entries.size(), 2u);
+    const auto records = solver.get_particles()->gather();
+    ASSERT_EQ(records.size(), N_DIM == 3 ? 40u : 20u);
+    const auto cell_of = [&](const particles::Record & r) {
+        uint32_t best = 0;
+        double best_d2 = std::numeric_limits<double>::infinity();
+        for (uint32_t c = 0; c < mesh.n_owned(); c++) {
+            double d2 = 0.0;
+            for (uint32_t i = 0; i < N_DIM; i++) d2 += std::pow(r.x[i] - double(mesh.h_cell_coords(c, i)), 2);
+            if (d2 < best_d2) {
+                best_d2 = d2;
+                best = c;
+            }
+        }
+        return best;
+    };
+    const auto bin_of = [&](uint32_t c) {
+        const double T = double(solver.h_primitives(c, N_DIM + 1));
+        const double y = (T - 600.0) / 200.0;
+        return y >= 0.0 && y < 4.0 ? static_cast<int>(std::floor(y)) : -1;
+    };
+    std::array<double, 4> volume{};
+    for (uint32_t c = 0; c < mesh.n_owned(); c++) {
+        if (bin_of(c) >= 0) volume[size_t(bin_of(c))] += double(mesh.h_cell_measure(c));
+    }
+    for (const bool by_mass : {false, true}) {
+        const auto r = entries[by_mass ? 1 : 0].result();
+        ASSERT_EQ(r.samples, 1u);
+        const double dt = r.t_last - r.t_first;  // from t_start
+        ASSERT_GT(dt, 0.0);
+        std::array<double, 4> W{}, S{}, S2{}, T{}, U{};
+        double total = 0.0;
+        for (const auto & p : records) {
+            const uint32_t c = cell_of(p);
+            const double w = p.w * (by_mass ? p.m : 1.0);
+            total += w;
+            const int b = bin_of(c);
+            if (b < 0) continue;
+            W[size_t(b)] += w;
+            S[size_t(b)] += w * p.d;
+            S2[size_t(b)] += w * p.d * p.d;
+            T[size_t(b)] += w * p.T;
+            U[size_t(b)] += w * double(solver.h_primitives(c, 0));
+        }
+        EXPECT_NEAR(r.total, total * dt, 1e-12 * total * dt) << by_mass;
+        ASSERT_EQ(r.density.size(), 4u);
+        const size_t F = r.fields.size();
+        int filled = 0;
+        for (size_t b = 0; b < 4; b++) {
+            EXPECT_NEAR(r.weight[b], W[b] * dt, 1e-12 * total * dt) << by_mass << " bin " << b;
+            if (!(W[b] > 0.0)) {
+                EXPECT_TRUE(std::isnan(r.mean[b * F])) << by_mass << " bin " << b;
+                EXPECT_EQ(r.density[b], 0.0) << by_mass << " bin " << b;
+                continue;
+            }
+            filled++;
+            const double d = S[b] / W[b];
+            EXPECT_NEAR(r.mean[b * F], d, 1e-12 * d) << by_mass << " bin " << b;
+            EXPECT_NEAR(r.variance[b * F], S2[b] / W[b] - d * d, 1e-9 * d * d) << by_mass << " bin " << b;
+            EXPECT_NEAR(r.density[b], W[b] / volume[b], 1e-12 * W[b] / volume[b]) << by_mass << " bin " << b;
+            if (!by_mass) {
+                EXPECT_NEAR(r.mean[b * F + 1], T[b] / W[b], 1e-12 * T[b] / W[b]) << "bin " << b;
+                EXPECT_NEAR(r.mean[b * F + 3], U[b] / W[b], 1e-12 * (1.0 + std::abs(U[b] / W[b]))) << "bin " << b;
+            } else {
+                EXPECT_GT(r.mean[b * F + 1], 0.0) << "evaporation rate, bin " << b;
+            }
+        }
+        EXPECT_GE(filled, 2) << by_mass;
+    }
+}
+
+TEST(DropletTest, ConditionalEvaporationRateIsTheFilmsRate) {
+    // MDOT_P of a droplet at rest at its wet-bulb temperature in air at rest: 2 pi d rho_f D_f ln(1 + B_M) of the
+    // d^2 law (Sh0 = 2), film properties by the 1/3 rule; binned on the droplet's own diameter, with no cells
+    const Air air;
+    const double T_wb = bisect([&](double T) {
+        const Air::Film f = air.film(T);
+        return f.k * (T_GAS - T) - f.rho * f.D * std::log1p(f.B_M) * air.latent(T);
+    }, 280.0, T_B - 1.0);
+    const Air::Film f = air.film(T_wb);
+    const std::string statistics =
+        "[statistics]\nt_start = 0.0\n[[statistics.conditional]]\non = \"D_P\"\nparticles = true\nbins = 1\n"
+        "range = [0.0, 60e-6]\nfields = [\"MDOT_P\"]\nfile = \"" +
+        (rank_scratch_dir() / "droplet_mdot.csv").string() + "\"\n";
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(quiescent(50e-6, T_wb, "d2_law", run(4, 1e-5)) + statistics));
+    solver.run();
+    const auto records = solver.get_particles()->gather();
+    ASSERT_EQ(records.size(), 1u);
+    const auto r = solver.get_statistics().get_conditional()[0].result();
+    EXPECT_EQ(r.samples, 4u);
+    EXPECT_TRUE(r.density.empty());
+    // Sampled at each of the four steps' ends; the rate is linear in d, which falls by a few 1e-4
+    const double expected = 2.0 * PI * records[0].d * f.rho * f.D * std::log1p(f.B_M);
+    EXPECT_NEAR(r.mean[0], expected, 1e-3 * expected);
+    EXPECT_GT(r.variance[0], 0.0);
+    EXPECT_LT(std::sqrt(r.variance[0]), 1e-3 * expected);
+}
+
+TEST(DropletTest, ParticleConditionalStatisticsRefuseWhatTheyCannotSample) {
+    const auto expect_error = [](const std::string & input, const std::string & key, const std::string & words) {
+        Solver solver;
+        solver.set_distributed(false);
+        try {
+            solver.init(parse_toml(input));
+            ADD_FAILURE() << "no error for " << key;
+        } catch (const InputError & e) {
+            const std::string what = e.what();
+            EXPECT_NE(what.find(key), std::string::npos) << key << ": " << what;
+            EXPECT_NE(what.find(words), std::string::npos) << key << ": " << what;
+        }
+    };
+    const std::string good = quiescent(50e-6, 300.0, "d2_law", run(1, 1e-4));
+    const auto entry = [&](const std::string & keys) {
+        return good + "[statistics]\n[[statistics.conditional]]\non = \"T\"\nrange = [200.0, 1200.0]\n" + keys;
+    };
+    expect_error(entry("particles = true\nweight = \"volume\"\n"), "statistics.conditional[0].weight", "\"number\"");
+    expect_error(entry("weight = \"number\"\n"), "statistics.conditional[0].weight", "particles = true");
+    expect_error(entry("fields = [\"D_P\"]\n"), "statistics.conditional[0].fields", "D_P");
 }

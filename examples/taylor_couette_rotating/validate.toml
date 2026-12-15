@@ -1,0 +1,30 @@
+# This example as a validation case: `mallard validate taylor_couette_rotating` runs it, post-processes it and
+# compares each metric with its reference (docs/guide/validation.md).
+[[case]]
+name = "taylor_couette_rotating"
+title = "Circular Couette flow in a rotating frame"
+validates = "the rotating frame's sources, rotational periodicity and curved isothermal walls: the same flow in the frame of the inner cylinder and in the laboratory frame"
+reference = "the exact azimuthal velocity u_theta = A r + B / r"
+reference_kind = "exact"
+tags = ["rotating-frame", "viscous"]
+dim = 2
+cost = "about 3 minutes per frame on 2 CPU threads"
+cpu_minutes = 1
+docs = ["examples/README.md"]
+run = ["input.toml", "inertial.toml"]
+post = [["check_taylor_couette.py", "probe_rotating.csv", "probe_inertial.csv"]]
+
+[[case.metric]]
+name = "rotating_error"
+quantity = "largest error of u_theta in the frame of the inner cylinder, relative to the inner wall's speed"
+max = 0.01
+
+[[case.metric]]
+name = "inertial_error"
+quantity = "largest error of u_theta in the laboratory frame, relative to the inner wall's speed"
+max = 0.01
+
+[[case.metric]]
+name = "frames_difference"
+quantity = "largest difference of u_theta between the two frames, relative to the inner wall's speed"
+max = 1e-3

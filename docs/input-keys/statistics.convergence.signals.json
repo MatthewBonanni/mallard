@@ -1,8 +1,10 @@
 {
+ "description": "Monitored values, named as in `[[triggers]]`: `integrals_<column>`, `forces_<zone>_<column>`, `<probe>_<REDUCTION>_<variable>`, `<probe>_<variable>`. Required",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#statisticsconvergence",
  "required": true,
  "set_in": [
   "examples/forced_isotropic_turbulence/input.toml",

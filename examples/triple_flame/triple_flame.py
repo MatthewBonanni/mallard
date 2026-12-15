@@ -15,10 +15,10 @@ centered so that the stoichiometric value Z_st lies on the channel's
 midline, with the mixing thickness delta_M = 1 / (dZ/dy at Z_st) =
 D0 delta_L (Ruetsch, Vervisch & Linan 1995, whose overall change of Z is
 also 1). S_L, delta_L (the thermal thickness (T_b - T_u) / max dT/dx) and
-rho_u / rho_b are those of the planar Cantera flame at Z_st, computed here
-on Cantera's grid of refine criteria 0.01 bisected twice, S_L extrapolated
-from the last two grids (first order: 1.194445 / 1.195188 / 1.195559 /
-1.195744 m/s on 1801 / 3601 / 7201 / 14401 points extrapolate to 1.19593
+rho_u / rho_b are those of the planar Cantera flame at Z_st on a converged
+grid (tools/setup/flame_reference.py's converge(): refine criteria 0.01
+doubled twice, S_L extrapolated from the two doubled grids; 1.194445 /
+1.195188 / 1.195559 m/s on 1801 / 3601 / 7201 points extrapolate to 1.19593
 m/s, which refine criteria 0.02 miss by 0.38% and 0.0025 by 0.13%), or read from
 --planar (a full solution as tools/setup/flame_reference.py writes,
 which this tool also writes as RUN_DIR/planar_full.csv for 1D runs of
@@ -41,46 +41,21 @@ H2, O2, H2O and N2; the analysis takes Z from N2, which does not react).
 import argparse
 import os
 import struct
+import sys
 
 import cantera as ct
 import numpy as np
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../tools/setup"))
+from flame_reference import converge  # noqa: E402
+
 P = ct.one_atm
 
 
-def planar_flame(gas, T, fuel, oxidizer, Z, width=0.03, bisections=2):
-    """The flame on Cantera's grid of refine criteria 0.01, then on that grid bisected
-    `bisections` times with refinement off; S_L Richardson-extrapolated (first order,
-    Cantera's upwind convection) from the last two."""
+def planar_flame(gas, T, fuel, oxidizer, Z, width=0.03):
     gas.TP = T, P
     gas.set_mixture_fraction(Z, fuel, oxidizer)
-    state = gas.TPY
-    flame = ct.FreeFlame(gas, width=width)
-    flame.set_max_grid_points(flame.flame, 30000)
-    flame.set_refine_criteria(ratio=2.0, slope=0.01, curve=0.01, prune=0.001)
-    flame.solve(loglevel=0, auto=True)
-    speeds = [flame.velocity[0]]
-    for _ in range(bisections):
-        x = flame.grid
-        fine = np.empty(2 * x.size - 1)
-        fine[0::2], fine[1::2] = x, 0.5 * (x[1:] + x[:-1])
-        gas.TPY = state
-        f = ct.FreeFlame(gas, grid=fine)
-        f.set_max_grid_points(f.flame, 30000)
-        f.set_initial_guess()
-        xr = (x - x[0]) / (x[-1] - x[0])
-        f.flame.set_profile("velocity", xr, flame.velocity)
-        f.flame.set_profile("T", xr, flame.T)
-        for k, name in enumerate(gas.species_names):
-            f.flame.set_profile(name, xr, flame.Y[k])
-        f.inlet.mdot = flame.density[0] * flame.velocity[0]
-        f.fixed_temperature = flame.fixed_temperature
-        f.flame.set_steady_tolerances(default=(1e-9, 1e-15))
-        f.flame.set_transient_tolerances(default=(1e-9, 1e-15))
-        f.solve(loglevel=0, refine_grid=False, auto=False)
-        flame = f
-        speeds.append(flame.velocity[0])
-    return flame, 2 * speeds[-1] - speeds[-2]
+    return converge(ct.FreeFlame(gas, width=width))
 
 
 def read_full(path):

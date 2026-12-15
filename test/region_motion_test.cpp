@@ -334,6 +334,54 @@ TEST(RegionMotionTest, MovingFractionsAreTheFractionsOfTheRegionWhereItIs) {
     }
 }
 
+TEST(RegionMotionTest, KeysOfOneDefinitionShareFractionsPlacedOncePerTime) {
+    const auto mesh = unit_mesh();
+    const std::string center = N_DIM == 2 ? "[\"0.3 + 0.2 * t\", 0.5]" : "[\"0.3 + 0.2 * t\", 0.5, \"0.5 - 0.1 * t\"]";
+    const std::string heater = ball(center, 0.2) + "}";
+    const Input input = parse_toml("[regions]\nheater = " + heater + "\nrow = " + ball(center, 0.1) +
+                                   ", repeat = {count = 2, translate = " + point(0.3, 0.0, 0.0) + "}}\n" +
+                                   "[a]\nregion = \"heater\"\n[b]\nregion = \"heater\"\n[c]\nregion = " + heater +
+                                   "\n[d]\nregion = " + ball(center, 0.25) + "}\n[e]\nregion = \"row\"\n");
+    region::Regions regions(input, *mesh);
+    auto of = [&](const region::Region & r) { return regions.moving(*mesh, r, {}, region::CellFields{}); };
+    auto at = [&](const std::string & key) { return of(regions.get(input.at(key).at("region"), key + ".region")); };
+    const auto a = at("a"), b = at("b"), c = at("c"), d = at("d");
+    EXPECT_EQ(a.get(), b.get());  // one name
+    EXPECT_EQ(a.get(), c.get());  // its definition inline
+    EXPECT_NE(a.get(), d.get());
+    const region::Region & row = regions.get(input.at("e").at("region"), "e.region");
+    EXPECT_EQ(of(row.copy(1)).get(), of(row.copy(1)).get());
+    EXPECT_NE(of(row.copy(0)).get(), of(row.copy(1)).get());
+
+    // A second consumer at the time keeps what the first placed: every kernel returns at once
+    const double t = static_cast<double>(static_cast<rtype>(0.7));
+    a->update(t);
+    const std::vector<double> placed = host(*a);
+    Kokkos::deep_copy(a->fractions(), -1.0);
+    b->update(t);
+    for (const double f : host(*b)) ASSERT_EQ(f, -1.0);
+    // Placed anew at another time and back, bitwise those of its own fractions
+    const region::Region & r = regions.get(input.at("a").at("region"), "a.region");
+    const region::MovingFractions own(*mesh, r);
+    for (const double s : {0.0, t}) {
+        b->update(s);
+        own.update(s);
+        const std::vector<double> got = host(*b), expected = host(own);
+        for (size_t k = 0; k < got.size(); k++) ASSERT_EQ(got[k], expected[k]) << "t " << s << " cell " << k;
+    }
+    EXPECT_EQ(host(*b), placed);
+
+    // Fractions of the solution change with it at one time: each update places them
+    const auto fields = gas_with_pressure(*mesh, [](const double * x) { return 1.0 + x[0]; });
+    const region::Region where = read("{type = \"where\", condition = \"P < 1.5\"}");
+    const auto solution = regions.moving(*mesh, where, {}, fields);
+    solution->update(t);
+    const std::vector<double> before = host(*solution);
+    Kokkos::deep_copy(solution->fractions(), -1.0);
+    solution->update(t);
+    EXPECT_EQ(host(*solution), before);
+}
+
 #if N_DIM == 2
 TEST(RegionMotionTest, MovingFractionsFollowCurvedWalls) {
     // A disk crossing the curved outer wall of an annulus: its cones there, through their interpolants
@@ -535,7 +583,8 @@ TEST(RegionMotionTest, SurfacesOfTheSolutionAreCutFromTheLevelsOfTheCellsTheyMay
 
 TEST(RegionMotionTest, SurfacesCutOnTheDeviceAreTheHostsBitForBit) {
     // A sphere's isosurface through cells (and the boundary of the condition outside it, facing the other way),
-    // and a plane's through nodes (levels snapped to zero there), on each kind of cell
+    // and a plane's through nodes (levels snapped to zero there), on each kind of cell; the sphere's clipped by
+    // shapes, a condition and a boolean of both, and flipped and joined with another
     std::vector<std::shared_ptr<Mesh>> meshes = {unit_mesh()};
 #if N_DIM == 2
     meshes.push_back(make_mesh("cartesian", 8, 6));
@@ -550,22 +599,30 @@ TEST(RegionMotionTest, SurfacesCutOnTheDeviceAreTheHostsBitForBit) {
         return 1.0 + r2;
     };
     const auto plane = [](const double * x) { return 1.0 + x[0]; };
+    const std::string iso = "{type = \"isosurface\", field = \"P\", value = 1.09}";
+    const std::string box = std::string("{type = \"") + (N_DIM == 2 ? "rectangle" : "box") + "\", center = " + point(0.5, 0.6) + ", size = " + point(1.0, 0.5, 1.0) + "}";
+    const std::string right = "{type = \"where\", condition = \"x > 0.47\"}";
     const std::vector<std::pair<std::string, bool>> cases = {
-        {"{type = \"isosurface\", field = \"P\", value = 1.09}", true},
+        {iso, true},
         {"{type = \"boundary\", of = {type = \"where\", condition = \"P > 1.09\"}}", true},
         {"{type = \"isosurface\", field = \"P\", value = 1.5}", false},
+        {"{type = \"intersection\", regions = [" + iso + ", " + box + "]}", true},
+        {"{type = \"difference\", regions = [" + iso + ", " + right + "]}", true},
+        {"{type = \"difference\", regions = [" + iso + ", {type = \"union\", regions = [" + box + ", " + right + "]}]}", true},
+        {"{type = \"union\", regions = [{type = \"isosurface\", field = \"P\", value = 1.09, flip = true}, "
+         "{type = \"isosurface\", field = \"P\", value = 1.16}]}", true},
     };
     for (const auto & mesh : meshes) {
         for (const auto & [table, round] : cases) {
             const region::Region r = read(table);
+            ASSERT_TRUE(region::cuts_on_device(*mesh, r)) << table;
             const auto fields = round ? gas_with_pressure(*mesh, sphere) : gas_with_pressure(*mesh, plane);
             const auto levels = std::make_shared<const region::SolutionLevels>(*mesh, r.conditions(), std::vector<std::string>{}, fields);
             const auto crossed = std::make_shared<region::CrossedLevels>(*mesh, r, levels);
-            const region::Elements e = region::elements(*mesh, r, crossed->update(0.0));
-            const auto level = region::single_level(*mesh, r);
-            ASSERT_TRUE(level.has_value()) << table;
+            const region::Extraction extraction(*mesh, r);
+            const region::Elements e = extraction.elements(crossed->update(0.0));
             ASSERT_GT(e.quad_points.size(), 0u) << table;
-            const region::LevelCut cut(*mesh, *level, crossed, static_cast<uint32_t>(e.quad_points.size()));
+            const region::LevelCut cut(*mesh, r, extraction, crossed, static_cast<uint32_t>(e.quad_points.size()));
             cut.select();
             uint32_t total = 0;
             Kokkos::deep_copy(Kokkos::View<uint32_t, Kokkos::HostSpace>(&total), cut.total());
@@ -586,4 +643,8 @@ TEST(RegionMotionTest, SurfacesCutOnTheDeviceAreTheHostsBitForBit) {
             }
         }
     }
+    // Implicit shapes, whose functions the device may round differently, are clipped by the host alone
+    const region::Region implicit = read("{type = \"intersection\", regions = [" + iso +
+                                         ", {type = \"implicit\", f = \"y - 0.5\"}]}");
+    EXPECT_FALSE(region::cuts_on_device(*meshes[0], implicit));
 }

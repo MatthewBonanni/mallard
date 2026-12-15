@@ -1,0 +1,12 @@
+{
+ "default": "\"particle_crossings_ring.csv\"",
+ "description": "Its CSV file, default `particle_crossings_<name>.csv`",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#particlescrossings",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/solid_particles.toml"
+ ],
+ "type": "string"
+}

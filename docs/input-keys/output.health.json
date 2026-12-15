@@ -1,9 +1,11 @@
 {
  "default": "true",
+ "description": "Run health diagnostics at each progress row: admissibility margins, numerics and chemistry activity, output timings, the audit of numerical repairs and the conservation ledger, in the run record's progress records and a summary at the end of the terminal output ([details](docs/guide/output.md#run-health)). Default `true`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#output",
  "set_in": [],
  "type": "bool"
 }

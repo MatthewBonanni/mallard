@@ -36,6 +36,15 @@
 "Curved3DGeometry.QuadraticWallsConvergeAtFourthOrder" = ["curved"]
 "Curved3DSolver.GasAtRestStaysExactlyAtRest" = ["curved", "euler", "teno3", "hllc", "ssprk3"]
 
+[entropy_flux_test]
+"EntropyFlux.CellAverageRanochaFluxProducesNoEntropyOnAPeriodicMesh" = ["hybrid", "euler", "muscl", "hllc", "ssprk3", "periodic"]
+"EntropyFlux.RanochaFluxKeepsPressureAndVelocityUniformAcrossDensityWaves" = ["hybrid", "euler", "fo", "hllc", "ssprk3", "periodic"]
+"EntropyStableDissipation.DissipatesEntropyOnAPeriodicMeshAndVanishesWithItsSensor" = ["hybrid", "euler", "teno3", "hllc", "ssprk3", "periodic"]
+"EntropyStableDissipation.SolverRateIsTheSumOfTheFacesScaledByTheSensor" = ["hybrid", "euler", "fo", "hllc", "ssprk3", "periodic"]
+"EntropyStableDissipation.DissipatesTheReconstructedJumpNotTheCells" = [["hybrid", "euler", "teno3", "hllc", "ssprk3", "periodic"], ["hybrid", "euler", "fo", "hllc", "ssprk3", "periodic"]]
+"EntropyStableDissipation.CapturesSodsShockWithoutOscillations" = ["hybrid", "euler", "teno5", "hllc", "ssprk3"]
+"EntropyFlux.CellAverageFluxConservesEntropyOnAJitteredMixedMeshAndDissipationDissipatesIt" = ["hybrid", "euler", "teno3", "hllc", "ssprk3", "periodic"]
+
 [io_test]
 "IOTest.AsynchronousOutputWritesTheSameFiles" = [
     ["euler", "muscl", "hllc", "ssprk3", "restart", "async"],
@@ -54,10 +63,16 @@
 "LESReconstructionGradients.TroubledCellsKeepTheLeastSquaresGradients" = ["les", "navier_stokes", "teno3", "hllc", "ssprk3", "periodic"]
 "LESMixture.SchmidtNumberActsOnCompositionGradientsOnly" = ["les", "navier_stokes", "mixture", "muscl", "hllc", "ssprk3"]
 "HybridFlux.CentralFluxChangesKineticEnergyOnlyByThePressureWork" = ["hybrid", "navier_stokes", "fo", "hllc", "ssprk3", "periodic"]
+"HybridFlux.PressureEquilibriumCentralFluxKeepsADensityWaveInEquilibrium" = ["hybrid", "euler", "fo", "muscl", "hllc", "ssprk3", "periodic"]
 "HybridFlux.MixtureCellAverageCentralFluxChangesKineticEnergyOnlyByThePressureWork" = [
     ["hybrid", "mixture", "navier_stokes", "muscl", "hllc", "ssprk3", "periodic"],
     ["hybrid", "mixture", "navier_stokes", "double_flux", "muscl", "hllc", "ssprk3", "periodic"],
 ]
+
+[mixture_entropy_flux_test]
+"GouasmiFlux.ConservesEntropyOnAJitteredMixedMeshWhereKeepAndApecDoNot" = ["mixture", "hybrid", "euler", "muscl", "hllc", "ssprk3", "periodic"]
+"GouasmiFlux.DissipationDissipatesEntropyAndBlendsWithTheRiemannSolver" = ["mixture", "hybrid", "euler", "muscl", "hllc", "ssprk3", "periodic"]
+"GouasmiFlux.CapturesTheShockTubeWithTheCompressionSensor" = ["mixture", "hybrid", "euler", "muscl", "hllc", "ssprk3"]
 
 [mixture_test]
 "MixtureEquivalence.ConstantCpSingleSpeciesReproducesPerfectGas" = [
@@ -89,6 +104,8 @@
 ]
 "MixtureTest.BudgetWithDoubleFluxLeavesTheSolutionUnchanged" = ["mixture", "navier_stokes", "double_flux", "muscl", "hllc", "ssprk3", "periodic"]
 "MixtureTest.DoubleFluxKeepsPressureAndVelocityUniformAtContacts" = ["mixture", "euler", "double_flux", "muscl", "teno5", "hllc", "roe", "rhll", "ssprk3"]
+"MixtureTest.PressureEquilibriumCentralFluxReducesContactPressureErrors" = ["mixture", "euler", "hybrid", "muscl", "hllc", "ssprk3", "periodic"]
+"MixtureTest.DoubleFluxWithPressureEquilibriumCentralFluxKeepsContactsUniform" = ["mixture", "euler", "hybrid", "double_flux", "muscl", "hllc", "ssprk3", "periodic"]
 "MixtureTest.DoubleFluxShockTubeStaysAccurateAndReportsItsEnergyError" = ["mixture", "euler", "double_flux", "muscl", "hllc", "ssprk3"]
 "MixtureTest.InertContactKeepsTemperatureAndPressureUniformWhereMassFractionsAreBounded" = ["mixture", "euler", "muscl", "hllc", "ssprk3", "periodic"]
 "MixtureTest.RotatedHybridRiemannSolverIsCarbuncleFree" = [
@@ -159,6 +176,12 @@
     ["mpi", "mixture", "euler", "hybrid", "muscl", "hllc", "ssprk3"],
     ["mpi", "mixture", "euler", "hybrid", "double_flux", "muscl", "hllc", "ssprk3"],
 ]
+"MPITest.EntropyConservativeHybridFluxMatchesSerialWithAndWithoutStepGraphs" = ["mpi", "euler", "hybrid", "teno3", "hllc", "ssprk3"]
+"MPITest.MixtureEntropyConservativeHybridFluxMatchesSerialWithAndWithoutStepGraphs" = ["mpi", "mixture", "euler", "hybrid", "muscl", "hllc", "ssprk3"]
+"MPITest.PressureEquilibriumHybridFluxMatchesSerialWithAndWithoutStepGraphs" = [
+    ["mpi", "mixture", "euler", "hybrid", "muscl", "hllc", "ssprk3"],
+    ["mpi", "mixture", "euler", "hybrid", "double_flux", "muscl", "hllc", "ssprk3"],
+]
 "MPITest.AxisymmetricRunsMatchSerial" = [
     ["mpi", "axisymmetric", "navier_stokes", "teno4", "hllc", "ssprk3"],
     ["mpi", "axisymmetric", "navier_stokes", "muscl", "hllc", "ssprk3"],
@@ -198,6 +221,14 @@
 "MPI3DTest.PeriodicZonePairsOfAGmshMeshMatchSerial" = ["mpi", "euler", "teno3", "hllc", "ssprk3", "periodic"]
 "MPI3DTest.CurvedWallsMatchSerial" = ["mpi", "euler", "teno3", "hllc", "ssprk3", "curved"]
 "MPI3DTest.RemapDoesNotDependOnTheRankCount" = ["mpi", "euler", "muscl", "hllc", "ssprk3", "remap", "restart"]
+
+[particles_dispersion_test]
+"SubgridDispersionTest.ACloudInCouetteFlowSpreadsAsTheModelPredicts" = ["particles", "navier_stokes", "les", "muscl", "hllc", "rk4", "periodic"]
+"SubgridDispersionTest.ARestartedRunContinuesTheSubgridVelocitiesAndRandomNumbers" = ["particles", "navier_stokes", "les", "muscl", "hllc", "rk4", "periodic", "restart"]
+
+[particles_evaporation_test]
+"DropletTest.ARemapOnTheSameMeshAndAnotherRankCountContinuesExactly" = ["particles", "mixture", "navier_stokes", "muscl", "hllc", "ssprk3", "periodic", "mpi", "remap", "restart"]
+"DropletTest.ARemapOntoAFinerMeshKeepsEveryDropletAndTheLiquidMass" = ["particles", "mixture", "navier_stokes", "muscl", "hllc", "ssprk3", "periodic", "remap", "restart"]
 
 [particles_test]
 # Only the features each study verifies: in the studies in time the gas is uniform and exact
@@ -241,6 +272,11 @@
 ]
 "PeriodicFile3D.ZonePairsJoinAJitteredGmshMeshOfHexahedraAndPrisms" = ["euler", "teno3", "hllc", "ssprk3", "periodic"]
 
+[polyhedra_test]
+"PolyhedraTest.UniformFlowStaysExactAndMassMomentumAndEnergyAreConserved" = ["euler", "fo", "muscl", "hllc", "ssprk3", "periodic"]
+"PolyhedraTest.ShearWaveDecaysAtTheViscousRate" = ["navier_stokes", "muscl", "hllc", "ssprk3", "periodic"]
+"PolyhedraTest.SnapshotsAreVtuPolyhedra" = ["euler", "muscl", "hllc", "ssprk3", "periodic"]
+
 [post_flame_test]
 "PostFlameTest.ConsumptionSpeedBurnsTheFuelTheStripLoses" =["mixture", "navier_stokes", "chemistry", "muscl", "hllc", "ssprk3", "restart"]
 "PostFlameTest.AMirroredFlameAlongAnotherDirectionMeasuresTheSame" = ["mixture", "navier_stokes", "chemistry", "muscl", "hllc", "ssprk3", "restart"]
@@ -268,6 +304,11 @@
 "RotatingFrame.SolidBodyRotationSeenFromAnotherFrameIsSteady" = ["rotating_frame", "euler", "teno5", "hllc", "ssprk3", "curved"]
 "RotatingFrame.MatchesSerialWithAndWithoutStepGraphs" = ["rotating_frame", "euler", "teno5", "hllc", "ssprk3", "curved", "mpi"]
 "RotatingFrame.CouetteFlowInTheFrameOfTheInnerCylinder" = ["rotating_frame", "navier_stokes", "teno5", "hllc", "ssprk3", "curved", "periodic", "rotational"]
+"RotatingFrame.WallAtRestInTheLaboratoryNeedsNoExpression" = ["rotating_frame", "navier_stokes", "teno5", "hllc", "ssprk3", "curved", "periodic", "rotational"]
+"RotatingFrame.AbsoluteVelocityOfTimeIsConvertedOnTheDevice" = ["rotating_frame", "navier_stokes", "teno5", "hllc", "ssprk3", "curved", "periodic", "rotational"]
+"RotatingFrame.ParticleInGasAtRestInTheLaboratoryMovesStraightThere" = ["rotating_frame", "particles", "navier_stokes", "teno5", "hllc", "ssprk3", "curved"]
+"RotatingFrame.ParticleInACentrifuge" = ["rotating_frame", "particles", "navier_stokes", "teno5", "hllc", "ssprk3", "curved"]
+"FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder" = [["rotating_frame", "euler", "muscl", "hllc", "periodic"], ["rotating_frame", "euler", "teno3", "hllc", "periodic"], ["rotating_frame", "euler", "teno4", "hllc", "periodic"], ["rotating_frame", "euler", "teno5", "hllc", "periodic"]]
 
 [rotational_periodic_test]
 "RotationalSector.MatchesTheFullAnnulus" = [

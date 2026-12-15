@@ -257,6 +257,72 @@ std::pair<uint64_t, uint64_t> read_counts(const Input & entry, const std::string
     return {nu, nv};
 }
 
+/**
+ * @brief The nodes of a plane entry: a uniform grid between the corners start and end, which share
+ *        the coordinate of one axis (the normal), with n_points ([n_1, n_2] in 3D) points along the
+ *        others, ends included; translated by the transform, which may do nothing else.
+ */
+std::vector<Vec3> plane_nodes(const Input & entry, const std::string & key, const Transform & T,
+                              inflow_plane::Grid & grid) {
+    const Vec3 a = T.point(read_vector(entry, "start", key)), b = T.point(read_vector(entry, "end", key));
+    for (size_t r = 0; r < 3; r++) {
+        for (size_t c = 0; c < 3; c++) {
+            if (T.A[r][c] != (r == c ? 1.0 : 0.0)) {
+                throw InputError(Diagnostic{.key = key,
+                                            .message = "is a plane normal to a coordinate axis, which scale and "
+                                                       "rotate would tilt",
+                                            .fix = "Remove scale and rotate; translate moves the plane",
+                                            .docs = "docs/guide/probes.md#planes-for-precursor-inflows"});
+            }
+        }
+    }
+    std::vector<uint32_t> along, normal;
+    for (uint32_t d = 0; d < N_DIM; d++) (a[d] == b[d] ? normal : along).push_back(d);
+    if (normal.size() != 1) {
+        throw InputError(Diagnostic{.key = key + ".end",
+                                    .line = line_of(entry, "end"),
+                                    .message = "must share exactly one coordinate with start, the plane's position "
+                                               "along its normal axis, and differ in the others",
+                                    .fix = N_DIM == 3 ? "E.g. start = [4.0, -1.0, 0.0], end = [4.0, 1.0, 3.0] for a "
+                                                        "plane at x = 4"
+                                                      : "E.g. start = [4.0, -1.0], end = [4.0, 1.0] for a line at x = 4",
+                                    .docs = "docs/guide/probes.md#planes-for-precursor-inflows"});
+    }
+    grid.dim = N_DIM;
+    grid.normal = normal[0];
+    grid.position = a[normal[0]];
+    const std::string full = key + ".n_points";
+    std::vector<uint64_t> n;
+    if (N_DIM == 2 && entry.contains("n_points") && !entry.at("n_points").is_array()) {
+        n.push_back(read_count(entry, "n_points", key, 2));
+    } else {
+        if (!entry.contains("n_points") || !entry.at("n_points").is_array() ||
+            entry.at("n_points").as_array().size() != N_DIM - 1) {
+            throw InputError(full + (N_DIM == 3 ? " must be [n_1, n_2], the points along the plane's two axes."
+                                                : " must be the number of points along the line."));
+        }
+        for (const auto & v : entry.at("n_points").as_array()) n.push_back(static_cast<uint64_t>(v.as_integer()));
+    }
+    for (size_t d = 0; d < along.size(); d++) {
+        if (n[d] < 2 || n[d] > (1u << 20)) throw InputError(full + " must be from 2 to 2^20 along each axis.");
+        grid.axes[d] = along[d];
+        grid.n[d] = static_cast<uint32_t>(n[d]);
+        grid.lo[d] = std::min(a[along[d]], b[along[d]]);
+        grid.hi[d] = std::max(a[along[d]], b[along[d]]);
+    }
+    std::vector<Vec3> nodes;
+    for (uint32_t i0 = 0; i0 < grid.n[0]; i0++) {
+        for (uint32_t i1 = 0; i1 < grid.n[1]; i1++) {
+            Vec3 x = {0.0, 0.0, 0.0};
+            x[grid.normal] = grid.position;
+            x[grid.axes[0]] = grid.coordinate(0, i0);
+            if (N_DIM == 3) x[grid.axes[1]] = grid.coordinate(1, i1);
+            nodes.push_back(x);
+        }
+    }
+    return nodes;
+}
+
 /** @brief A parametric surface entry x(u, v) under the transform, on its grid. */
 region::Grid parametric_grid(const Input & entry, const std::string & key, const Transform & T) {
     std::vector<std::shared_ptr<ParameterExpression>> f;
@@ -356,6 +422,46 @@ Vec3 Transform::point(const Vec3 & x) const { return add(vector(x), t); }
 
 Vec3 Transform::vector(const Vec3 & v) const { return {dot(A[0], v), dot(A[1], v), dot(A[2], v)}; }
 
+std::array<Vec3, 3> read_rotation(const Input & v, const std::string & rkey) {
+    std::array<Vec3, 3> R = Transform().A;
+    Vec3 axis = {0.0, 0.0, 1.0};
+    double angle = 0.0;
+    if (N_DIM == 3 && v.is_table() && v.contains("axes")) {
+        // The rotated x, y, z axes in world coordinates: the columns of R
+        const Input & axes = v.at("axes");
+        if (!axes.is_array() || axes.as_array().size() != 3) throw InputError(rkey + ".axes must list 3 axes.");
+        for (size_t j = 0; j < 3; j++) {
+            const Vec3 e = as_vector(axes.as_array()[j], rkey + ".axes", dim::none);
+            for (size_t i = 0; i < 3; i++) R[i][j] = e[i];
+        }
+        for (size_t i = 0; i < 3; i++) {
+            for (size_t j = 0; j < 3; j++) {
+                const double d = R[0][i] * R[0][j] + R[1][i] * R[1][j] + R[2][i] * R[2][j];
+                if (std::fabs(d - (i == j ? 1.0 : 0.0)) > 1e-9) throw InputError(rkey + ".axes must be orthonormal.");
+            }
+        }
+        const Vec3 x = {R[0][0], R[1][0], R[2][0]}, y = {R[0][1], R[1][1], R[2][1]}, z = {R[0][2], R[1][2], R[2][2]};
+        if (dot(cross(x, y), z) < 0.0) throw InputError(rkey + ".axes must be right-handed.");
+    } else {
+        if (N_DIM == 2 && !v.is_table()) {
+            angle = as_double(v, rkey, dim::angle_degrees) * DEG;
+        } else {
+            if (!v.is_table()) {
+                throw InputError(rkey + " must be a table {axis = [...], angle = degrees} or {axes = [...]}.");
+            }
+            angle = read_number(v, "angle", rkey, dim::angle_degrees) * DEG;
+            if (N_DIM == 3) axis = unit(read_vector(v, "axis", rkey, dim::none), rkey + ".axis");
+        }
+        // Rodrigues: R = cos I + sin [axis]x + (1 - cos) axis axis^T
+        const double c = std::cos(angle), sn = std::sin(angle);
+        const Vec3 & k = axis;
+        R = {Vec3{c + k[0] * k[0] * (1 - c), k[0] * k[1] * (1 - c) - k[2] * sn, k[0] * k[2] * (1 - c) + k[1] * sn},
+             Vec3{k[1] * k[0] * (1 - c) + k[2] * sn, c + k[1] * k[1] * (1 - c), k[1] * k[2] * (1 - c) - k[0] * sn},
+             Vec3{k[2] * k[0] * (1 - c) - k[1] * sn, k[2] * k[1] * (1 - c) + k[0] * sn, c + k[2] * k[2] * (1 - c)}};
+    }
+    return R;
+}
+
 Transform Transform::read(const Input & entry, const std::string & key) {
     Transform T;
     Vec3 s = {1.0, 1.0, 1.0};
@@ -372,45 +478,7 @@ Transform Transform::read(const Input & entry, const std::string & key) {
         }
     }
     std::array<Vec3, 3> R = T.A;
-    if (entry.contains("rotate")) {
-        const Input & v = entry.at("rotate");
-        Vec3 axis = {0.0, 0.0, 1.0};
-        double angle = 0.0;
-        const std::string rkey = key + ".rotate";
-        if (N_DIM == 3 && v.is_table() && v.contains("axes")) {
-            // The rotated x, y, z axes in world coordinates: the columns of R
-            const Input & axes = v.at("axes");
-            if (!axes.is_array() || axes.as_array().size() != 3) throw InputError(rkey + ".axes must list 3 axes.");
-            for (size_t j = 0; j < 3; j++) {
-                const Vec3 e = as_vector(axes.as_array()[j], rkey + ".axes", dim::none);
-                for (size_t i = 0; i < 3; i++) R[i][j] = e[i];
-            }
-            for (size_t i = 0; i < 3; i++) {
-                for (size_t j = 0; j < 3; j++) {
-                    const double d = R[0][i] * R[0][j] + R[1][i] * R[1][j] + R[2][i] * R[2][j];
-                    if (std::fabs(d - (i == j ? 1.0 : 0.0)) > 1e-9) throw InputError(rkey + ".axes must be orthonormal.");
-                }
-            }
-            const Vec3 x = {R[0][0], R[1][0], R[2][0]}, y = {R[0][1], R[1][1], R[2][1]}, z = {R[0][2], R[1][2], R[2][2]};
-            if (dot(cross(x, y), z) < 0.0) throw InputError(rkey + ".axes must be right-handed.");
-        } else {
-            if (N_DIM == 2 && !v.is_table()) {
-                angle = as_double(v, rkey, dim::angle_degrees) * DEG;
-            } else {
-                if (!v.is_table()) {
-                    throw InputError(rkey + " must be a table {axis = [...], angle = degrees} or {axes = [...]}.");
-                }
-                angle = read_number(v, "angle", rkey, dim::angle_degrees) * DEG;
-                if (N_DIM == 3) axis = unit(read_vector(v, "axis", rkey, dim::none), rkey + ".axis");
-            }
-            // Rodrigues: R = cos I + sin [axis]x + (1 - cos) axis axis^T
-            const double c = std::cos(angle), sn = std::sin(angle);
-            const Vec3 & k = axis;
-            R = {Vec3{c + k[0] * k[0] * (1 - c), k[0] * k[1] * (1 - c) - k[2] * sn, k[0] * k[2] * (1 - c) + k[1] * sn},
-                 Vec3{k[1] * k[0] * (1 - c) + k[2] * sn, c + k[1] * k[1] * (1 - c), k[1] * k[2] * (1 - c) - k[0] * sn},
-                 Vec3{k[2] * k[0] * (1 - c) - k[1] * sn, k[2] * k[1] * (1 - c) + k[0] * sn, c + k[2] * k[2] * (1 - c)}};
-        }
-    }
+    if (entry.contains("rotate")) R = read_rotation(entry.at("rotate"), key + ".rotate");
     for (size_t i = 0; i < 3; i++) {
         for (size_t j = 0; j < 3; j++) T.A[i][j] = R[i][j] * s[j];
     }
@@ -470,7 +538,7 @@ Geometry make_geometry(const Input & entry, const std::string & key) {
     const std::optional<std::string> given =
         find_optional<std::string>(entry, "type", "point or line, from point or start and end");
     std::string type = given.value_or("");
-    record_options(key + ".type", {"point", "points", "line", "polyline", "circle", "arc", "curve"});
+    record_options(key + ".type", {"point", "points", "line", "polyline", "circle", "arc", "curve", "plane"});
     if (!given) {
         const bool point = entry.contains("point");
         const bool line = entry.contains("start") || entry.contains("end");
@@ -598,6 +666,8 @@ Geometry make_geometry(const Input & entry, const std::string & key) {
                     },
                     linspace(s0, s1, count(2))};
         add_curve(g, {piece}, T, native);
+    } else if (type == "plane") {
+        add_points(plane_nodes(entry, key, T, g.plane.emplace()));
     } else if (N_DIM == 3 && type == "surface") {
         add_grid_nodes(g, parametric_grid(entry, key, T));
     } else if (type == "sphere" || type == "cylinder" || type == "cone" || type == "rectangle" || type == "disk") {
@@ -606,7 +676,7 @@ Geometry make_geometry(const Input & entry, const std::string & key) {
                          " (n_points samples it on a grid). See docs/guide/probes.md#region-probes.");
     } else {
         throw InputError(key + ".type = \"" + type + "\" is not one of: point, points, line, polyline, circle, " +
-                         "arc, curve" + (N_DIM == 3 ? ", surface" : "") + ", cut_plane.");
+                         "arc, curve, plane" + (N_DIM == 3 ? ", surface" : "") + ", cut_plane.");
     }
     return g;
 }

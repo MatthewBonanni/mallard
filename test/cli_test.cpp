@@ -38,6 +38,7 @@
 #include "expression.h"
 #include "interfaces.h"
 #include "json.h"
+#include "liquid_library.h"
 #include "output_reader.h"
 
 #ifdef Mallard_HAS_HDF5
@@ -973,6 +974,29 @@ TEST(CliTest, OutputGuideTableIsTheFieldCatalog) {
     }
 }
 
+// An inert flamelet case is marked as the frozen flamelet model, whose keys a front end applies to switch to it.
+// Catches the listing or the marking falling back to the reacting flamelet.
+TEST(CliTest, ListModelsMarksAnInertFlameletCase) {
+    SKIP_UNDER_MPI();
+    std::ofstream("inert_flamelet_models.toml") << "[physics]\ngas = \"flamelet\"\ntable = \"t.h5\"\n"
+                                                   "[chemistry]\nenabled = false\n";
+    const Result text = run({"list", "models", "inert_flamelet_models.toml"}, true);
+    EXPECT_EQ(text.status, 0) << text.err;
+    EXPECT_TRUE(contains(text.out, "frozen_flamelet *")) << text.out;
+    const Result listed = run({"list", "models", "inert_flamelet_models.toml", "--format", "json"}, true);
+    ASSERT_EQ(listed.status, 0) << listed.err;
+    const json::Value v = json::parse(listed.out);
+    EXPECT_EQ(v["current"].string, "frozen_flamelet");
+    const json::Value * frozen = nullptr;
+    for (const json::Value & m : v["models"].array) {
+        if (m["name"].string == "frozen_flamelet") frozen = &m;
+    }
+    ASSERT_NE(frozen, nullptr) << listed.out;
+    EXPECT_EQ((*frozen)["sets"]["physics.gas"].string, "\"flamelet\"");
+    EXPECT_EQ((*frozen)["sets"]["chemistry.enabled"].string, "false");
+    EXPECT_EQ((*frozen)["requires"].array.size(), 1u);
+}
+
 TEST(CliTest, ListSpeciesGivesTheMechanismsSpecies) {
     SKIP_UNDER_MPI();
     if (Mallard_DIM != 2) GTEST_SKIP() << "the mixture fixture is a 2D case";
@@ -1171,9 +1195,10 @@ TEST(CliTest, VersionJsonGivesTheBuildAndTheSchemaOfEveryInterface) {
     EXPECT_EQ(v["schema"].string, "mallard-capabilities");
     EXPECT_EQ(v["mallard"]["version"].string, mallard_version());
     EXPECT_EQ(v["build"]["dim"].number, Mallard_DIM);
-    for (const char * key : {"precision", "backend", "host_backend", "mpi", "gpu_aware_mpi", "nccl", "hdf5", "cgns", "zlib"}) {
+    for (const char * key : {"precision", "backend", "host_backend", "mpi", "gpu_aware_mpi", "nccl", "hdf5", "coolprop", "cgns", "zlib"}) {
         EXPECT_TRUE(v["build"].has(key)) << key;
     }
+    EXPECT_EQ(v["build"]["coolprop"].boolean, particles::coolprop_available());
     const auto & dims = v["dimensions"].array;
     EXPECT_TRUE(std::any_of(dims.begin(), dims.end(), [](const json::Value & d) { return d.number == Mallard_DIM; }));
     const json::Value & interfaces = v["interfaces"];
@@ -1316,7 +1341,7 @@ TEST(CliTest, ExpressionEvalIsTheSolversEvaluatorBitForBit) {
 
 TEST(CliTest, ListKeysAndCheckAnswerForAnInputStillBeingWritten) {
     SKIP_UNDER_MPI();
-    // A failure names the output that is not JSON (a CI failure under the MPI launcher could not be reproduced)
+    // A failure names the output that is not JSON
     const auto parsed = [](const Result & r) {
         try {
             return json::parse(r.out);
@@ -1428,9 +1453,18 @@ TEST(CliTest, InputResolveNeedsNoMesh) {
     const json::Value without = json::parse(listed.out)["keys"];
     EXPECT_EQ(without.keys(), with_mesh.keys());
     for (const std::string & key : with_mesh.keys()) {
-        if (without.has(key)) {
-            EXPECT_TRUE(same(without[key], with_mesh[key])) << key;
+        if (!without.has(key)) continue;
+        // list keys gives an optional table the input does not set the type and form of the general catalog
+        json::Value listed_key = without[key];
+        if (!with_mesh[key].has("type") && !with_mesh[key].has("form")) {
+            for (size_t i = listed_key.names.size(); i-- > 0;) {
+                if (listed_key.names[i] == "type" || listed_key.names[i] == "form") {
+                    listed_key.names.erase(listed_key.names.begin() + static_cast<std::ptrdiff_t>(i));
+                    listed_key.members.erase(listed_key.members.begin() + static_cast<std::ptrdiff_t>(i));
+                }
+            }
         }
+        EXPECT_TRUE(same(listed_key, with_mesh[key])) << key;
     }
 
     const Result resolved = run({"input", "resolve", "mesh.toml"}, true);
@@ -1450,6 +1484,35 @@ TEST(CliTest, InputResolveNeedsNoMesh) {
     EXPECT_TRUE(contains(v["preset_summary"].string, "second_order")) << described.out;
     EXPECT_TRUE(v["complete"].boolean);
     EXPECT_TRUE(v["missing"].array.empty()) << described.out;
+}
+
+TEST(CliTest, InputResolveGivesEachEntryTheVariablesOfItsOwnData) {
+    SKIP_UNDER_MPI();
+    const bool three = Mallard_DIM == 3;
+    std::ofstream("jet.csv") << "y, T\n0.0, 300.0\n1.0, 350.0\n";
+    std::ostringstream text;
+    text << "[run]\nn_steps = 1\n[mesh]\ntype = \"cartesian\"\nNx = 4\nNy = 4\n" << (three ? "Nz = 2\n" : "")
+         << "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 300.0\nrho_ref = 1.0\n"
+         << "[initialize]\np = 1.0\nT = 300.0\nu = " << (three ? "[1.0, 0.0, 0.0]" : "[1.0, 0.0]") << "\n"
+         << "[[boundaries]]\nname = \"left\"\ntype = \"inlet_state\"\nu = " << (three ? "[1.0, 0.0, 0.0]" : "[1.0, 0.0]")
+         << "\np = 1.0\nT = \"jet_T\"\n"
+         << "[[boundaries.data]]\nname = \"jet\"\nfile = \"jet.csv\"\n"
+         << "[[boundaries]]\nname = \"right\"\ntype = \"outlet_pressure\"\np = 1.0\n";
+    for (const char * side : {"bottom", "top", "back", "front"}) {
+        if (three || (std::string(side) != "back" && std::string(side) != "front")) {
+            text << "[[boundaries]]\nname = \"" << side << "\"\ntype = \"symmetry\"\n";
+        }
+    }
+    std::ofstream("data.toml") << text.str();
+    const Result r = run({"input", "resolve", "data.toml", "--format", "json"}, true);
+    ASSERT_EQ(r.status, 0) << r.err;
+    const json::Value expressions = json::parse(r.out)["expressions"];
+    ASSERT_TRUE(expressions.has("boundaries[0].T")) << r.out;
+    ASSERT_EQ(expressions["boundaries[0].T"]["case_variables"].array.size(), 1u) << r.out;
+    EXPECT_EQ(expressions["boundaries[0].T"]["case_variables"].array[0].string, "jet_T");
+    EXPECT_EQ(expressions["boundaries[0].T"]["variables"].array[0].string, "x");
+    ASSERT_TRUE(expressions.has("boundaries[1].p")) << r.out;
+    EXPECT_FALSE(expressions["boundaries[1].p"].has("case_variables")) << r.out;
 }
 
 TEST(CliTest, KeyCatalogHasNoValueStandingForOffOrAutomatic) {
@@ -1490,6 +1553,38 @@ TEST(CliTest, ListTemplatesIsWhatNewListShowedWhichStillWorks) {
     EXPECT_EQ(old.status, 0);
     EXPECT_EQ(old.out, listed.out);
     EXPECT_TRUE(contains(old.err, "use mallard list templates")) << old.err;
+}
+
+// The JSON a front end creates cases from lists every template of the text listing, in its group, with the
+// dimension and summary the text shows and a source directory that exists.
+TEST(CliTest, ListTemplatesJsonIsTheTextListing) {
+    SKIP_UNDER_MPI();
+    const Result text = run({"list", "templates"});
+    ASSERT_EQ(text.status, 0) << text.err;
+    const Result listed = run({"list", "templates", "--format", "json"});
+    ASSERT_EQ(listed.status, 0) << listed.err;
+    const json::Value v = json::parse(listed.out);
+    EXPECT_EQ(v["schema"].string, interfaces::TEMPLATES.name);
+    EXPECT_EQ(v["version"].number, interfaces::TEMPLATES.version);
+    std::vector<std::string> groups;
+    for (const json::Value & g : v["groups"].array) {
+        groups.push_back(g["name"].string);
+        EXPECT_TRUE(contains(text.out, "\n" + g["title"].string + "\n")) << g["title"].string;
+    }
+    const std::regex row("\n  \\S+ +[23]D  ");
+    const auto rows = std::distance(std::sregex_iterator(text.out.begin(), text.out.end(), row), std::sregex_iterator());
+    ASSERT_GT(rows, 0);
+    EXPECT_EQ(v["templates"].array.size(), static_cast<size_t>(rows));
+    for (const json::Value & t : v["templates"].array) {
+        const std::string & name = t["name"].string;
+        EXPECT_NE(std::find(groups.begin(), groups.end(), t["group"].string), groups.end()) << name;
+        const std::string dim = t["dim"].number == 3 ? "3D  " : "2D  ";
+        EXPECT_TRUE(std::regex_search(text.out, std::regex("\n  " + name + " +" + dim))) << name;
+        EXPECT_TRUE(contains(text.out, dim + t["summary"].string + "\n")) << name;
+        EXPECT_TRUE(std::filesystem::is_directory(source_dir() + "/" + t["source"].string)) << name;
+        EXPECT_FALSE(t["files"].array.empty()) << name;
+    }
+    EXPECT_EQ(run({"list", "templates", "--format", "yaml"}).status, 2);
 }
 
 namespace {
@@ -1950,6 +2045,17 @@ TEST(CliTest, TableCheckReadsTablesAsARunDoes) {
     const Result f32 = run({"table", "check", source_dir() + "/test/data/flamelet/fixture_fpv_f32.h5", "--format", "json"});
     ASSERT_EQ(f32.status, 0) << f32.err;
     EXPECT_EQ(json::parse(f32.out)["table"]["precision"].string, "float32");
+    EXPECT_TRUE(t["flame"].is_null());
+    EXPECT_TRUE(t["flammability"].is_null());
+
+    const Result fpi = run({"table", "check", source_dir() + "/test/data/flamelet/fixture_fpi.h5", "--format", "json"});
+    ASSERT_EQ(fpi.status, 0) << fpi.err;
+    const json::Value premixed = json::parse(fpi.out)["table"];
+    EXPECT_EQ(premixed["model"].string, "fpi");
+    EXPECT_EQ(premixed["flame"].string, "free");
+    ASSERT_EQ(premixed["flammability"].array.size(), 2u);
+    EXPECT_EQ(premixed["flammability"].array[0].number, 0.05);
+    EXPECT_EQ(premixed["flammability"].array[1].number, 0.8);
 
     const Result text = run({"table", "check", fixture});
     EXPECT_EQ(text.status, 0) << text.err;

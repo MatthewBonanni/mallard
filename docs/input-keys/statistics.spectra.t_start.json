@@ -1,9 +1,11 @@
 {
  "default": "0.0",
+ "description": "Sampling, default those of `[statistics]`",
  "dimension": "time (s)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#statisticsspectra",
  "set_in": [
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ],
