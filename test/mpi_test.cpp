@@ -938,6 +938,30 @@ TEST(MPITest, InitialRegionsAndDataMatchSerial) {
                           "region = {type = \"disk\", center = [0.7, 0.15], radius = 0.1, edge = 0.02}\n");
 }
 
+TEST(MPITest, InitialDataRangesAtTheCellsMatchSerial) {
+    // Each rank counts its owned cells beyond the table; the log and the error are the whole mesh's
+    const std::string table = write_temp("coverage.csv", "r,T\n0,3\n0.25,1.2\n0.6,1\n");
+    const std::string data = "[[initialize.regions]]\nregion = {type = \"disk\", center = [0.4, 0.4], radius = 0.3}\n"
+                             "T = \"flame_T\"\n"
+                             "[[initialize.data]]\nname = \"flame\"\nfile = \"" + table + "\"\n"
+                             "at = [\"hypot(x - 0.4, y - 0.4)\"]\n";
+    const std::string input = box_input("cartesian_tri", "type = \"MUSCL\"\n", EULER,
+                                        bcs("type = \"symmetry\"\n", "type = \"symmetry\"\n", "type = \"symmetry\"\n",
+                                            "type = \"symmetry\"\n"),
+                                        1) +
+                              data;
+    Solver distributed;
+    distributed.init(parse_toml(input));
+    Solver serial;
+    serial.set_distributed(false);
+    serial.init(parse_toml(input));
+    EXPECT_NE(serial.get_initial_state().find("cells beyond the column's 0 to 0.6 take its end values"),
+              std::string::npos)
+        << serial.get_initial_state();
+    EXPECT_EQ(distributed.get_initial_state(), serial.get_initial_state());
+    EXPECT_THROW(Solver().init(parse_toml(input + "outside = \"error\"\n")), InputError);
+}
+
 TEST(MPITest, SyntheticTurbulenceMatchesSerial) {
     // The default period is the mesh's bounding box, reduced over the ranks;
     // the modes come from the seed alone

@@ -221,15 +221,34 @@ its regions as a variable `<name>_<column>`: above, `bubble_rho`.
 | `name` | required | Prefix of the variables: `<name>_<column>` (characters other than letters, digits and `_` become `_`) |
 | `file` | required | CSV file, relative to where Mallard runs |
 | `type` | `"table"` | `table` (on a grid, interpolated) or `points` (scattered) |
-| `coordinates` | first column (`table`); `x`, `y` (`z`) (`points`) | Names of the coordinate columns |
-| `at` | the coordinates, if named `x`, `y`, `z` | One expression of `x`, `y`, `z` per coordinate |
+| `coordinates` | the metadata's; first column (`table`); `x`, `y` (`z`) (`points`) | Names of the coordinate columns |
+| `columns` | every other column | Names of the value columns to read |
+| `at` | the metadata's; the coordinates, if named `x`, `y`, `z` | One expression of `x`, `y`, `z` per coordinate |
 | `region` | none | Instead of `at`, one coordinate: the signed distance to this region |
 | `interpolation` | `"linear"` | Tables: `linear` or `cubic` |
 | `neighbors` | 1 | Points: how many nearest points to weight (1-16) |
-| `units` | SI | Units of columns, e.g. `{x = "mm", T = "degC"}` |
+| `units` | the metadata's; SI | Units of columns, e.g. `{x = "mm", T = "degC"}` |
+| `scale` | none | [Rescale](boundary_conditions.md#profile-files-metadata-and-rescaling) to these `length`, `velocity`, `density`, `temperature` |
+| `reference` | the metadata's | With `scale`: the scales of the data |
+| `outside` | `"hold"` | Tables: cells read beyond a coordinate column's range take its end values (`hold`) or are an input error (`error`) |
+
+The files are those of [profiles at boundaries](boundary_conditions.md#profile-files-metadata-and-rescaling):
+a `# mallard-profile` metadata line gives the defaults marked "the
+metadata's", so one described file initializes a domain and feeds an inlet.
 
 Every point of the cell integration reads the data, so cell averages are
-those of the interpolated field. Pitfalls:
+those of the interpolated field. **Coverage.** The run log shows, per entry,
+the range of each coordinate over the cells' vertices and how many cells
+read a table beyond its range, e.g. for a radial table up to r = 0.6 on a
+1 × 0.8 box of 864 triangles, `data "flame" (flame.csv, table 3, linear):
+column r <- cell "hypot(x - 0.4, y - 0.4)", 0.0166667 to 0.72111, 68 cells
+beyond the column's 0 to 0.6 take its end values; values flame_T`. Where
+the end values are no answer (a table meant to cover the whole domain),
+`outside = "error"` makes any such cell an input error that names the
+column, its range and the count. A cell is checked at its vertices, which
+bound what it reads wherever `at` is linear in `x`, `y`, `z`; with a curved
+mapping (a radius) a cell can read a little beyond the range its vertices
+give. The counts are the same on any number of ranks. Pitfalls:
 
 - Cubic interpolation overshoots at fronts sharper than the table's spacing;
   negative mass fractions are clipped and the composition renormalized, but
@@ -238,8 +257,7 @@ those of the interpolated field. Pitfalls:
   form a grid.
 - A column's name belongs to its table: expressions see a value column only
   as `<name>_<column>`, and `at` fills a coordinate column from the cell's
-  `x`, `y`, `z`, so a column may be named like a coordinate. The run log
-  shows each mapping as `column r <- cell "hypot(y, z)"`.
+  `x`, `y`, `z`, so a column may be named like a coordinate.
 
 **An axisymmetric table in 3D.** `at` can map every point to a radius, so a
 solution on the `(x, r)` plane fills a 3D box; the expressions then turn its

@@ -587,6 +587,7 @@ Tables and point clouds from CSV files, read by the expressions of
 | `units` | Units of columns, e.g. `{x = "mm"}` (default: the file's metadata, else SI) |
 | `scale` | Rescale the data to these scales: `length`, `velocity`, `density`, `temperature`, e.g. `{length = 0.02, velocity = 15}`; each column by its dimension (velocities by the velocity ratio, Reynolds stresses by its square, pressures as `rho U^2`), so every column needs a unit (`"1"` if dimensionless). Default none |
 | `reference` | With `scale`: the scales of the data, e.g. `{length = 0.01, velocity = 30}` (default: the file's metadata) |
+| `outside` | (tables) Cells read beyond a coordinate column's range, checked at their vertices: `hold` (default), the column's end values; `error`, an input error saying how many. The run log shows each coordinate's range at the cells and the cells beyond |
 
 A file's metadata is a comment line `# mallard-profile {...}` above or under its
 header, a JSON object of `coordinates`, `at`, `units` (an object of columns
