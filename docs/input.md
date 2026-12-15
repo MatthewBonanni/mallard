@@ -668,7 +668,7 @@ type that takes them; which options each type takes is the guide's
 | `inlet_state` | The full inflow state: exact for supersonic inflow; for subsonic inflow it also fixes `p` and reflects acoustic waves, unless `nscbc` | `u` (a vector, or a speed along `direction`, default the inward normal), `p`, `T`; `X` or `Y` for mixtures (numbers or expressions, with an optional `balance` species as in `[initialize]`), `Z` and `C` with `gas = "flamelet"` (numbers or expressions; `C = "burnt"` for the table's burnt value at `Z`); options `nscbc` (below) and, with it, `turbulence` or `precursor` (below; with `precursor` no `u`) |
 | `inlet_stagnation` | Subsonic inflow at stagnation pressure `p0` and temperature `T0`, for nozzles, ducts and intakes where the mass flow is part of the solution: the outgoing Riemann invariant of the interior sets the speed, and the state lies on the isentrope through (`T0`, `p0`) with `h(T) + |u|^2 / 2 = h(T0)`, with the mixture's own `h(T)` and `s(T, p)` for thermally perfect gases. An interior above `p0` sees the stagnation state at rest; supersonic inflow keeps the interior speed. See [docs/design/inlets.md](design/inlets.md) | `p0`, `T0`, `direction` (flow direction: numbers or expressions of `x`, `y`, `z`, `t`, into the domain at every face and time; default the inward normal of each face), `X` or `Y` for mixtures, `Z` and `C` with `gas = "flamelet"` (as `inlet_state`); option `nscbc` (below) |
 | `inlet_mass_flow` | Subsonic inflow at a given mass flux and temperature: the outgoing acoustic wave of the interior sets the pressure, the density follows, and the face flux is the physical flux of that state, so the mass entering is exactly the target whatever the inlet density | `T`; `mass_flux` (`rho u` into the domain [kg/(m^2 s)]: a number or expression, or a vector `m`, which flows along `m / |m|` with `m . n_in` at each face) or `mdot` (the total over the entry's faces [kg/s; per unit depth in 2D, per radian in axisymmetric runs]: a number or an expression of `t`, non-negative) with an optional `profile` (expression of `x`, `y`, `z`, `t`, non-negative, default uniform) shaping it along the inlet, rescaled to `mdot` at every stage; `direction` (numbers or expressions of `x`, `y`, `z`, `t`, into the domain at every face and time; default the inward normal of each face; not with a `mass_flux` vector); `X` or `Y` for mixtures, `Z` and `C` with `gas = "flamelet"` (as `inlet_state`); option `nscbc` (below) |
-| `outlet_pressure` | Outlet: imposes `p` on subsonic faces, keeping the interior temperature and velocity; supersonic faces take the interior state | `p`; options `average` (`true`: on subsonic faces, shift the local pressure so that its area average over the boundary equals `p`, preserving the transverse profile, for mixed subsonic/supersonic outflow; `p` then may depend on `t` only; default `false`; not with mixtures) or `nscbc` (below), and `backflow` (below) |
+| `outlet_pressure` | Outlet: imposes `p` on subsonic faces, keeping the interior temperature and velocity; supersonic faces take the interior state | `p`; options `average` (`true`: on subsonic faces, shift the local pressure so that its area average over the boundary equals `p`, preserving the transverse profile, for mixed subsonic/supersonic outflow; `p` then may depend on `t` only; default `false`; not with mixtures) or `nscbc` (below, with `convective`), and `backflow` (below) |
 | `outlet_mass_flow` | Outlet at a given mass flux: on subsonic faces the outgoing acoustic wave of the interior sets the pressure at which the interior's entropy, composition and tangential velocity carry it, and the face flux is the physical flux of that state, so the mass leaving is exactly the target; supersonic faces take the interior state | `mass_flux` (`rho u` out of the domain [kg/(m^2 s)], a non-negative number or expression) or `mdot` (the total over the entry's faces, as `inlet_mass_flow`) with an optional `profile` (as `inlet_mass_flow`) |
 | `outlet_extrapolation` | Transmissive: the exterior state is the solution translated from inside the domain | |
 | `farfield` | Characteristic far field for a free stream: the outgoing Riemann invariant comes from the interior, the incoming one from the free stream, so waves leave and the boundary works for inflow, outflow and tangential flow alike (single gases) | `u` (a vector), `p`, `T` (free stream) |
@@ -699,6 +699,7 @@ of the case's types, and the key catalog says which types take each key
 | `balance` | (inlets, mixtures) Species taking `1 - sum` of the listed fractions |
 | `Z`, `C` | (inlets, `gas = "flamelet"`) Mixture fraction and progress variable of the inflow; `C = "burnt"` takes the table's burnt value at `Z` |
 | `average` | (`outlet_pressure`) `true`: shift the pressure of subsonic faces so that its area average over the boundary is `p`, which may then depend on `t` only (default `false`; not with `nscbc` or mixtures) |
+| `convective` | (`outlet_pressure` with `nscbc`) A table: the incoming acoustic wave is convected out at `speed` instead of taking the transverse terms ([below](#convective-outflow-convective)) |
 | `backflow` | (`outlet_pressure`) A table: flow that re-enters comes in along the inward normal from a reservoir at the back pressure and the stagnation temperature `T`, with the composition `X` or `Y` (gas mixtures) ([below](#re-entering-flow-backflow)) |
 
 Types renamed in 0.9.0 and removed in 0.10.0 (`mallard input upgrade` rewrites
@@ -838,6 +839,30 @@ restart files carry them, so a restarted run reproduces an uninterrupted one
 bitwise, also on a different number of ranks (restart files older than
 version 4 start them afresh from the solution). Guide:
 [`nscbc`](guide/boundary_conditions.md#nscbc-characteristic-boundaries).
+
+### Convective outflow (`convective`)
+
+A `convective` table on an `outlet_pressure` with `nscbc` convects each
+face's incoming acoustic wave `p - rho c u_n` out of the domain at `speed`
+(`dw/dt + speed dw/dn = -K (p - p_target)`, the normal derivative from the
+boundary cell) instead of relaxing it with the transverse terms, so that
+eddies crossing the outlet at that speed leave with their pressure.
+`nscbc`'s `L` and `sigma` still set `K`; `beta` does not apply.
+
+| Key | Description |
+|---|---|
+| `speed` | Speed [m/s] at which structures cross the outlet, positive (required) |
+
+```toml
+[[boundaries]]
+name = "right"
+type = "outlet_pressure"
+p = 101325.0
+nscbc = { L = 0.1 }
+convective = { speed = 10.0 }
+```
+
+Guide: [`convective`](guide/boundary_conditions.md#convective-convective-outflow).
 
 ### Re-entering flow (`backflow`)
 

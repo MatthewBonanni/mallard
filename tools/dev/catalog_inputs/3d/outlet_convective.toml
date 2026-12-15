@@ -1,0 +1,51 @@
+# For the key catalog only (tools/dev/input_catalog.py): a characteristic
+# outlet that convects its incoming acoustic wave out.
+
+[run]
+n_steps = 1
+
+[mesh]
+type = "cartesian"
+Nx = 8
+Ny = 4
+Nz = 2
+Lz = 0.5
+Lx = 2.0
+Ly = 1.0
+
+[[periodic]]
+zones = ["back", "front"]
+
+[initialize]
+p = 101325.0
+T = 300.0
+u = [20.0, 0.0, 0.0]
+
+[physics]
+type = "euler"
+gamma = 1.4
+p_ref = 101325.0
+T_ref = 300.0
+rho_ref = 1.177
+
+[[boundaries]]
+name = "left"
+type = "inlet_state"
+u = [20.0, 0.0, 0.0]
+p = 101325.0
+T = 300.0
+
+[[boundaries]]
+name = "right"
+type = "outlet_pressure"
+p = 101325.0
+nscbc = { L = 2.0 }
+convective = { speed = 20.0 }
+
+[[boundaries]]
+name = "bottom"
+type = "symmetry"
+
+[[boundaries]]
+name = "top"
+type = "symmetry"

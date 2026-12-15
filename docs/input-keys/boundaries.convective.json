@@ -1,0 +1,14 @@
+{
+ "description": "(`outlet_pressure` with `nscbc`) A table: the incoming acoustic wave is convected out at `speed` instead of taking the transverse terms ([below](docs/input.md#convective-outflow-convective))",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#boundaries",
+ "form": "table",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/outlet_convective.toml",
+  "tools/dev/catalog_inputs/3d/outlet_convective.toml"
+ ],
+ "when": "type = \"outlet_pressure\""
+}

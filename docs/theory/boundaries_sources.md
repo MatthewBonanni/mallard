@@ -310,6 +310,24 @@ boundary). $\beta$ = `beta` defaults to the local Mach number (capped at
 terms) and on outlet faces with backflow; faces at the edge of the boundary
 (sharing a node with a wall) get none.
 
+An outlet with `convective` (speed $U_c$ = `convective.speed`) replaces the
+transverse terms by the convection of $w^-$ out of the domain, the
+Orlanski-type condition on the incoming wave:
+
+$$
+\begin{equation}
+\frac{\partial w^-}{\partial t} + U_c\,\frac{\partial w^-}{\partial n} = -K\,(p_f - p_t), \qquad
+w^-_f \leftarrow \frac{w^-_f - \Delta t\,K\,(p_f - p_t) + a\,w^-_c}{1 + a}, \quad a = \frac{U_c\,\Delta t}{h},
+\label{eq:characteristic-convective}
+\end{equation}
+$$
+
+with $w^-_c = p_c - Z\,u_{n,c}$ of the boundary cell's state and $h$ the
+distance from its centroid to the face along $\mathbf{n}$; the implicit
+convective term keeps the update stable for any $a$. A structure that
+crosses the outlet at $U_c$ carries its own $w^-$ through the face instead
+of meeting the target's.
+
 The exterior state for the Riemann solver (`characteristic_W`) combines
 the outgoing wave of the interior face state with the face's incoming
 wave:

@@ -114,7 +114,11 @@ struct CharacteristicTransverseFunctor {
  *          dw-/dt = K rho c (u_n - u_n,t) - rho c du_n,t/dt - beta T-    (inlet_state)
  *          dw-/dt = K rho c (u_n + G R T / p) - beta T-        (mass-flow inlets)
  *          dw-/dt = -K (p - p_s(u_n)) - beta T-                (stagnation inlets)
- *        with K = sigma c (1 - M^2) / L (K dt capped at 1). G R T / p is the
+ *          dw-/dt + U_c dw-/dn = -K (p - p_t)          (outlets with convective)
+ *        with K = sigma c (1 - M^2) / L (K dt capped at 1). A convective
+ *        outlet convects w- out at the speed U_c, its normal derivative the
+ *        difference to the boundary cell's w- over the cell's distance from
+ *        the face, taken implicitly in the face's w- (stable at any U_c dt). G R T / p is the
  *        inflow speed of mass flux G at the face's pressure; p_s(u_n) is the
  *        pressure on the isentrope of (T0, p0) at the face's speed along the
  *        inlet's direction, so that the stagnation pressure relaxes toward p0
@@ -142,6 +146,11 @@ struct CharacteristicStateFunctor {
     const rtype * dt_device = nullptr;  // the step's dt on the device, inside a step graph
     Kokkos::View<rtype *[2]> state_start;  // error control: char_state at the step's start
     const rtype * accepted = nullptr;      // error control: the previous try was accepted (device)
+    // Convective outlets: the boundary cell's [rho, u, p] and its distance from the face
+    Kokkos::View<int32_t *[2]> cells_of_face;
+    Kokkos::View<rtype *[N_CONSERVATIVE]> W_cells;
+    Kokkos::View<rtype *[N_DIM]> face_coords;
+    Kokkos::View<rtype *[N_DIM]> cell_coords;
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t k) const {
@@ -243,7 +252,20 @@ struct CharacteristicStateFunctor {
                                                              : bc.relax[Relax::BETA];
         const rtype T_in = boundaries.char_transverse(k, 0) + c2 * boundaries.char_transverse(k, 1) -
                            c * boundaries.char_transverse(k, 2);
-        w_in += dt * (relaxation - beta * T_in);
+        const rtype U_c = inlet ? 0.0_r : bc.relax[Relax::CONVECTIVE];
+        if (U_c > 0.0_r) {
+            // dw-/dt + U_c dw-/dn = -K (p - p_t): dw-/dn from the boundary cell's w-, implicit in the face's
+            const int32_t c0 = cells_of_face(f, 0);
+            rtype h = 0.0_r, u_n_c = 0.0_r;
+            FOR_I_DIM {
+                h += (face_coords(f, i) - cell_coords(c0, i)) * n[i];
+                u_n_c += W_cells(c0, 1 + i) * n[i];
+            }
+            const rtype a = dt * U_c / h;
+            w_in = (w_in + dt * relaxation + a * (W_cells(c0, E) - Z * u_n_c)) / (1.0_r + a);
+        } else {
+            w_in += dt * (relaxation - beta * T_in);
+        }
         // A target that varies in time carries its own incoming wave, -Z du_n,t (Guezennec & Poinsot 2009)
         if (inlet_state) w_in -= Z * dot<N_DIM>(du_target, n);
         boundaries.char_state(k, 0) = 0.5_r * (w_out + w_in);

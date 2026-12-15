@@ -435,6 +435,14 @@ TEST(ErrorMessages, BoundaryOptionsThatDontComposeNameBoth) {
                  {".backflow.T: missing; backflow needs T", "#backflow-re-entering-flow"});
     expect_parts(error("type = \"outlet_extrapolation\"\nbackflow = { T = 1.0 }\n"),
                  {"`backflow` doesn't apply to `outlet_extrapolation`", "Use `outlet_pressure`"});
+    expect_parts(error("type = \"outlet_pressure\"\np = 1.0\nconvective = { speed = 1.0 }\n"),
+                 {".convective: needs nscbc", "Add nscbc = { L = ... }", "#convective-convective-outflow"});
+    expect_parts(error("type = \"outlet_pressure\"\np = 1.0\nnscbc = { L = 1.0, beta = 0.5 }\nconvective = { speed = 1.0 }\n"),
+                 {".nscbc.beta: doesn't apply with convective", "Remove beta"});
+    expect_parts(error("type = \"outlet_pressure\"\np = 1.0\nnscbc = { L = 1.0 }\nconvective = { }\n"),
+                 {".convective.speed: missing; convective needs speed"});
+    expect_parts(error("type = \"outlet_pressure\"\np = 1.0\nnscbc = { L = 1.0 }\nconvective = { speed = -1.0 }\n"),
+                 {".convective.speed: must be positive"});
     expect_parts(error("type = \"outlet_mass_flow\"\nmass_flux = " + u + "\n"),
                  {".mass_flux: is the mass flux out of the domain across each face, a number", "#outlet_mass_flow"});
     expect_parts(error("type = \"outlet_mass_flow\"\nmass_flux = 1.0\nmdot = 1.0\n"),
