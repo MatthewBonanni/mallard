@@ -649,17 +649,14 @@ struct BoundaryData {
             bc.transpiration_W(W_i, n, th_i[0], gamma_b, rtype(blown ? inflow_gas_constant(i_bc) : 0.0), W_t);
             th_t[0] = gamma_b;
             th_t[1] = blown ? bc_thermo(i_bc, 1) : th_i[1];
-        } else if (face_state_index(i_face) >= 0) {
-            for (uint8_t i = 0; i < N_DIM + 2; i++) W_t[i] = face_state(face_state_index(i_face), i);
-            th_t[0] = bc_thermo(i_bc, 0);
-            th_t[1] = bc_thermo(i_bc, 1);
         } else {
-            if (const int32_t k = face_state_index(i_face); k >= 0) {
+            const int32_t k = face_state_index(i_face);
+            if (k >= 0) {
                 for (uint8_t i = 0; i < N_DIM + 2; i++) W_t[i] = face_state(k, i);
             } else {
                 bc.ghost_W(W_i, n, th_i[0], R, viscous, W_t, false);
             }
-            if (bc.type == BoundaryType::INLET_STATE && !characteristic) {
+            if (k >= 0 || (bc.type == BoundaryType::INLET_STATE && !characteristic)) {
                 th_t[0] = bc_thermo(i_bc, 0);
                 th_t[1] = bc_thermo(i_bc, 1);
             } else {
