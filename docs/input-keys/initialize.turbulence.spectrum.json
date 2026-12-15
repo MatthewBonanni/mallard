@@ -18,6 +18,7 @@
  },
  "set_in": [
   "examples/droplet_turbulence/input.toml",
+  "examples/particle_clustering/input.toml",
   "examples/turbulent_hot_spot_2d/input.toml",
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ],
