@@ -24,6 +24,7 @@
 #include "distribution.h"
 #include "face_reconstruction.h"
 #include "gated.h"
+#include "les.h"
 #include "log.h"
 #include "mesh.h"
 #include "liquid_library.h"
@@ -113,6 +114,7 @@ constexpr int MAX_BOUNCES = 8;
 
 const std::string SOLID_DOCS = "docs/guide/particles.md#solid-particles";
 const std::string COUPLING_DOCS = "docs/guide/particles.md#two-way-coupling";
+const std::string DISPERSION_DOCS = "docs/guide/particles.md#subgrid-dispersion";
 
 /** @brief A vector of N_DIM components of [particles]. */
 std::vector<rtype> read_vector(const Input & table, const std::string & key, const Dimension & dimension) {
@@ -537,6 +539,42 @@ Particles::Start Particles::read_settings(const Input & input, region::Regions &
     start.first_quantity = is_droplet ? N_DIM + particles::Droplet::N_VALUES
                                     : is_solid ? 2 * N_DIM + (heated ? 1 : 0)
                                                : N_DIM;
+    // Subgrid dispersion of the seeds, the injectors' default, and of each injector
+    seeds_dispersed = find_value_or<bool>(table, "subgrid_dispersion", false);
+    std::string dispersed_key = seeds_dispersed ? "particles.subgrid_dispersion" : "";
+    size_t dispersed_line = line_of(table, "subgrid_dispersion");
+    if (contains_optional(table, "injectors")) {
+        const auto entries = find_value<std::vector<Input>>(table, "injectors");
+        for (size_t j = 0; j < entries.size(); j++) {
+            if (find_value_or<bool>(entries[j], "subgrid_dispersion", seeds_dispersed) && dispersed_key.empty()) {
+                dispersed_key = "particles.injectors[" + std::to_string(j) + "].subgrid_dispersion";
+                dispersed_line = line_of(entries[j], "subgrid_dispersion");
+            }
+        }
+    }
+    dispersion_column = 0;
+    if (!dispersed_key.empty()) {
+        if (is_solid) {
+            throw InputError(Diagnostic{.key = dispersed_key,
+                                        .line = dispersed_line,
+                                        .message = "is for tracers in this version: inertial particles need the "
+                                                   "subgrid velocity seen along their own paths",
+                                        .fix = "Use type = \"tracer\", or remove subgrid_dispersion",
+                                        .docs = DISPERSION_DOCS});
+        }
+        if (!input.contains("les")) {
+            throw InputError(Diagnostic{.key = dispersed_key,
+                                        .line = dispersed_line,
+                                        .message = "needs an explicit subgrid model: it is driven by the eddy viscosity "
+                                                   "of [les]",
+                                        .fix = "Add [les], or remove subgrid_dispersion",
+                                        .docs = DISPERSION_DOCS});
+        }
+        dispersion_column = start.first_quantity;
+        start.first_quantity += N_DIM + 1;
+        dispersion.seed = find_value_or<uint64_t>(table, "seed", 0);
+        dispersion.Sc_t = static_cast<double>(LES::from_input(input, true).Sc_t);
+    }
     sort_interval = find_value_or<uint64_t>(table, "sort_interval", 10);
     quantities.init(table, regions, start.first_quantity, R > 0.0 || is_droplet);
     probes.init(table, regions, quantities);
@@ -559,6 +597,7 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
                      const Euler * gas, const MixtureModel * mixture, Kokkos::View<rtype **, Kokkos::LayoutRight> gas_scalars,
                      const double t_begin, const double t_end) {
     mesh = std::move(mesh_in);
+    mesh->require_no_polyhedra("[particles]");
     const Input & table = input.at("particles");
     distributed = distribution != nullptr;
     const Start start = read_settings(input, regions, gas, mixture);
@@ -618,6 +657,14 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
     }
     for (uint32_t c = 0; c < n_owned; c++) local_of_global.emplace(global_cell[c], c);
 
+    // Before the injectors read their keys, which would refuse those of droplets first
+    if (is_droplet && table.contains("injectors")) {
+        throw InputError(Diagnostic{.key = "particles.injectors",
+                                    .line = line_of(table, "injectors"),
+                                    .message = "are not available for droplets yet",
+                                    .fix = "Seed the droplets with points or a lattice",
+                                    .docs = DROPLET_DOCS});
+    }
     n_props = is_solid ? 2 : 0;
     default_diameter = solid.diameter;
     {
@@ -638,14 +685,8 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
         defaults.weight = weight;
         defaults.temperature_given = T_given;
         defaults.temperature = T_seed;
+        defaults.dispersed = seeds_dispersed;
         injectors.init(table, *mesh, regions, global_cell, distributed, defaults);
-    }
-    if (is_droplet && injects()) {
-        throw InputError(Diagnostic{.key = "particles.injectors",
-                                    .line = line_of(table, "injectors"),
-                                    .message = "are not available for droplets yet",
-                                    .fix = "Seed the droplets with points or a lattice",
-                                    .docs = DROPLET_DOCS});
     }
     const std::vector<Point> points = seed_points(table, injects());
     if (is_solid && !points.empty() && !(solid.diameter > 0.0_r)) {
@@ -666,6 +707,10 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
             FOR_I_DIM new_values.push_back(v_seed[i]);
         }
         if (heated) new_values.push_back(solid.thermal_value(v_seed.data(), T_seed));
+        if (dispersion_column > 0) {
+            FOR_I_DIM new_values.push_back(0.0_r);
+            new_values.push_back(seeds_dispersed ? 1.0_r : 0.0_r);
+        }
         for (uint32_t k = first_quantity; k < width; k++) new_values.push_back(0.0_r);
         for (uint32_t j = 0; j < n_aux; j++) new_values.push_back(static_cast<rtype>(quantities.initial_aux(j)));
         if (is_solid) {
@@ -674,6 +719,7 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
         }
     };
     std::array<uint64_t, 4> removed_before{0, 0, 0, 0};
+    uint64_t draws_before = 0;
     const auto find_array = [&](const char * name) -> const std::vector<double> * {
         if (!restart) return nullptr;
         for (const auto & [key, values] : *restart) {
@@ -726,6 +772,15 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
                            !restored_DE || restored_DE->size() != n_restored)) {
             throw std::runtime_error("particles: the restart file's droplet arrays are inconsistent.");
         }
+        // Subgrid velocities continue; particles of a file without them start at rest, the seeds' setting
+        const std::vector<double> * restored_usgs = dispersion_column > 0 ? find_array("PARTICLE_U_SGS") : nullptr;
+        const std::vector<double> * restored_dispersed = restored_usgs ? find_array("PARTICLE_SGS") : nullptr;
+        const std::vector<double> * restored_draws = restored_usgs ? find_array("PARTICLE_SGS_DRAWS") : nullptr;
+        if (restored_usgs && (restored_usgs->size() != N_DIM * n_restored || !restored_dispersed ||
+                              restored_dispersed->size() != n_restored || !restored_draws || restored_draws->size() != 1)) {
+            throw std::runtime_error("particles: the restart file's subgrid velocities are inconsistent.");
+        }
+        if (restored_draws) draws_before = static_cast<uint64_t>((*restored_draws)[0]);
         // Quantities the file has continue; others start afresh
         std::vector<const std::vector<double> *> restored_q(quantities.size(), nullptr);
         for (uint32_t q = 0; q < quantities.size(); q++) {
@@ -787,6 +842,12 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
                 new_values[at + 2 * N_DIM] = static_cast<rtype>((*restored_E)[k]);
             } else if (restored_T) {
                 new_values[at + 2 * N_DIM] = solid.thermal_value(&new_values[at + N_DIM], static_cast<rtype>((*restored_T)[k]));
+            }
+            if (restored_usgs) {
+                for (size_t d = 0; d < N_DIM; d++) {
+                    new_values[at + dispersion_column + d] = static_cast<rtype>((*restored_usgs)[N_DIM * k + d]);
+                }
+                new_values[at + dispersion_column + N_DIM] = static_cast<rtype>((*restored_dispersed)[k]);
             }
             if (restored_d) new_values[at + width + n_aux] = static_cast<rtype>((*restored_d)[k]);
             if (restored_w) new_values[at + width + n_aux + 1] = static_cast<rtype>((*restored_w)[k]);
@@ -901,6 +962,13 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
         deposition.init(*mesh, walker, global_cell, capacity, 0, N_CONSERVATIVE, deposition_width, distributed);
     }
     if (is_droplet) work = Kokkos::View<double **, Kokkos::LayoutRight>("particle_work", capacity, droplet.gas.n_species);
+    if (dispersion_column > 0) {
+        dispersion_rates = Kokkos::View<rtype **, Kokkos::LayoutRight>("particle_dispersion_rates", capacity, 2 * N_DIM);
+        dispersion_draws = Kokkos::View<uint64_t>("particle_dispersion_draws");
+        h_dispersion_draws = mirrors(dispersion_draws);
+        h_dispersion_draws() = draws_before;
+        Kokkos::deep_copy(dispersion_draws, h_dispersion_draws);
+    }
     h_id = mirrors(id);
     h_cell = mirrors(cell);
     h_x = mirrors(x);
@@ -1037,6 +1105,12 @@ void Particles::velocity(const ParticleView & x_stage, const ParticleView & dxdt
     const auto scratch = work;
     const double d_solid = is_solid ? static_cast<double>(solid.diameter) : Kokkos::Experimental::quiet_NaN_v<double>;
     const double rho_solid = is_solid ? static_cast<double>(solid.density) : Kokkos::Experimental::quiet_NaN_v<double>;
+    const uint32_t dc = dispersion_column;
+    const particles::SubgridDispersion sgs = dispersion;
+    const auto sgs_rates = dispersion_rates;
+    const auto draws = dispersion_draws;
+    const auto mu_t = sgs_coefficients;
+    const auto sgs_delta = sgs_width;
     gated::parallel_for("particle_rhs", capacity, KOKKOS_LAMBDA(const uint32_t s) {
         rtype * rate = dxdt.data() + size_t(w) * s;
         if (ids(s) == EMPTY) {
@@ -1061,23 +1135,47 @@ void Particles::velocity(const ParticleView & x_stage, const ParticleView & dxdt
             rtype out[N_CONSERVATIVE];
             if (drops) {
                 const rtype * Yc = &Y(pc(s), 0);
-                drop.rates(Ws, G, Yc, values + N_DIM, step_dt, first_stage, start.data() + size_t(n_start) * s, rate,
-                           &scratch(s, 0));
+                drop.rates(Ws, G, Yc, values, values + N_DIM, step_dt, first_stage,
+                           start.data() + size_t(n_start) * s, rate, &scratch(s, 0));
                 drop.velocity(values + N_DIM, v);
                 Tp = drop.temperature(values + N_DIM);
                 T_gas = drop.gas_temperature(Ws, Yc);
                 d = drop.diameter_of(static_cast<double>(values[N_DIM + particles::Droplet::MASS]), Tp);
-                if (two) drop.exchange(values + N_DIM, rate, out);
+                if (two) drop.exchange(values, values + N_DIM, rate, out);
             } else {
-                sphere.rates(Ws, G, values + N_DIM, step_dt, first_stage, start.data() + size_t(n_start) * s, rate);
+                sphere.rates(Ws, G, values, values + N_DIM, step_dt, first_stage, start.data() + size_t(n_start) * s,
+                             rate);
                 FOR_I_DIM v[i] = values[N_DIM + i];
                 d = static_cast<double>(sphere.diameter);
                 if (heat) Tp = static_cast<double>(sphere.temperature(values + N_DIM));
-                if (two) sphere.exchange(values + N_DIM, rate, out);
+                if (two) sphere.exchange(values, values + N_DIM, rate, out);
             }
             if (two) FOR_I_CONSERVATIVE sources(s, i) = static_cast<double>(parcel * out[i]);
         } else {
             FOR_I_DIM v[i] = Ws[1 + i];
+            if (dc > 0) {
+                const bool dispersed = values[dc + N_DIM] != 0.0_r;
+                // The subgrid velocity's and displacement's rates of the whole step, from its start
+                if (dispersed && first_stage) {
+                    const uint32_t c = pc(s);
+                    const double h = static_cast<double>(dt_device ? *dt_device : dt);
+                    double sigma2, T, z[2 * N_DIM], u0[N_DIM], u1[N_DIM], dx[N_DIM];
+                    sgs.scales(static_cast<double>(mu_t(c, 0)) / static_cast<double>(W(c, 0)),
+                               static_cast<double>(sgs_delta(c)), sigma2, T);
+                    sgs.normals(ids(s), draws(), z);
+                    FOR_I_DIM u0[i] = static_cast<double>(values[dc + i]);
+                    particles::SubgridDispersion::advance(sigma2, T, h, u0, z, u1, dx);
+                    FOR_I_DIM {
+                        sgs_rates(s, i) = h > 0.0 ? static_cast<rtype>(dx[i] / h) : 0.0_r;
+                        sgs_rates(s, N_DIM + i) = h > 0.0 ? static_cast<rtype>((u1[i] - u0[i]) / h) : 0.0_r;
+                    }
+                }
+                FOR_I_DIM {
+                    if (dispersed) v[i] += sgs_rates(s, i);
+                    rate[dc + i] = dispersed ? sgs_rates(s, N_DIM + i) : 0.0_r;
+                }
+                rate[dc + N_DIM] = 0.0_r;
+            }
             FOR_I_DIM rate[i] = v[i];
         }
         if (q.size() == 0) return;
@@ -1090,6 +1188,14 @@ void Particles::velocity(const ParticleView & x_stage, const ParticleView & dxdt
         q.fill(vars, values, row, rate);
         if (observe) q.observe(vars, t, row);
     });
+    if (first_stage && dc > 0) {
+        gated::parallel_for("particle_dispersion_draw", 1, KOKKOS_LAMBDA(const int) { draws() += 1; });
+    }
+}
+
+void Particles::set_subgrid(Kokkos::View<rtype *[3]> coefficients, Kokkos::View<rtype *> filter_width) {
+    sgs_coefficients = coefficients;
+    sgs_width = filter_width;
 }
 
 void Particles::couple(const ParticleView & x_stage, const State & rhs,
@@ -1213,18 +1319,19 @@ void Particles::fields(Kokkos::View<rtype *[N_CONSERVATIVE]> W, FaceReconstructi
         particles::Solid sphere = shared;
         sphere.diameter = prop(s, 0);
         const rtype parcel = prop(s, 1);
-        const rtype * y = xs.data() + size_t(w) * s + N_DIM;
+        const rtype * position = xs.data() + size_t(w) * s;
+        const rtype * y = position + N_DIM;
         rtype Ws[N_CONSERVATIVE], G[N_CONSERVATIVE * N_DIM] = {}, start[MAX_START], rate[2 * N_DIM + 2], o[N_CONSERVATIVE];
         FOR_I_CONSERVATIVE Ws[i] = Wp(s, i);
         if (read_gradients) {
             FOR_I_CONSERVATIVE for (uint8_t d = 0; d < N_DIM; d++) G[i * N_DIM + d] = gradients(pc(s), i, d);
         }
         if (drops) {
-            drop.rates(Ws, G, &Y(pc(s), 0), y, 0.0_r, true, start, rate, &scratch(s, 0));
-            drop.exchange(y, rate, o);
+            drop.rates(Ws, G, &Y(pc(s), 0), position, y, 0.0_r, true, start, rate, &scratch(s, 0));
+            drop.exchange(position, y, rate, o);
         } else {
-            sphere.rates(Ws, G, y, 0.0_r, true, start, rate);
-            sphere.exchange(y, rate, o);
+            sphere.rates(Ws, G, position, y, 0.0_r, true, start, rate);
+            sphere.exchange(position, y, rate, o);
         }
         FOR_I_CONSERVATIVE values(s, i) = static_cast<double>(parcel * o[i]);
     });
@@ -1455,7 +1562,7 @@ void Particles::conditional_values(const Kokkos::View<int32_t *> & codes, const 
                 rtype * Ys = &Y(s, 0);
                 for (uint32_t k = 0; k < n_species; k++) Ys[k] = sampler.rhoY(c, k) / W[0];
                 own[particles::COND_MDOT] =
-                    drop.transfer(W, G, Ys, v, Kokkos::fmin(Tp, drop.liquid.critical_temperature), M, &scratch(s, 0)).mdot;
+                    drop.transfer(W, G, Ys, y, v, Kokkos::fmin(Tp, drop.liquid.critical_temperature), M, &scratch(s, 0)).mdot;
             }
         } else if (inertia) {
             const double d = static_cast<double>(prop(s, 0));
@@ -1858,6 +1965,7 @@ void Particles::stage_output() {
     if (aux.span() > 0) copy_to_pinned(mirrors, h_aux, aux);
     if (props.span() > 0) copy_to_pinned(mirrors, h_props, props);
     copy_to_pinned(mirrors, h_removed, n_removed);
+    if (dispersion_column > 0) copy_to_pinned(mirrors, h_dispersion_draws, dispersion_draws);
     injectors.stage_output(mirrors);
 }
 
@@ -1886,7 +1994,7 @@ RestartArrays Particles::restart_arrays() const {
     std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return all[WIDTH * a] < all[WIDTH * b]; });
     std::vector<double> ids(n), cells(n), xs(N_DIM * n), vs(is_solid ? N_DIM * n : 0), Ts(heated || is_droplet ? n : 0),
         Es(solid.energy_state || is_droplet ? n : 0), ds(is_solid ? n : 0), ws(is_solid ? n : 0), Ps(is_droplet ? N_DIM * n : 0),
-        Ms(is_droplet ? n : 0);
+        Ms(is_droplet ? n : 0), us(dispersion_column > 0 ? N_DIM * n : 0), dispersed(dispersion_column > 0 ? n : 0);
     std::vector<std::vector<double>> qs(quantities.size(), std::vector<double>(n));
     for (size_t k = 0; k < n; k++) {
         const double * p = all.data() + WIDTH * order[k];
@@ -1916,6 +2024,10 @@ RestartArrays Particles::restart_arrays() const {
             Ts[k] = static_cast<double>(solid.temperature(y));
             if (solid.energy_state) Es[k] = p[2 + 2 * N_DIM];
         }
+        if (dispersion_column > 0) {
+            for (size_t d = 0; d < N_DIM; d++) us[N_DIM * k + d] = p[2 + dispersion_column + d];
+            dispersed[k] = p[2 + dispersion_column + N_DIM];
+        }
         for (uint32_t q = 0; q < quantities.size(); q++) {
             const particles::QuantitySpec & spec = quantities.spec(q);
             const bool integrated = spec.kind == particles::Accumulate::INTEGRAL ||
@@ -1939,6 +2051,11 @@ RestartArrays Particles::restart_arrays() const {
     if (is_droplet) {
         arrays.emplace_back("PARTICLE_P", std::move(Ps));
         arrays.emplace_back("PARTICLE_M", std::move(Ms));
+    }
+    if (dispersion_column > 0) {
+        arrays.emplace_back("PARTICLE_U_SGS", std::move(us));
+        arrays.emplace_back("PARTICLE_SGS", std::move(dispersed));
+        arrays.emplace_back("PARTICLE_SGS_DRAWS", std::vector<double>{static_cast<double>(h_dispersion_draws())});
     }
     for (uint32_t q = 0; q < quantities.size(); q++) {
         arrays.emplace_back("PARTICLE_Q_" + quantities.names()[q], std::move(qs[q]));
@@ -1984,6 +2101,15 @@ std::vector<std::pair<std::string, std::string>> Particles::settings() const {
         lines.emplace_back(is_droplet ? "Droplets" : "Solid particles", solid_text);
         if (!liquid_tables.empty()) lines.emplace_back("Liquid tables", liquid_tables);
     }
+    if (dispersion_column > 0) {
+        std::string who = seeds_dispersed ? "seeds" : "";
+        for (const auto & info : injectors.info()) {
+            if (info.dispersed) who += (who.empty() ? "" : ", ") + info.name;
+        }
+        lines.emplace_back("Subgrid dispersion", "Langevin subgrid velocity of the eddy viscosity's subgrid energy (C_k " +
+                                                     logging::real(particles::SubgridDispersion::C_K) + ", Sc_t " +
+                                                     logging::real(dispersion.Sc_t) + ") for " + who);
+    }
     for (const auto & q : quantities.summary()) lines.emplace_back("Particle quantity", q);
     for (const auto & p : probes.summary()) lines.emplace_back("Particle probe", p);
     for (const auto & c : crossings) {
@@ -2023,6 +2149,7 @@ particles::InjectionTarget Particles::injection_target() const {
     target.heated = heated;
     target.sphere = solid;
     target.first_quantity = width - quantities.n_integrated();
+    target.dispersion = dispersion_column;
     target.at_gas = at_gas;
     return target;
 }

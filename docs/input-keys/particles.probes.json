@@ -8,6 +8,8 @@
  "form": "array",
  "set_in": [
   "examples/ash_plume/input.toml",
+  "examples/cad_regions/input.toml",
+  "examples/couette_dispersion/input.toml",
   "examples/droplet_turbulence/input.toml",
   "examples/flash_boiling/input.toml",
   "examples/methane_spray/input.toml",

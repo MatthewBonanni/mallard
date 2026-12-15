@@ -1,0 +1,12 @@
+{
+ "default": "0.1",
+ "description": "The cost of a particle relative to a cell in the partition of a run that restarts from a file with particles (default `0.1`, measured on CPUs: a particle's drag, walk and migration cost a tenth of a cell's step): each particle adds this many cells' weight to its cell, up to 1/32 of the average rank's weight, so that a dense spray spreads over the ranks; `0` weighs cells alone. Results are the same bit for bit ([details](docs/guide/parallel.md#particles))",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#parallel",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/mesh_file.toml"
+ ],
+ "type": "number"
+}
