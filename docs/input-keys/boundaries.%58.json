@@ -15,6 +15,7 @@
   "examples/premixed_flame/ch4/input.toml",
   "examples/premixed_flame/input.toml",
   "examples/reactive_shock_tube/input.toml",
+  "tools/dev/catalog_inputs/2d/mixture_backflow.toml",
   "tools/dev/catalog_inputs/2d/mixture_sponges.toml"
  ],
  "when": "type = \"inlet_state\", \"inlet_stagnation\" or \"inlet_mass_flow\""

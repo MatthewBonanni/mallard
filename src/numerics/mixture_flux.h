@@ -460,7 +460,9 @@ struct SpeciesSlotFunctor {
         const int32_t i_bc = boundaries.face_bc(f);
         const int32_t image_face = boundaries.face_image_face(f);
         const int32_t image = boundaries.face_image(f);
-        if (boundaries.bcs(i_bc).prescribes_composition()) {
+        const BoundaryCondition & bc = boundaries.bcs(i_bc);
+        // Outlets with BACKFLOW: flow that re-enters carries the condition's composition
+        if (bc.prescribes_composition() || bc.has(BoundaryCondition::BACKFLOW)) {
             for (uint8_t q = 0; q < nq; q++) out[q] = boundaries.bc_Y(i_bc, k);
             return;
         }

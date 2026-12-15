@@ -668,7 +668,7 @@ type that takes them; which options each type takes is the guide's
 | `inlet_state` | The full inflow state: exact for supersonic inflow; for subsonic inflow it also fixes `p` and reflects acoustic waves, unless `nscbc` | `u` (a vector, or a speed along `direction`, default the inward normal), `p`, `T`; `X` or `Y` for mixtures (numbers or expressions, with an optional `balance` species as in `[initialize]`), `Z` and `C` with `gas = "flamelet"` (numbers or expressions; `C = "burnt"` for the table's burnt value at `Z`); options `nscbc` (below) and, with it, `turbulence` or `precursor` (below; with `precursor` no `u`) |
 | `inlet_stagnation` | Subsonic inflow at stagnation pressure `p0` and temperature `T0`, for nozzles, ducts and intakes where the mass flow is part of the solution: the outgoing Riemann invariant of the interior sets the speed, and the state lies on the isentrope through (`T0`, `p0`) with `h(T) + |u|^2 / 2 = h(T0)`, with the mixture's own `h(T)` and `s(T, p)` for thermally perfect gases. An interior above `p0` sees the stagnation state at rest; supersonic inflow keeps the interior speed. See [docs/design/inlets.md](design/inlets.md) | `p0`, `T0`, `direction` (flow direction: numbers or expressions of `x`, `y`, `z`, `t`, into the domain at every face and time; default the inward normal of each face), `X` or `Y` for mixtures, `Z` and `C` with `gas = "flamelet"` (as `inlet_state`); option `nscbc` (below) |
 | `inlet_mass_flow` | Subsonic inflow at a given mass flux and temperature: the outgoing acoustic wave of the interior sets the pressure, the density follows, and the face flux is the physical flux of that state, so the mass entering is exactly the target whatever the inlet density | `T`; `mass_flux` (`rho u` into the domain [kg/(m^2 s)]: a number or expression, or a vector `m`, which flows along `m / |m|` with `m . n_in` at each face) or `mdot` (the total over the entry's faces [kg/s; per unit depth in 2D, per radian in axisymmetric runs]: a number or an expression of `t`, non-negative) with an optional `profile` (expression of `x`, `y`, `z`, `t`, non-negative, default uniform) shaping it along the inlet, rescaled to `mdot` at every stage; `direction` (numbers or expressions of `x`, `y`, `z`, `t`, into the domain at every face and time; default the inward normal of each face; not with a `mass_flux` vector); `X` or `Y` for mixtures, `Z` and `C` with `gas = "flamelet"` (as `inlet_state`); option `nscbc` (below) |
-| `outlet_pressure` | Outlet: imposes `p` on subsonic faces, keeping the interior temperature and velocity; supersonic faces take the interior state | `p`; options `average` (`true`: on subsonic faces, shift the local pressure so that its area average over the boundary equals `p`, preserving the transverse profile, for mixed subsonic/supersonic outflow; `p` then may depend on `t` only; default `false`; not with mixtures) or `nscbc` (below) |
+| `outlet_pressure` | Outlet: imposes `p` on subsonic faces, keeping the interior temperature and velocity; supersonic faces take the interior state | `p`; options `average` (`true`: on subsonic faces, shift the local pressure so that its area average over the boundary equals `p`, preserving the transverse profile, for mixed subsonic/supersonic outflow; `p` then may depend on `t` only; default `false`; not with mixtures) or `nscbc` (below), and `backflow` (below) |
 | `outlet_extrapolation` | Transmissive: the exterior state is the solution translated from inside the domain | |
 | `farfield` | Characteristic far field for a free stream: the outgoing Riemann invariant comes from the interior, the incoming one from the free stream, so waves leave and the boundary works for inflow, outflow and tangential flow alike (single gases) | `u` (a vector), `p`, `T` (free stream) |
 | `symmetry` | Slip wall / symmetry plane | |
@@ -698,6 +698,7 @@ of the case's types, and the key catalog says which types take each key
 | `balance` | (inlets, mixtures) Species taking `1 - sum` of the listed fractions |
 | `Z`, `C` | (inlets, `gas = "flamelet"`) Mixture fraction and progress variable of the inflow; `C = "burnt"` takes the table's burnt value at `Z` |
 | `average` | (`outlet_pressure`) `true`: shift the pressure of subsonic faces so that its area average over the boundary is `p`, which may then depend on `t` only (default `false`; not with `nscbc` or mixtures) |
+| `backflow` | (`outlet_pressure`) A table: flow that re-enters comes in along the inward normal from a reservoir at the back pressure and the stagnation temperature `T`, with the composition `X` or `Y` (gas mixtures) ([below](#re-entering-flow-backflow)) |
 
 Types renamed in 0.9.0 and removed in 0.10.0 (`mallard input upgrade` rewrites
 them): `upt` is `inlet_state`, `p_out` `outlet_pressure`,
@@ -836,6 +837,35 @@ restart files carry them, so a restarted run reproduces an uninterrupted one
 bitwise, also on a different number of ranks (restart files older than
 version 4 start them afresh from the solution). Guide:
 [`nscbc`](guide/boundary_conditions.md#nscbc-characteristic-boundaries).
+
+### Re-entering flow (`backflow`)
+
+A `backflow` table on `outlet_pressure` sets the flow that re-enters through
+it, where the interior flows into the domain: it comes in along the inward
+normal from a reservoir at rest at the back pressure `p` (with `average`, the
+face's shifted pressure) and the stagnation temperature `T`, at the speed at
+which its pressure meets the interior's outgoing acoustic wave; with `nscbc`,
+the incoming acoustic wave sets pressure and normal velocity, and the flow
+re-enters at the stagnation temperature `T` along the normal. Faces where the
+flow leaves are unchanged. With gas mixtures the flow that re-enters has the
+composition `X` or `Y`, and species fluxes take it where a face's mass flux
+enters and the interior's where it leaves.
+
+| Key | Description |
+|---|---|
+| `T` | Stagnation temperature [K] of the flow that re-enters (required) |
+| `X`, `Y` | (gas mixtures) Composition of the flow that re-enters: a table of mole (`X`) or mass (`Y`) fractions by species, normalized; one of them is required with species mixtures; constants only. Flamelet gases take `Z` and `C` instead, as at inlets (default 0) |
+| `balance` | Not taken here: the flow that re-enters has one composition, given in full by `X` or `Y` |
+
+```toml
+[[boundaries]]
+name = "right"
+type = "outlet_pressure"
+p = 101325.0
+backflow = { T = 300.0 }
+```
+
+Guide: [`backflow`](guide/boundary_conditions.md#backflow-re-entering-flow).
 
 ### Wall models (`wall_model`)
 

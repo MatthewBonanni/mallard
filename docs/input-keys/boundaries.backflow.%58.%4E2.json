@@ -1,0 +1,12 @@
+{
+ "description": "(gas mixtures) Composition of the flow that re-enters: a table of mole (`X`) or mass (`Y`) fractions by species, normalized; one of them is required with species mixtures; constants only. Flamelet gases take `Z` and `C` instead, as at inlets (default 0)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#re-entering-flow-backflow",
+ "required": true,
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/mixture_backflow.toml"
+ ],
+ "type": "number"
+}

@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <map>
@@ -326,4 +327,97 @@ TEST(BoundaryTypesTest, AveragePressureOfTFollowsTheTarget) {
     const auto fixed = final_state(channel(inflow, "type = \"outlet_pressure\"\naverage = true\np = 1.0\n",
                                            "type = \"symmetry\"\n", "type = \"symmetry\"\n", "euler", run, init));
     EXPECT_LT(max_difference(averaged, local), 0.15 * max_difference(averaged, fixed));
+}
+
+// Where flow re-enters an outlet with backflow, the ghost comes from a
+// reservoir at the back pressure and backflow.T along the inward normal: its
+// stagnation temperature and pressure are the reservoir's, it has no
+// tangential velocity, and its pressure and normal velocity meet the
+// interior's outgoing acoustic wave, so that a hot and a cold reservoir give
+// nearly the same entering speed. Faces flowing out see the outlet without
+// backflow, bit for bit. Fails if backflow keeps the interior's temperature or
+// tangential velocity, matches the interior's Riemann invariant with the
+// reservoir's sound speed (a hot reservoir then drives an inflow several times
+// faster, a cold one none), applies on outflow faces, or misses average's shift.
+TEST(BoundaryTypesTest, BackflowReentersFromTheReservoir) {
+    constexpr uint8_t E = N_DIM + 1;
+    const rtype gamma = 1.4_r, R = 1.0_r;
+    const double cp = double(gamma * R / (gamma - 1.0_r));
+    rtype n[N_DIM] = {};
+    n[0] = 1.0_r;
+    rtype W_in[N_DIM + 2] = {}, W_out[N_DIM + 2] = {};
+    W_in[0] = W_out[0] = 1.0_r;
+    W_in[1] = -0.1_r;
+    W_out[1] = 0.1_r;
+    W_in[2] = W_out[2] = 0.2_r;
+    W_in[E] = W_out[E] = 0.8_r;
+    for (const bool average : {false, true}) {
+        BoundaryCondition plain;
+        plain.type = BoundaryType::OUTLET_PRESSURE;
+        plain.data[E] = 1.0_r;
+        if (average) {
+            plain.options = BoundaryCondition::AVERAGE;
+            plain.data[0] = 0.25_r;  // the local back pressure is p_i + 0.25 = 1.05
+        }
+        plain.set_dispatch();
+        const double p0 = average ? 1.05 : 1.0;
+        std::vector<double> speeds;
+        for (const rtype T0 : {0.5_r, 2.0_r}) {
+            BoundaryCondition bc = plain;
+            bc.options = static_cast<uint8_t>(bc.options | BoundaryCondition::BACKFLOW);
+            bc.data[1] = T0;
+            bc.set_dispatch();
+            rtype W_g[N_DIM + 2], W_p[N_DIM + 2];
+            bc.ghost_W(W_in, n, gamma, R, false, W_g);
+            const double T = double(W_g[E] / (W_g[0] * R)), V = -double(W_g[1]);
+            EXPECT_GT(V, 0.0) << T0;
+            EXPECT_NEAR(T + 0.5 * V * V / cp, double(T0), roundoff(1e-12)) << T0;
+            EXPECT_NEAR(double(W_g[E]) * std::pow(double(T0) / T, cp / double(R)), p0, roundoff(1e-12)) << T0;
+            for (uint8_t i = 1; i < N_DIM; i++) EXPECT_EQ(W_g[1 + i], 0.0_r) << T0;
+            const double Z = std::sqrt(double(gamma * W_in[E] * W_in[0]));
+            EXPECT_NEAR(double(W_g[E]) - Z * V, double(W_in[E]) + Z * double(W_in[1]), roundoff(1e-12)) << T0;
+            speeds.push_back(V);
+            bc.ghost_W(W_out, n, gamma, R, false, W_g);
+            plain.ghost_W(W_out, n, gamma, R, false, W_p);
+            for (uint8_t i = 0; i < N_DIM + 2; i++) EXPECT_EQ(W_g[i], W_p[i]) << T0;
+        }
+        EXPECT_NEAR(speeds[1] / speeds[0], 1.0, 0.25) << average;
+    }
+}
+
+// Flow entering through an outlet with backflow = { T = 2 } fills the cells
+// at the outlet with gas at that stagnation temperature, through the local,
+// area-averaged and characteristic outlets alike; without backflow it enters
+// at the interior's temperature. Fails if the option is parsed but not
+// applied by one of the three ghost states.
+TEST(BoundaryTypesTest, BackflowFillsTheOutletWithItsTemperature) {
+    const std::string init = "type = \"constant\"\nu = " + vec("-0.2", "0.0") + "\np = 1.0\nT = 1.0\n";
+    const std::string run = "n_steps = 60\ncfl = 0.5\n";
+    auto outlet_temperature = [&](const std::string & right) {
+        Solver solver;
+        solver.init(parse_toml(channel("type = \"outlet_extrapolation\"\n", right, WALL, WALL, "euler", run, init)));
+        solver.run();
+        solver.copy_device_to_host();
+        const Mesh & mesh = *solver.get_mesh();
+        double lo = 1e30, hi = -1e30;
+        for (uint32_t c = 0; c < mesh.n_owned(); c++) {
+            if (mesh.h_cell_coords(c, 0) < 1.8_r) continue;
+            const double rho = double(solver.h_conservatives(c, 0));
+            double ke = 0.0;
+            for (uint8_t i = 0; i < N_DIM; i++) ke += 0.5 * std::pow(double(solver.h_conservatives(c, 1 + i)), 2) / rho;
+            const double p = 0.4 * (double(solver.h_conservatives(c, N_DIM + 1)) - ke);
+            lo = std::min(lo, p / rho);
+            hi = std::max(hi, p / rho);
+        }
+        return std::array<double, 2>{-comm::allreduce(-lo, comm::Op::MAX), comm::allreduce(hi, comm::Op::MAX)};
+    };
+    const std::string backflow = "backflow = { T = 2.0 }\n";
+    for (const std::string & option : {std::string(), std::string("average = true\n"),
+                                       std::string("nscbc = { L = 2.0 }\n")}) {
+        const auto T = outlet_temperature(OUTLET + option + backflow);
+        EXPECT_GT(T[0], 1.9) << option;
+        EXPECT_LT(T[1], 2.05) << option;
+        const auto T_plain = outlet_temperature(OUTLET + option);
+        EXPECT_LT(T_plain[1], 1.1) << option;
+    }
 }
