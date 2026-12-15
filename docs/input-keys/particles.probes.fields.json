@@ -8,7 +8,9 @@
  "set_in": [
   "examples/ash_plume/input.toml",
   "examples/couette_dispersion/input.toml",
+  "examples/droplet_breakup/input.toml",
   "examples/droplet_turbulence/input.toml",
+  "examples/flash_boiling/input.toml",
   "examples/methane_spray/input.toml",
   "examples/particle_cloud/input.toml",
   "examples/particle_vortex/input.toml",
