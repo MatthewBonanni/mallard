@@ -135,6 +135,7 @@ add_library(MallardCore STATIC
     solver/solver_flamelet.cpp
     solver/solver_mixture.cpp
     solver/solver_les.cpp
+    solver/solver_plugin_outputs.cpp
     solver/solver_wall_model.cpp
     solver/solver_rhs.cpp
     solver/solver_convective_flux.cpp
@@ -180,6 +181,7 @@ add_library(MallardCore STATIC
     particles/particle_crossings.cpp
     particles/particle_trajectories.cpp
     particles/particles.cpp
+    plugins/plugins.cpp
 )
 
 target_include_directories(MallardCore PUBLIC
@@ -194,8 +196,10 @@ target_include_directories(MallardCore PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/io
     ${CMAKE_CURRENT_SOURCE_DIR}/parallel
     ${CMAKE_CURRENT_SOURCE_DIR}/particles
+    ${CMAKE_CURRENT_SOURCE_DIR}/plugins
+    ${PROJECT_SOURCE_DIR}/include
 )
-target_link_libraries(MallardCore PUBLIC Kokkos::kokkos Threads::Threads toml11::toml11)
+target_link_libraries(MallardCore PUBLIC Kokkos::kokkos Threads::Threads toml11::toml11 ${CMAKE_DL_LIBS})
 
 # Kokkos computes a View's offset in the common type of its indices: all-int indices
 # wrap it past 2^31 entries, and indices all narrower than int (uint8_t, uint16_t)
@@ -450,7 +454,8 @@ target_sources(MallardCommands PRIVATE signal_main.cpp)
 
 add_executable(mallard main.cpp)
 target_link_libraries(mallard PRIVATE MallardCommands)
-set_target_properties(mallard PROPERTIES OUTPUT_NAME mallard${Mallard_DIM}d)
+# Plugins (include/mallard/plugin.h) link no Kokkos: their Kokkos symbols resolve to the executable's
+set_target_properties(mallard PROPERTIES OUTPUT_NAME mallard${Mallard_DIM}d ENABLE_EXPORTS ON)
 mallard_target_warnings(mallard)
 # The C++ library API (include/mallard), compiled once for libmallard2d/3d and the test suite
 add_library(MallardApi OBJECT api/mallard_api.cpp)

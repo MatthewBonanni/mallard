@@ -846,6 +846,10 @@ jobs:
       - name: C++ API of the install
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: examples/cpp_api/ci.sh ${{ runner.temp }}/mallard ${{ runner.temp }}/cpp_api
+      # A plugin built against the install with find_package(Mallard COMPONENTS plugin2d) runs in mallard -i
+      - name: Plugin of the install
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: examples/plugin/ci.sh ${{ runner.temp }}/mallard ${{ runner.temp }}/plugin
       # The scripts the install wrote: bash and fish complete through them, zsh parses its own
       - name: Shell completion of the install
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -1309,7 +1313,7 @@ jobs:
                 --description "main fails CI after a merge" 2> /dev/null || true
               body=$(printf 'CI fails on main at %s ([run](%s)):\n\n%s\n' "$GITHUB_SHA" "$run" "$failed")
               if [ -n "$open" ]; then gh issue comment "$open" -R "$GITHUB_REPOSITORY" --body "$body"
-              else gh issue create -R "$GITHUB_REPOSITORY" --title "CI fails on main" --label ci-main --body "$body"; fi
+              else gh issue create -R "$GITHUB_REPOSITORY" --title "Nightly CI failures" --label ci-main --body "$body"; fi
             elif [ -n "$open" ] && [ "$GITHUB_EVENT_NAME" = schedule ]; then
               gh issue close "$open" -R "$GITHUB_REPOSITORY" --comment "CI passes on main at $GITHUB_SHA ([run]($run))."
             fi

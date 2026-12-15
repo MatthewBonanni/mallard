@@ -169,11 +169,14 @@ struct BoundaryCondition {
     KOKKOS_INLINE_FUNCTION
     bool has(const Option option) const { return options & option; }
 
-    /** @brief Whether inflow through the boundary carries the condition's own composition (bc_Y). */
+    /**
+     * @brief Whether inflow through the boundary carries the condition's own composition (bc_Y). Gas mixtures reach
+     *        DIRICHLET only through plugins, whose faces have a condition each.
+     */
     KOKKOS_INLINE_FUNCTION
     bool prescribes_composition() const {
         return type == BoundaryType::INLET_STATE || type == BoundaryType::INLET_STAGNATION ||
-               type == BoundaryType::INLET_MASS_FLOW;
+               type == BoundaryType::INLET_MASS_FLOW || type == BoundaryType::DIRICHLET;
     }
 
     /**
@@ -430,7 +433,7 @@ struct BoundaryData {
      * @brief Whether scalar j (the mass fractions, then [gamma, e0]) beyond
      *        a face of condition i_bc is prescribed, and its value: the
      *        composition of inlets other than characteristic ones, whose
-     *        stencils mirror the interior, and the surrogates of inlet_state.
+     *        stencils mirror the interior, and the surrogates of inlet_state and plugin faces.
      */
     KOKKOS_INLINE_FUNCTION
     bool prescribed_scalar(const int32_t i_bc, const uint32_t j, const uint32_t n_species, rtype & value) const {
@@ -440,7 +443,10 @@ struct BoundaryData {
             value = bc_Y(i_bc, j);
             return true;
         }
-        if (bc.type != BoundaryType::INLET_STATE && bc.type != BoundaryType::INLET_MASS_FLOW) return false;
+        if (bc.type != BoundaryType::INLET_STATE && bc.type != BoundaryType::INLET_MASS_FLOW &&
+            bc.type != BoundaryType::DIRICHLET) {
+            return false;
+        }
         value = bc_thermo(i_bc, j - n_species);
         return true;
     }
@@ -544,7 +550,7 @@ struct BoundaryData {
      * @brief Exterior state of a gas mixture on boundary face i_face: W as in
      *        exterior_W (with the interior gamma for subsonic checks), and the
      *        exterior thermodynamic surrogates [gamma, e0]: the image's for
-     *        transmissive faces, the prescribed state's for INLET_STATE, else the
+     *        transmissive faces, the prescribed state's for INLET_STATE and plugin faces, else the
      *        interior's.
      * @param th_i Interior [gamma, e0].
      * @param face_thermo Face [gamma, e0], indexed (face, quadrature point, side, 0/1).
@@ -583,6 +589,10 @@ struct BoundaryData {
             mixture_inflow_W(i_bc, W_i, n, W_t, th_t);
         } else if (!characteristic && bc.has(BoundaryCondition::BACKFLOW) && dot<N_DIM>(W_i + 1, n) < 0.0_r) {
             mixture_backflow_W(i_bc, W_i, n, th_i[0], bc.data[N_DIM + 1], W_t, th_t);
+        } else if (face_state_index(i_face) >= 0) {
+            for (uint8_t i = 0; i < N_DIM + 2; i++) W_t[i] = face_state(face_state_index(i_face), i);
+            th_t[0] = bc_thermo(i_bc, 0);
+            th_t[1] = bc_thermo(i_bc, 1);
         } else {
             bc.ghost_W(W_i, n, th_i[0], R, viscous, W_t, false);
             if (bc.type == BoundaryType::INLET_STATE && !characteristic) {

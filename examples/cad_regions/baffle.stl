@@ -1,0 +1,212 @@
+solid baffle
+  facet normal 0 0 0
+    outer loop
+      vertex 1050 200 -100
+      vertex 1087.33333 240 -100
+      vertex 1087.33333 240 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1050 200 -100
+      vertex 1087.33333 240 100
+      vertex 1050 200 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1087.33333 240 -100
+      vertex 1119.33333 280 -100
+      vertex 1119.33333 280 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1087.33333 240 -100
+      vertex 1119.33333 280 100
+      vertex 1087.33333 240 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1119.33333 280 -100
+      vertex 1146 320 -100
+      vertex 1146 320 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1119.33333 280 -100
+      vertex 1146 320 100
+      vertex 1119.33333 280 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1146 320 -100
+      vertex 1167.33333 360 -100
+      vertex 1167.33333 360 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1146 320 -100
+      vertex 1167.33333 360 100
+      vertex 1146 320 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1167.33333 360 -100
+      vertex 1183.33333 400 -100
+      vertex 1183.33333 400 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1167.33333 360 -100
+      vertex 1183.33333 400 100
+      vertex 1167.33333 360 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1183.33333 400 -100
+      vertex 1194 440 -100
+      vertex 1194 440 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1183.33333 400 -100
+      vertex 1194 440 100
+      vertex 1183.33333 400 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1194 440 -100
+      vertex 1199.33333 480 -100
+      vertex 1199.33333 480 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1194 440 -100
+      vertex 1199.33333 480 100
+      vertex 1194 440 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1199.33333 480 -100
+      vertex 1199.33333 520 -100
+      vertex 1199.33333 520 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1199.33333 480 -100
+      vertex 1199.33333 520 100
+      vertex 1199.33333 480 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1199.33333 520 -100
+      vertex 1194 560 -100
+      vertex 1194 560 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1199.33333 520 -100
+      vertex 1194 560 100
+      vertex 1199.33333 520 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1194 560 -100
+      vertex 1183.33333 600 -100
+      vertex 1183.33333 600 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1194 560 -100
+      vertex 1183.33333 600 100
+      vertex 1194 560 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1183.33333 600 -100
+      vertex 1167.33333 640 -100
+      vertex 1167.33333 640 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1183.33333 600 -100
+      vertex 1167.33333 640 100
+      vertex 1183.33333 600 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1167.33333 640 -100
+      vertex 1146 680 -100
+      vertex 1146 680 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1167.33333 640 -100
+      vertex 1146 680 100
+      vertex 1167.33333 640 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1146 680 -100
+      vertex 1119.33333 720 -100
+      vertex 1119.33333 720 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1146 680 -100
+      vertex 1119.33333 720 100
+      vertex 1146 680 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1119.33333 720 -100
+      vertex 1087.33333 760 -100
+      vertex 1087.33333 760 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1119.33333 720 -100
+      vertex 1087.33333 760 100
+      vertex 1119.33333 720 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1087.33333 760 -100
+      vertex 1050 800 -100
+      vertex 1050 800 100
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1087.33333 760 -100
+      vertex 1050 800 100
+      vertex 1087.33333 760 100
+    endloop
+  endfacet
+endsolid baffle

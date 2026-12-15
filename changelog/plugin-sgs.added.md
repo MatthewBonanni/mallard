@@ -1,0 +1,1 @@
+- Plugins: SGS models (`registry.subgrid_model<F>(...)`, `[les] model = "..."`). The plugin's per-cell functor gives the operator `D` of `nu_t = C^2 Delta^2 D` from the resolved velocity gradient, which Mallard's SGS coefficients take for single gases and mixtures alike. Example: `strain` in `examples/plugin`.
