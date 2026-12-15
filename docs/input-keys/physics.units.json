@@ -7,6 +7,7 @@
  ],
  "docs": "docs/input.md#physics",
  "set_in": [
+  "examples/ash_plume/input.toml",
   "examples/channel_inflow_retau180/input.toml",
   "examples/channel_inlet/input.toml",
   "examples/channel_inlet_data/input.toml",
@@ -17,6 +18,7 @@
   "examples/channel_wmles/lm5200.toml",
   "examples/channel_wmles/tl_m1.7.toml",
   "examples/channel_wmles/tl_m3.0.toml",
+  "examples/couette_dispersion/input.toml",
   "examples/double_mach/input.toml",
   "examples/explosion_3d/input.toml",
   "examples/forced_isotropic_turbulence/input.toml",

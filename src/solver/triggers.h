@@ -119,6 +119,41 @@ class Triggers {
         void init(const Input & input, const std::vector<std::string> & monitored,
                   const std::vector<std::string> & writers, bool statistics);
 
+        /**
+         * @brief [run] n_steps, t_stop and t_wall_stop: built-in triggers, each a comparison of the step, t or the
+         *        wall time with its limit and the action stop. They keep the limits' own semantics (t_stop within
+         *        round-off, t_wall_stop acted on by every rank after the next step), are evaluated on the host by
+         *        reached() alone, and are no [[triggers]] entry: not in empty() or size(), the device's
+         *        conditions, restart files or mallard ctl status.
+         */
+        struct Limits {
+            std::optional<uint64_t> n_steps;
+            std::optional<rtype> t_stop;
+            std::optional<rtype> t_wall_stop;
+        };
+        /** @brief The built-in trigger that stops the run, as Solver::stop_reason reports it. */
+        struct Stop {
+            std::string outcome;  // finished or wall_time_limit
+            std::string cause;    // n_steps or t_stop; empty for t_wall_stop
+            std::string reason;
+        };
+
+        /** @brief Read [run] n_steps, t_stop and t_wall_stop. Throws InputError. */
+        void read_limits(const Input & input);
+        const Limits & limits() const { return limit; }
+        /** @brief The built-in trigger that holds at the step and t (wall_reached: t_wall_stop's request acted on). */
+        std::optional<Stop> reached(uint64_t step, rtype t, bool wall_reached) const;
+        /** @brief The time from which t_stop holds, within round-off: an output time that rounds just below it. */
+        rtype t_stop_reached() const { return *limit.t_stop - precision_tol(1e-9, 1e-5) * *limit.t_stop; }
+        /** @brief Whether t_wall_stop is due after this many seconds, to be requested of every rank. */
+        bool wall_due(double seconds) const { return limit.t_wall_stop && seconds >= double(*limit.t_wall_stop); }
+        /** @brief mallard ctl set of n_steps, t_stop or t_wall_stop (one must remain); apply false only checks it. */
+        std::pair<bool, std::string> set_limit(const std::string & key, const std::string & value, bool apply);
+        /** @brief Whether key is one set_limit takes. */
+        static bool is_limit(const std::string & key) { return key == "n_steps" || key == "t_stop" || key == "t_wall_stop"; }
+        /** @brief What stops the run: the limits, then each [[triggers]] entry that stops it. */
+        std::string stop_conditions() const;
+
         bool empty() const { return triggers.empty(); }
         size_t size() const { return triggers.size(); }
         const Trigger & operator[](size_t i) const { return triggers[i]; }
@@ -185,6 +220,7 @@ class Triggers {
         std::vector<std::pair<std::string, std::string>> states() const;
 
     private:
+        Limits limit;
         std::vector<Trigger> triggers;
         std::vector<std::string> names;
         std::vector<std::string> shown_names;
