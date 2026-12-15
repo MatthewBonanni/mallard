@@ -639,8 +639,9 @@ class BoundariesTurbulence : public Table {
          */
         BoundariesTurbulence & convection_velocity(const Value & v) { put("convection_velocity", v); return *this; }
         /** @brief Integral length scales: a number, `[L_x, L_y, L_z]` (along each direction, for all components), or one
-         *        such list per velocity component. The one along the inlet normal sets the integral time scale `L / U_c`.
-         *        3D.
+         *        such list per velocity component (not with `solenoidal`). The one along the inlet normal sets the
+         *        integral time scale `L / U_c`. With `solenoidal`, those of the potential: the longitudinal integral scale
+         *        of each velocity component along its own direction. 3D.
          */
         BoundariesTurbulence & length_scale(const Value & v) { put("length_scale", v); return *this; }
         /** @brief Resolution of the generator's grid on the inlet: points per smallest integral length (default 6, at least
@@ -667,6 +668,14 @@ class BoundariesTurbulence : public Table {
          *        `[[boundaries]]`. 3D.
          */
         BoundariesTurbulence & seed(const Value & v) { put("seed", v); return *this; }
+        /** @brief `true`: the fluctuations are the curl of a filtered vector potential (a stream function in 2D), with the
+         *        streamwise derivative from Taylor's hypothesis, so they are divergence-free and enter the flow in full
+         *        instead of shedding their dilatational part as pressure next to the inlet (half the energy of isotropic
+         *        turbulence in 2D, a third in 3D). Exactly divergence-free for a uniform isotropic `reynolds_stress` and
+         *        one `length_scale`; otherwise Lund's rescaling leaves a divergence of the order of the anisotropy.
+         *        Default `false`. 3D.
+         */
+        BoundariesTurbulence & solenoidal(bool v) { put("solenoidal", v); return *this; }
         /** @brief `true` (default) removes the area mean of the normal fluctuation over the inlet at every instant, which
          *        would otherwise drive a plane acoustic wave; it also removes about `4 L_y L_z / A` of the normal Reynolds
          *        stress for an inlet of area `A`. 3D.
@@ -995,7 +1004,8 @@ class LesCombustion : public Table {
          *        flame is not premixed (Takeno's flame index of `sensor_species` and the oxidizer stream's most abundant
          *        species with O and without C or H is not positive), filtered by two passes of the volume average over the
          *        cell and its vertex neighbors and doubled (clipped at 1); $F$ and $E$ take `s_L(Z)` and `delta_L(Z)`; 0
-         *        (no thickening) where $Z$ is outside the table (the flammability limits). Guide.
+         *        (no thickening) where $Z$ is outside the table (the flammability limits). Guide. One of progress,
+         *        reaction, temperature.
          */
         LesCombustion & sensor(std::string_view v) { put("sensor", v); return *this; }
         /** @brief `reaction` only: the species of `omega_max` and of the flame index; default the fuel stream's most
@@ -1224,7 +1234,7 @@ class NumericsHybrid : public Table {
          *        adds kinetic energy), `reconstructed` with MUSCL and first order (the `les` preset's; with no viscosity
          *        or SGS model to remove energy, MUSCL's states add it too, so Euler runs set `cell_averages`). With a gas
          *        mixture, `cell_averages` takes each cell's `gamma` and `e0` (with `double_flux`, the cell's frozen ones).
-         *        Design. 2D.
+         *        Design. One of cell_averages, reconstructed; 2D.
          */
         NumericsHybrid & central(std::string_view v) { put("central", v); return *this; }
         /** @brief `kappa` in the sensor's `eps = (kappa c / h)^2`, with each cell's sound speed `c` and size `h = V^(1/d)`,
@@ -1241,7 +1251,8 @@ class NumericsHybrid : public Table {
          *        whatever the reconstruction. `entropy_stable` sets the defaults `two_point = "ranocha"` (`gouasmi` for a
          *        gas mixture) and `central = "cell_averages"` and needs them. For a gas mixture the dissipation is scalar,
          *        the faster cell's `abs(u_n) + a` times `dU/dv` of the mean state, on the cells' jump in the entropy
-         *        variables: entropy stable, first order where the sensor fires. Theory, mixtures. 2D.
+         *        variables: entropy stable, first order where the sensor fires. Theory, mixtures. One of entropy_stable,
+         *        riemann; 2D.
          */
         NumericsHybrid & dissipation(std::string_view v) { put("dissipation", v); return *this; }
         /** @brief Ducros sensor above which a cell compressing the flow is a shock, default 0.65 (1 disables the Riemann
@@ -1265,7 +1276,7 @@ class NumericsHybrid : public Table {
          *        in the central part, upwinded ones in the Riemann part only. A species absent from one side of a face
          *        (zero `rho Y_k`) does not cross it in the central part, so gases with no species in common meet without
          *        the central part moving them. Gas mixtures with species thermodynamics only, not with `double_flux` or a
-         *        flamelet gas. Theory, pressure equilibrium, mixtures. 2D.
+         *        flamelet gas. Theory, pressure equilibrium, mixtures. One of gouasmi, keep, pep, ranocha; 2D.
          */
         NumericsHybrid & two_point(std::string_view v) { put("two_point", v); return *this; }
         /** @brief Upwind fraction of the other cells, default 0; a small value (e.g. 0.05) damps grid-scale noise on very
@@ -1429,6 +1440,9 @@ class ParticlesInjectors : public Table {
          *        in SI units or a quantity with its unit; 2D.
          */
         ParticlesInjectors & start(Quantity v) { put("start", v); return *this; }
+        /** @brief `true`: its particles have subgrid dispersion (`"tracer"`), default `[particles] subgrid_dispersion`. 2D.
+         */
+        ParticlesInjectors & subgrid_dispersion(bool v) { put("subgrid_dispersion", v); return *this; }
         /** @brief Temperature of the particles (`"solid"` with `specific_heat`; *expression*), default `[particles]
          *        temperature`, else the gas temperature where each enters. Temperature (K), a number in SI units or a
          *        quantity with its unit; 2D.
@@ -1850,6 +1864,11 @@ class Boundaries : public Table {
          *        at each face (default the inward normal; not with a vector `u` or `mass_flux`).
          */
         Boundaries & direction(const Value & v) { put("direction", v); return *this; }
+        /** @brief (walls, `inlet_state` and `farfield`, with [`[frame]`](#frame)) The frame of `u`: `relative` (default,
+         *        the rotating frame) or `absolute`, the laboratory frame (a wall with no `u` is then at rest in the
+         *        laboratory); not with `nscbc`. One of absolute, relative; 3D.
+         */
+        Boundaries & frame(std::string_view v) { put("frame", v); return *this; }
         /** @brief (`inlet_mass_flow`) `rho u` into the domain [kg/(m^2 s)], or a vector that also gives the flow's
          *        direction; not with `mdot`. Mass flux (kg m^-2 s^-1), a number in SI units or a quantity with its unit;
          *        2D.
@@ -2141,7 +2160,8 @@ class Initialize : public Table {
          */
         Initialize & file(std::string_view v) { put("file", v); return *this; }
         /** @brief `bounds` (default): each polynomial stays within the averages of its cell and vertex neighbors (one
-         *        factor for the density and the species); `none` keeps the full order, for smooth fields.
+         *        factor for the density and the species); `none` keeps the full order, for smooth fields. One of bounds,
+         *        none.
          */
         Initialize & limiter(std::string_view v) { put("limiter", v); return *this; }
         /** @brief The source run's `[mesh]` table (a generated mesh or a mesh file).
@@ -2230,7 +2250,8 @@ class Les : public Table {
         /** @brief Turbulent Prandtl number, default 0.9.
          */
         Les & Pr_t(double v) { put("Pr_t", v); return *this; }
-        /** @brief (`gas = "mixture"`, `"flamelet"`) Turbulent Schmidt number, default 0.9.
+        /** @brief (`gas = "mixture"`, `"flamelet"`, or particles with `subgrid_dispersion`) Turbulent Schmidt number,
+         *        default 0.9.
          */
         Les & Sc_t(double v) { put("Sc_t", v); return *this; }
         /** @brief A key of the input.
@@ -2541,6 +2562,13 @@ class Parallel : public Table {
          *        for bit. One of mpi, nccl; 2D.
          */
         Parallel & halo_exchange(std::string_view v) { put("halo_exchange", v); return *this; }
+        /** @brief The cost of a particle relative to a cell in the partition of a run that restarts from a file with
+         *        particles (default `0.1`, measured on CPUs: a particle's drag, walk and migration cost a tenth of a
+         *        cell's step): each particle adds this many cells' weight to its cell, up to 1/32 of the average rank's
+         *        weight, so that a dense spray spreads over the ranks; `0` weighs cells alone. Results are the same bit
+         *        for bit (details). 2D.
+         */
+        Parallel & particle_weight(double v) { put("particle_weight", v); return *this; }
         /** @brief `multijagged` (default: cells split into equal slabs along x, each slab along y, and in 3D along z, with
          *        the number of pieces per axis that leaves the least area between the blocks of the mesh's bounding box; a
          *        box of cuboid cells gets cuboid parts), `hilbert` (cells split along a Hilbert curve of their centroids)
@@ -2631,7 +2659,7 @@ class Particles : public Table {
         /** @brief A key of the input.
          */
         Particles & quantities(const std::vector<ParticlesQuantities> & items) { for (std::size_t i = 0; i < items.size(); i++) put("quantities" "[" + std::to_string(i) + "]", items[i]); return *this; }
-        /** @brief Seed of the injectors' random numbers, default 0. 2D.
+        /** @brief Seed of the injectors' and the subgrid dispersion's random numbers, default 0. 2D.
          */
         Particles & seed(std::int64_t v) { put("seed", v); return *this; }
         /** @brief Steps between sorts of each rank's particles by the cell holding them, which keeps the particles of a
@@ -2644,6 +2672,10 @@ class Particles : public Table {
          *        a quantity with its unit.
          */
         Particles & specific_heat(Quantity v) { put("specific_heat", v); return *this; }
+        /** @brief `true`: the seeds (and the injectors, by default) move with a Langevin subgrid velocity of the eddy
+         *        viscosity of `[les]` besides the resolved one (`"tracer"`; Subgrid dispersion), default `false`. 2D.
+         */
+        Particles & subgrid_dispersion(bool v) { put("subgrid_dispersion", v); return *this; }
         /** @brief Temperature of every seeded particle (`"solid"` with `specific_heat`, default the gas temperature at its
          *        seed; `"droplet"`, below the liquid's `critical_temperature`, required). Temperature (K), a number in SI
          *        units or a quantity with its unit.
@@ -2790,7 +2822,7 @@ class Physics : public Table {
          *        the LES filter width; `transported`: `Z2 - Z^2` of the transported second moment `Z2` (output `Y_Z2`),
          *        with the sink `2 rho D |grad Z|^2 + C_chi rho (D + D_t) Zvar / Delta^2`; `none`: zero variance, the
          *        table's `SZ = 0` slice (default, and the only choice, with `[les.combustion]`: the thickened flame is
-         *        resolved); see LES of flamelets.
+         *        resolved); see LES of flamelets. One of algebraic, none, transported.
          */
         Physics & variance(std::string_view v) { put("variance", v); return *this; }
         /** @brief (`power_law`) Reference temperature and exponent, both required. Required; 3D.
@@ -3299,7 +3331,8 @@ class WriteData : public Table {
          *        builds without HDF5), `xdmf` (XDMF indexes over HDF5 files, see below; VisIt, meshio, ParaView of any
          *        version) or `restart`. `hdf5`, the name of `xdmf` before 0.10.0, is an error (VTKHDF is HDF5 too);
          *        `mallard input upgrade` rewrites it to `vtkhdf`. Builds without HDF5, or without parallel HDF5 on several
-         *        ranks, default to `vtu` with a warning. One of restart, vtkhdf, vtu, xdmf.
+         *        ranks, default to `vtu` with a warning; meshes with polyhedral cells default to `vtu` and take `vtu` or
+         *        `restart` only. One of restart, vtkhdf, vtu, xdmf.
          */
         WriteData & format(std::string_view v) { put("format", v); return *this; }
         /** @brief (`vtkhdf`, `vtu`, the whole mesh, TENO) Also write the high-order view, `PREFIX_high_order...` in the
