@@ -25,6 +25,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <stdexcept>
 
 #include <Kokkos_Core.hpp>
@@ -112,19 +113,41 @@ MeshSetup describe_mesh(const Mesh & mesh) {
 
 } // namespace
 
-std::vector<double> Solver::restart_particle_cells() const {
-    if (!Particles::configured(input) || find_value_or<std::string>(input, "initialize", "type", "constant") != "restart" ||
-        !input.at("initialize").contains("file")) {
-        return {};
+std::vector<double> Solver::initial_particle_cells(const DistributedMesh & setup) const {
+    if (!Particles::configured(input)) return {};
+    const std::string type = find_value_or<std::string>(input, "initialize", "type", "constant");
+    if ((type == "restart" || type == "remap") && input.at("initialize").contains("file")) {
+        const std::string file = find_value<std::string>(input, "initialize", "file");
+        std::ifstream in(file, std::ios::binary);
+        if (in) {
+            RestartHeader header = read_restart_header(in, file);
+            for (auto & [name, values] : header.arrays) {
+                if (type == "restart" && name == "PARTICLE_CELL") return std::move(values);
+                if (type == "remap" && name == "PARTICLE_X") {
+                    std::vector<std::array<double, N_DIM>> points(values.size() / N_DIM);
+                    for (size_t k = 0; k < points.size(); k++) FOR_I_DIM points[k][i] = values[N_DIM * k + i];
+                    return nearest_block_cells(setup, points);
+                }
+            }
+        }
     }
-    const std::string file = find_value<std::string>(input, "initialize", "file");
-    std::ifstream in(file, std::ios::binary);
-    if (!in) return {};
-    RestartHeader header = read_restart_header(in, file);
-    for (auto & [name, values] : header.arrays) {
-        if (name == "PARTICLE_CELL") return std::move(values);
-    }
-    return {};
+    return nearest_block_cells(setup, Particles::seed_points(input));
+}
+
+void Solver::describe_particle_balance() {
+    if (!mesh_setup.partition) return;
+    const std::vector<uint64_t> per_rank = comm::allgatherv(std::vector<uint64_t>{particles->local_count()});
+    MeshSetup::Partition & p = *mesh_setup.partition;
+    const auto [fewest, most] = std::minmax_element(per_rank.begin(), per_rank.end());
+    p.particles_min = *fewest;
+    p.particles_max = *most;
+    p.particles = std::accumulate(per_rank.begin(), per_rank.end(), uint64_t(0));
+    if (p.particles == 0) return;
+    // Unweighted runs report the work at the default cost
+    p.particle_weight = particle_weight > 0.0 ? particle_weight : DEFAULT_PARTICLE_WEIGHT;
+    const double work = double(distribution.n_owned) + p.particle_weight * double(per_rank[size_t(comm::rank())]);
+    const double total = double(n_cells_global) + p.particle_weight * double(p.particles);
+    p.work_imbalance = comm::allreduce(work, comm::Op::MAX) * comm::size() / total;
 }
 
 void Solver::init_mesh() {
@@ -149,15 +172,15 @@ void Solver::init_mesh() {
         // halo_too_shallow) reads it again; it keeps the partition
         DistributedMesh setup(read_mesh_block(input), Mesh::periodic_pairs(input));
         if (!block_owners) {
-            // A restart's particles weigh their cells, so that a dense spray spreads over the ranks
-            const std::vector<double> particle_cells = restart_particle_cells();
-            const std::vector<uint64_t> weights = particle_weights(setup, comm::size(), particle_cells, particle_weight);
+            // The starting particles weigh their cells, so that a dense spray spreads over the ranks
+            const std::vector<uint64_t> weights =
+                particle_weight > 0.0
+                    ? particle_weights(setup, comm::size(), initial_particle_cells(setup), particle_weight)
+                    : std::vector<uint64_t>{};
+            partition_weighted = !weights.empty();
             block_owners = partitioner == "graph"         ? partition_graph(setup, comm::size(), weights)
                          : partitioner == "multijagged" ? partition_multijagged(setup, comm::size(), weights)
                                                         : partition_hilbert(setup, comm::size(), weights);
-            particles_per_rank = particle_cells.empty()
-                                   ? std::vector<uint64_t>{}
-                                   : particles_per_part(setup, *block_owners, comm::size(), particle_cells);
         }
         setup.distribute(*block_owners);
         surfaces = curved::surfaces_of_block(setup.mesh_block(), input);
@@ -196,7 +219,7 @@ void Solver::init_mesh() {
         std::string described = partitioner == "graph"         ? "graph (KaMinPar)"
                               : partitioner == "multijagged" ? "multi-jagged"
                                                              : "Hilbert curve";
-        if (!particles_per_rank.empty() && particle_weight > 0.0) {
+        if (partition_weighted) {
             described += ", weighted by particles (" + logging::real(particle_weight) + " cell each)";
         }
         mesh_setup.partition = MeshSetup::Partition{.partitioner = described,
@@ -206,18 +229,6 @@ void Solver::init_mesh() {
                                                     .owned_min = min_owned,
                                                     .owned_max = max_owned,
                                                     .halo_max = max_halo};
-        if (!particles_per_rank.empty()) {
-            MeshSetup::Partition & p = *mesh_setup.partition;
-            const auto [fewest, most] = std::minmax_element(particles_per_rank.begin(), particles_per_rank.end());
-            p.particles_min = *fewest;
-            p.particles_max = *most;
-            for (const uint64_t n : particles_per_rank) p.particles += n;
-            // Unweighted runs report the work at the default cost
-            p.particle_weight = particle_weight > 0.0 ? particle_weight : DEFAULT_PARTICLE_WEIGHT;
-            const double work = double(n_owned) + p.particle_weight * double(particles_per_rank[size_t(comm::rank())]);
-            const double total = double(n_cells_global) + p.particle_weight * double(p.particles);
-            p.work_imbalance = comm::allreduce(work, comm::Op::MAX) * comm::size() / total;
-        }
     }
     {
         const CellOrderChoice & choice = mesh->cell_order_choice;
