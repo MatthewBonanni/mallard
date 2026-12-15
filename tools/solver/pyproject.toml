@@ -12,7 +12,7 @@ readme = { content-type = "text/markdown", text = """
 compressible Euler, Navier-Stokes and reacting flows and LES, in 2D and 3D, with no compiler:
 
 ```sh
-uv tool install mallard-solver           # or, in an environment: pip install mallard-solver
+uv tool install mallard-solver           # or, in a uv environment: uv pip install mallard-solver
 uv tool install "mallard-solver[gui]"    # with the desktop GUI, mallard-gui
 mallard new sod && cd sod && mallard -i input.toml
 ```
