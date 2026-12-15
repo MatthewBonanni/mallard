@@ -351,6 +351,12 @@ Pitfalls:
   A100-80GB; 12.2M hexahedra or tetrahedra of a general mesh).
 - The **troubled-cell share** is in every progress row; output `TENO_SIGMA` to
   see where stencils are being selected.
+- **Gas mixtures.** The mass fractions take the stencils TENO chose for the
+  contact wave. In troubled cells each stays within `[0, 1]` and its
+  neighbors' range by its own factor, and the most abundant species takes up
+  the difference so the face values still sum to one: a trace radical ahead
+  of a shock is not carried into the shocked gas, and does not drop the other
+  species to first order ([design](../design/chemistry.md#reconstruction)).
 
 ### Viscous gradients
 

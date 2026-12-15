@@ -30,7 +30,12 @@
  *        species share. The weights are the same for every scalar, so mass
  *        fractions summing to one sum to one at every face point. The cell's
  *        bound-preserving factor theta (ScalarReconstruction) scales the
- *        deviation from the cell value.
+ *        deviation from the cell value. With theta, a troubled cell bounds
+ *        each mass fraction by its own factor b_k, the largest in [0, 1]
+ *        keeping it within [0, 1] and the range of the cell and its face
+ *        neighbors, and its most abundant species takes what the others give
+ *        up, Y_m = Y_m,c - theta sum_k b_k (Y_k - Y_k,c), so that they still
+ *        sum to one; theta then keeps that species within its own range.
  *
  * Implements the face-value interface of ScalarFaceValues.
  */
@@ -69,6 +74,7 @@ struct TENOScalarValues {
     Kokkos::View<int32_t *> boundary_faces;  // TENO::boundary_faces
     // Output (ScalarPointValues): one choice per cell for all its faces (TENO::species_selection), else empty
     Kokkos::View<uint8_t *> cell_selection = {};
+    bool independent = false;  // flamelet scalars: each bounded by its own factor, none takes up the others' cuts
 
     /** @brief The stencil choice of cell c on face f (side `side`). */
     KOKKOS_INLINE_FUNCTION
@@ -194,13 +200,65 @@ struct TENOScalarValues {
         }
     }
 
+    /** @brief Whether cell c bounds each mass fraction by its own factor: troubled, with theta. */
+    KOKKOS_INLINE_FUNCTION
+    bool own_bounds(const uint32_t c) const { return theta.extent(0) > 0 && sigma(c) >= sigma_threshold; }
+
+    /** @brief The most abundant species of cell c (the first, of equals). */
+    KOKKOS_INLINE_FUNCTION
+    uint32_t major(const uint32_t c) const {
+        uint32_t m = 0;
+        for (uint32_t k = 1; k < n_species; k++) {
+            if (scalars(c, k) > scalars(c, m)) m = k;
+        }
+        return m;
+    }
+
+    /** @brief Smallest and largest scalar j of cell c and its face neighbors. */
+    KOKKOS_INLINE_FUNCTION
+    void neighbor_range(const uint32_t c, const uint32_t j, rtype & lo, rtype & hi) const {
+        lo = hi = scalars(c, j);
+        const uint32_t begin = offsets_faces_of_cell(c);
+        for (uint8_t i = 0; i < n_faces(c); i++) {
+            const uint32_t f = faces_of_cell(begin + i);
+            const int32_t c0 = cells_of_face(f, 0), c1 = cells_of_face(f, 1);
+            const int32_t nb = (c0 == static_cast<int32_t>(c)) ? c1 : c0;
+            if (nb < 0) continue;
+            lo = Kokkos::fmin(lo, scalars(nb, j));
+            hi = Kokkos::fmax(hi, scalars(nb, j));
+        }
+    }
+
+    /** @brief Largest b in [0, 1] keeping S_c + b (S - S_c) within [lo, hi] at every face point of cell c. */
+    KOKKOS_INLINE_FUNCTION
+    rtype fit_factor(const uint32_t c, const rtype S_c, const rtype S[][MAX_Q], const rtype lo, const rtype hi) const {
+        rtype b = 1.0_r;
+        for (uint8_t k = 0; k < n_faces(c); k++) {
+            for (uint8_t q = 0; q < n_quad(); q++) {
+                const rtype d = S[k][q] - S_c;
+                if (d > 0.0_r) b = Kokkos::fmin(b, (hi - S_c) / d);
+                if (d < 0.0_r) b = Kokkos::fmin(b, (lo - S_c) / d);
+            }
+        }
+        return Kokkos::fmax(b, 0.0_r);
+    }
+
+    /** @brief Troubled cell c: the own factor b_j of mass fraction j, given its values S without any factor. */
+    KOKKOS_INLINE_FUNCTION
+    rtype own_factor(const uint32_t c, const uint32_t j, const rtype S[][MAX_Q]) const {
+        rtype lo, hi;
+        neighbor_range(c, j, lo, hi);
+        return fit_factor(c, scalars(c, j), S, Kokkos::fmax(lo, 0.0_r), Kokkos::fmin(hi, 1.0_r));
+    }
+
     /**
      * @brief Scalar j of cell c at the points of its local face k, given the
-     *        large-stencil coefficients aK and (troubled cells) the sector ones.
+     *        large-stencil coefficients aK and (troubled cells) the sector
+     *        ones, its deviation from the cell value scaled by t.
      */
     KOKKOS_INLINE_FUNCTION
     void evaluate(const uint32_t c, const uint32_t j, const uint8_t k, const rtype * aK,
-                  const rtype aS[][teno::NK_SMALL], rtype * out) const {
+                  const rtype aS[][teno::NK_SMALL], const rtype t, rtype * out) const {
         const uint32_t f = faces_of_cell(offsets_faces_of_cell(c) + k);
         const uint8_t side = (cells_of_face(f, 0) == static_cast<int32_t>(c)) ? 0 : 1;
         const bool troubled = sigma(c) >= sigma_threshold;
@@ -208,7 +266,6 @@ struct TENOScalarValues {
         uint8_t n_kept = 0;
         for (uint8_t s = 0; s < teno::MAX_FACES; s++) n_kept += (mask != TENO::SELECT_LARGE && ((mask >> s) & 1u));
         const rtype S_c = scalars(c, j);
-        const rtype t = theta.extent(0) ? theta(c) : 1.0_r;
         const PlanarFace nodes = planar_nodes(f);
         for (uint8_t q = 0; q < n_quad(); q++) {
             rtype psi[NK];
@@ -231,18 +288,13 @@ struct TENOScalarValues {
         }
     }
 
-    /**
-     * @brief Scalar j of cell c at offset r from its centroid, as evaluate() at a face point; with
-     *        cell_selection, whose one choice holds anywhere in the cell.
-     */
+    /** @brief Deviation of scalar j's polynomial in cell c from the cell value at offset r, as point_value. */
     KOKKOS_INLINE_FUNCTION
-    rtype point_value(const uint32_t c, const uint32_t j, const rtype * r, const rtype * aK,
-                      const rtype aS[][teno::NK_SMALL]) const {
+    rtype point_deviation(const uint32_t c, const rtype * r, const rtype * aK, const rtype aS[][teno::NK_SMALL]) const {
         const bool troubled = sigma(c) >= sigma_threshold;
         const uint8_t mask = troubled ? cell_selection(c) : TENO::SELECT_LARGE;
         uint8_t n_kept = 0;
         for (uint8_t s = 0; s < teno::MAX_FACES; s++) n_kept += (mask != TENO::SELECT_LARGE && ((mask >> s) & 1u));
-        const rtype t = theta.extent(0) ? theta(c) : 1.0_r;
         const rtype h = scale(c);
         rtype psi[NK];
         if constexpr (N_DIM == 2) {
@@ -265,7 +317,36 @@ struct TENOScalarValues {
                 d += p / n_kept;
             }
         }
-        return scalars(c, j) + t * d;
+        return d;
+    }
+
+    /**
+     * @brief Scalar j of cell c at offset r from its centroid, as evaluate() at a face point; with
+     *        cell_selection, whose one choice holds anywhere in the cell.
+     */
+    KOKKOS_INLINE_FUNCTION
+    rtype point_value(const uint32_t c, const uint32_t j, const rtype * r, const rtype * aK,
+                      const rtype aS[][teno::NK_SMALL]) const {
+        if (j < n_species && own_bounds(c)) {
+            const uint32_t m = major(c);
+            rtype S[teno::MAX_FACES][MAX_Q];
+            if (independent || j != m) {
+                scaled_cell_values(c, j, 1.0_r, S);
+                return scalars(c, j) + theta(c) * own_factor(c, j, S) * point_deviation(c, r, aK, aS);
+            }
+            rtype given = 0.0_r;
+            for (uint32_t k = 0; k < n_species; k++) {
+                if (k == m) continue;
+                rtype bK[NK];
+                rtype bS[teno::MAX_FACES][teno::NK_SMALL];
+                coefficients(c, k, bK, bS);
+                for (uint8_t i = 0; i < n_faces(c); i++) evaluate(c, k, i, bK, bS, 1.0_r, S[i]);
+                given += own_factor(c, k, S) * point_deviation(c, r, bK, bS);
+            }
+            return scalars(c, m) - theta(c) * given;
+        }
+        const rtype t = theta.extent(0) ? theta(c) : 1.0_r;
+        return scalars(c, j) + t * point_deviation(c, r, aK, aS);
     }
 
     /** @brief Coefficients of cell c for scalar j: large, and the sectors its troubled faces use. */
@@ -285,22 +366,74 @@ struct TENOScalarValues {
         }
     }
 
-    /** @brief Scalar j of cell c at the points of all its faces, out[k][q] for local face k. */
+    /** @brief Scalar j of cell c at the points of all its faces with factor t, out[k][q] for local face k. */
     KOKKOS_INLINE_FUNCTION
-    void cell_values(const uint32_t c, const uint32_t j, rtype out[][MAX_Q]) const {
+    void scaled_cell_values(const uint32_t c, const uint32_t j, const rtype t, rtype out[][MAX_Q]) const {
         rtype aK[NK];
         rtype aS[teno::MAX_FACES][teno::NK_SMALL];
         coefficients(c, j, aK, aS);
-        for (uint8_t k = 0; k < n_faces(c); k++) evaluate(c, j, k, aK, aS, out[k]);
+        for (uint8_t k = 0; k < n_faces(c); k++) evaluate(c, j, k, aK, aS, t, out[k]);
+    }
+
+    /**
+     * @brief Troubled cell c with most abundant species m: what the other mass fractions give up at each face
+     *        point, sum_k b_k (Y_k - Y_k,c) with their values without any factor.
+     */
+    KOKKOS_INLINE_FUNCTION
+    void given_up(const uint32_t c, const uint32_t m, rtype out[][MAX_Q]) const {
+        for (uint8_t k = 0; k < n_faces(c); k++) {
+            for (uint8_t q = 0; q < n_quad(); q++) out[k][q] = 0.0_r;
+        }
+        for (uint32_t j = 0; j < n_species; j++) {
+            if (j == m) continue;
+            rtype S[teno::MAX_FACES][MAX_Q];
+            scaled_cell_values(c, j, 1.0_r, S);
+            const rtype b = own_factor(c, j, S);
+            const rtype S_c = scalars(c, j);
+            for (uint8_t k = 0; k < n_faces(c); k++) {
+                for (uint8_t q = 0; q < n_quad(); q++) out[k][q] += b * (S[k][q] - S_c);
+            }
+        }
+    }
+
+    /** @brief Scalar j of cell c at the points of all its faces, out[k][q] for local face k. */
+    KOKKOS_INLINE_FUNCTION
+    void cell_values(const uint32_t c, const uint32_t j, rtype out[][MAX_Q]) const {
+        if (j >= n_species || !own_bounds(c)) {
+            scaled_cell_values(c, j, theta.extent(0) ? theta(c) : 1.0_r, out);
+            return;
+        }
+        const rtype t = theta(c);
+        const uint32_t m = major(c);
+        if (!independent && j == m) {
+            given_up(c, m, out);
+            const rtype S_m = scalars(c, m);
+            for (uint8_t k = 0; k < n_faces(c); k++) {
+                for (uint8_t q = 0; q < n_quad(); q++) out[k][q] = S_m - t * out[k][q];
+            }
+            return;
+        }
+        scaled_cell_values(c, j, 1.0_r, out);
+        const rtype tb = t * own_factor(c, j, out);
+        const rtype S_c = scalars(c, j);
+        for (uint8_t k = 0; k < n_faces(c); k++) {
+            for (uint8_t q = 0; q < n_quad(); q++) out[k][q] = S_c + tb * (out[k][q] - S_c);
+        }
     }
 
     /** @brief Scalar j of cell c at the points of its local face k. */
     KOKKOS_INLINE_FUNCTION
     void face_values(const uint32_t c, const uint32_t j, const uint8_t k, rtype * out) const {
+        if (j < n_species && own_bounds(c)) {
+            rtype S[teno::MAX_FACES][MAX_Q];
+            cell_values(c, j, S);
+            for (uint8_t q = 0; q < n_quad(); q++) out[q] = S[k][q];
+            return;
+        }
         rtype aK[NK];
         rtype aS[teno::MAX_FACES][teno::NK_SMALL];
         coefficients(c, j, aK, aS);
-        evaluate(c, j, k, aK, aS, out);
+        evaluate(c, j, k, aK, aS, theta.extent(0) ? theta(c) : 1.0_r, out);
     }
 };
 
@@ -308,7 +441,8 @@ struct TENOScalarValues {
 template <uint8_t DEG>
 TENOScalarValues<DEG> make_teno_scalar_values(const TENO & teno, const Mesh & mesh, const BoundaryData & boundaries,
                                               Kokkos::View<rtype **, Kokkos::LayoutRight> scalars,
-                                              Kokkos::View<rtype *> theta, uint32_t n_species) {
+                                              Kokkos::View<rtype *> theta, uint32_t n_species,
+                                              bool independent = false) {
     return TENOScalarValues<DEG>{mesh.offsets_faces_of_cell, mesh.faces_of_cell, mesh.cells_of_face,
                                  teno.face_nodes, teno.node_coords,
                                  mesh.cell_coords, mesh.face_coords, mesh.periodic_maps(), mesh.face_shift,
@@ -316,7 +450,7 @@ TENOScalarValues<DEG> make_teno_scalar_values(const TENO & teno, const Mesh & me
                                  teno.scale, teno.cell_shape, teno.basis_mean, teno.stencil_large_size, teno.stencil_large,
                                  teno.stencil_small_size, teno.stencil_small, teno.troubled,
                                  teno.selection, teno.sigma_threshold, boundaries, scalars, theta, n_species,
-                                 teno.boundary_faces};
+                                 teno.boundary_faces, {}, independent};
 }
 
 #endif // TENO_SCALARS_H

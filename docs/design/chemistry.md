@@ -416,6 +416,17 @@ The design:
    because a local-range bound clips smooth extrema (e.g. radical peaks in a
    flame) and costs the design order; Zhang–Shu scaling to physical bounds does
    not. Applied to all scalars at once, it preserves `sum Y = 1`.
+   In troubled cells one shared factor would let any scalar at its bound
+   drop all of them to first order: a trace radical at zero ahead of a shock,
+   an inert diluent constant to round-off against a range of zero width, or
+   `gamma` at a local extremum (issue #708). There each mass fraction `k`
+   other than the cell's most abundant one, `m`, scales its own deviation by
+   `b_k`, the largest in `[0, 1]` keeping it within `[0, 1]` and its range;
+   `m` takes up what they give up,
+   `Y_m = Y_m,c - theta sum_k b_k (Y_k - Y_k,c)` at every face point, so the
+   face values still sum to one, and `theta` is the largest in `[0, 1]`
+   keeping `Y_m` within its own bounds. `gamma` and `e0` share a factor of
+   their own. Smooth cells are unchanged.
 4. **Troubled-cell indicator**: today's density-jump variance misses species
    interfaces at constant density (common in non-premixed flames). It becomes
    the maximum of the variances of `rho` and of the mixture molar mass `W`.

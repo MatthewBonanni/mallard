@@ -626,6 +626,119 @@ TEST(TENOScalarsTest, RoundOffTraceSpeciesKeepsThetaAtOneAndStaysNonNegative) {
     EXPECT_GE(min_face_Y(*mesh, unscaled, nq), 0.0_r);
 }
 
+TEST(TENOScalarsTest, TroubledCellsBoundEachSpeciesByItsOwnFactor) {
+    // A density jump at x = 0.5 makes the cells near it troubled. N2 = 1e-4
+    // in every third column (a radical peak) next to zero is at a bound of
+    // its neighbor range in each of them; HE is linear and O2 the rest. Every
+    // mass fraction must stay within [0, 1] and, in troubled cells, its
+    // neighbor range, and the face values sum to one; HE, which needs no cut,
+    // keeps its linear face values there. One factor shared by the species
+    // would drop HE to first order next to the N2 peaks (issue #708)
+    constexpr uint32_t NX = 12, NY = 12;
+    constexpr double TRACE = 1.0e-4;
+    auto mesh = make_mesh("cartesian", NX, NY);
+    BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::OUTLET_EXTRAPOLATION);
+    auto teno = std::make_unique<TENO>();
+    teno->set_mesh(mesh);
+    teno->set_boundaries(bd);
+    teno->init(parse_toml("type = \"TENO\"\norder = 5\n"));
+    const uint8_t nq = teno->n_face_quadrature_points();
+    const auto mech = chemistry::read_mechanism(HE_AIR);
+    const HostThermo host = chemistry::make_thermo_table<Kokkos::HostSpace>(mech);
+    const AirCells cells = air_cells(*mesh, host, trace_composition(NX, TRACE));
+    auto h_W = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), cells.W);
+    for (uint32_t c = 0; c < mesh->n_cells; c++) {
+        if (mesh->h_cell_coords(c, 0) < 0.5_r) continue;
+        h_W(c, 0) *= 4.0_r;
+        h_W(c, N_DIM + 1) *= 4.0_r;
+    }
+    Kokkos::deep_copy(cells.W, h_W);
+    const auto h_S = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), cells.S);
+    Kokkos::View<rtype *> molar_mass("molar_mass", mesh->n_cells);
+    auto h_molar_mass = Kokkos::create_mirror_view(molar_mass);
+    for (uint32_t c = 0; c < mesh->n_cells; c++) {
+        double sum = 0.0;
+        for (uint32_t k = 0; k < N_AIR; k++) sum += double(h_S(c, k)) * host.inv_W(k);
+        h_molar_mass(c) = rtype(1.0 / sum);
+    }
+    Kokkos::deep_copy(molar_mass, h_molar_mass);
+    teno->set_mixture(Kokkos::subview(cells.S, Kokkos::ALL(), N_AIR), molar_mass);
+    Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", mesh->n_faces, nq);
+    teno->calc_face_values(cells.W, face_W);
+    ScalarReconstruction recon;
+    recon.init(mesh, bd, gas_of(chemistry::make_thermo_table(mech)), *teno);
+    Kokkos::View<rtype **[2][2]> face_thermo("face_thermo", mesh->n_faces, nq);
+    recon.calc(cells.S, cells.W, face_W, face_thermo);
+    // Face averages of each side from the species slots: an outflow of one per unit area on every face
+    Kokkos::View<rtype ***, Kokkos::LayoutRight> slots[2];
+    for (uint8_t side = 0; side < 2; side++) {
+        Kokkos::View<rtype **> face_mdot("face_mdot", mesh->n_faces, nq);
+        Kokkos::deep_copy(face_mdot, side == 0 ? 1.0_r : -1.0_r);
+        slots[side] = Kokkos::View<rtype ***, Kokkos::LayoutRight>("slots", mesh->n_faces, 2, N_AIR);
+        recon.species_slots(cells.S, face_mdot, teno->quadrature_face.weights, FaceWeights<>(), slots[side]);
+    }
+    // HE's face averages without any factor
+    const auto unscaled = make_teno_scalar_values<4>(*teno, *mesh, bd, cells.S, Kokkos::View<rtype *>(), N_AIR);
+    const Kokkos::View<rtype *> weights = teno->quadrature_face.weights;
+    Kokkos::View<rtype *[2]> he_free("he_free", mesh->n_faces);
+    Kokkos::parallel_for(mesh->n_cells, KOKKOS_LAMBDA(const uint32_t c) {
+        FacePointValues S[teno::MAX_FACES] = {};
+        unscaled.cell_values(c, HE, S);
+        for (uint8_t k = 0; k < unscaled.n_faces(c); k++) {
+            const uint32_t f = unscaled.faces_of_cell(unscaled.offsets_faces_of_cell(c) + k);
+            rtype sum = 0.0_r, w = 0.0_r;
+            for (uint8_t q = 0; q < nq; q++) {
+                sum += weights(q) * S[k][q];
+                w += weights(q);
+            }
+            he_free(f, unscaled.cells_of_face(f, 0) == static_cast<int32_t>(c) ? 0 : 1) = sum / w;
+        }
+    });
+    const auto h_he_free = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), he_free);
+    const auto h_sigma = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->troubled);
+    double w_sum = 0.0;
+    for (uint8_t q = 0; q < nq; q++) w_sum += double(teno->quadrature_face.h_weights(q));
+    uint32_t troubled_peaks = 0;
+    for (uint32_t f = 0; f < mesh->n_faces; f++) {
+        for (uint8_t side = 0; side < 2; side++) {
+            const int32_t c_index = mesh->h_cells_of_face(f, side);
+            if (c_index < 0 || is_boundary_cell(*mesh, static_cast<uint32_t>(c_index))) continue;
+            const uint32_t c = static_cast<uint32_t>(c_index);
+            const bool troubled = h_sigma(c) >= teno->sigma_threshold;
+            const auto h_slots = Kokkos::create_mirror_view_and_copy(
+                Kokkos::HostSpace(), Kokkos::subview(slots[side], f, side, Kokkos::ALL));
+            const double norm = 0.5 * double(mesh->h_face_area(f)) * w_sum;
+            double sum = 0.0;
+            for (uint32_t k = 0; k < N_AIR; k++) {
+                const double Y = double(h_slots(k)) / norm;
+                sum += Y;
+                double lo = 0.0, hi = 1.0;
+                if (troubled) {
+                    double n_lo = double(h_S(c, k)), n_hi = n_lo;
+                    for (uint32_t i = mesh->h_offsets_faces_of_cell(c); i < mesh->h_offsets_faces_of_cell(c + 1); i++) {
+                        const uint32_t g = mesh->h_faces_of_cell(i);
+                        const int32_t nb = mesh->h_cells_of_face(g, 0) == c_index ? mesh->h_cells_of_face(g, 1)
+                                                                                   : mesh->h_cells_of_face(g, 0);
+                        if (nb < 0) continue;
+                        n_lo = std::min(n_lo, double(h_S(nb, k)));
+                        n_hi = std::max(n_hi, double(h_S(nb, k)));
+                    }
+                    lo = std::max(lo, n_lo);
+                    hi = std::min(hi, n_hi);
+                }
+                EXPECT_GE(Y, lo - roundoff(1e-14)) << "face " << f << " side " << int(side) << " species " << k;
+                EXPECT_LE(Y, hi + roundoff(1e-14)) << "face " << f << " side " << int(side) << " species " << k;
+            }
+            EXPECT_NEAR(sum, 1.0, roundoff(1e-14)) << "face " << f << " side " << int(side);
+            if (!troubled) continue;
+            if (double(h_S(c, N2)) > 0.0 && side == 0) troubled_peaks++;
+            EXPECT_NEAR(double(h_slots(HE)) / norm, double(h_he_free(f, side)), roundoff(1e-14))
+                << "troubled cell " << c << " face " << f;
+        }
+    }
+    EXPECT_GT(troubled_peaks, 0u) << "no N2 peak in a troubled cell";
+}
+
 INSTANTIATE_TEST_SUITE_P(Reconstruction, MeshTypes,
                          ::testing::Values("cartesian", "cartesian_tri", "wedge"));
 
