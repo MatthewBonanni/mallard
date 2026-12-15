@@ -1434,6 +1434,55 @@ TEST(MPITest, PointProbesAndReductionsDoNotDependOnTheRankCount) {
     comm::barrier();
 }
 
+TEST(MPITest, MovingProbesDoNotDependOnTheRankCount) {
+    // Points and a line that move across the ranks' cells and out of the domain, located anew at each write: the
+    // samples (NaN outside), their cells' point values and the reductions match bitwise
+    const std::string dir = io_dir() + "_moving_probes";
+    if (comm::is_root()) std::filesystem::remove_all(dir);
+    comm::barrier();
+    auto probes = [&](const std::string & sub) {
+        const std::string at = "file = \"" + dir + "/" + sub;
+        return "[[probes]]\nname = \"points\"\n" + at + "/points.csv\"\nfields = [\"RHO\", \"P\"]\nsampling = \"point\"\n"
+               "type = \"points\"\npoints = [[0.13, 0.41], [0.52, 0.77], [0.86, 0.2]]\ntranslate = [\"5 * t\", \"-2 * t\"]\n"
+               "reductions = [\"mean\", \"min\"]\nreductions_" + at + "/points_red.csv\"\ninterval = 4\n"
+               "[[probes]]\nname = \"line\"\n" + at + "/line.csv\"\nfields = [\"RHO\", \"U\"]\nstart = [0.1, 0.4]\n"
+               "end = [0.9, 0.45]\nn_points = 23\nrotate = \"300 * t\"\npivot = [0.6, 0.4]\ntranslate = [\"3 * t\", 0]\n"
+               "reductions = [\"integral\", \"max\"]\nreductions_" + at + "/line_red.csv\"\ninterval = 4\n";
+    };
+    auto input = [&](const std::string & sub) {
+        return box_input("cartesian_tri", "type = \"TENO\"\norder = 3\n", EULER,
+                         bcs("type = \"outlet_extrapolation\"\n", "type = \"symmetry\"\n", "type = \"wall_adiabatic\"\n",
+                             "type = \"outlet_extrapolation\"\n"),
+                         20) +
+               probes(sub);
+    };
+    Solver reference;
+    reference.set_distributed(false);
+    reference.init(parse_toml(input(serial_name("serial"))));
+    reference.run();
+    Solver distributed;
+    distributed.init(parse_toml(input("ranks")));
+    distributed.run();
+    comm::barrier();
+    if (comm::is_root()) {
+        auto read = [](const std::string & path) {
+            std::ifstream in(path);
+            std::stringstream ss;
+            ss << in.rdbuf();
+            return ss.str();
+        };
+        for (const char * file : {"points.csv", "points_red.csv", "line.csv", "line_red.csv"}) {
+            const std::string a = without_run_metadata(read(dir + "/serial/" + file));
+            EXPECT_FALSE(a.empty()) << file;
+            EXPECT_EQ(without_run_metadata(read(dir + "/ranks/" + file)), a) << file;
+        }
+        // The samples moved, and some left the domain
+        const std::string line = read(dir + "/ranks/line.csv");
+        EXPECT_NE(line.find("nan"), std::string::npos);
+    }
+    comm::barrier();
+}
+
 TEST(MPITest, BoundaryProbesDoNotDependOnTheRankCount) {
     // Wall polylines chained across ranks, face states, wall gradients, the
     // scheme's diffusive fluxes and the moments summed on rank 0

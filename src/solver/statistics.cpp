@@ -20,8 +20,10 @@
 #include <filesystem>
 #include <iomanip>
 #include <limits>
+#include <numeric>
 #include <unordered_map>
 
+#include "box_tree.h"
 #include "comm.h"
 #include "common_io.h"
 #include "device_comm.h"
@@ -1040,28 +1042,182 @@ bool in_tetrahedron(const Tetrahedron & t, const Point3 & x, const double tol) {
     return true;
 }
 
+/** @brief The tolerance of a cell's containment test, relative to its size. */
+double relative_containment_tol() { return precision_tol<double>(1e-9, 1e-5); }
+
+/** @brief Owned cell c's node box (its curved bounds if it is curved), grown by tol, its containment tolerance. */
+Box containment_box(const Mesh & mesh, const uint32_t c, double & tol) {
+    const curved::Geometry * curves = mesh.curved_geometry.get();
+    Box box;
+    if (curves && curves->cell_is_curved(c)) {
+        curved::Vec3 lo3, hi3;
+        curves->bounds(c, lo3, hi3);
+        for (size_t d = 0; d < N_DIM; d++) {
+            box.lo[d] = lo3[d];
+            box.hi[d] = hi3[d];
+        }
+    } else {
+        for (uint32_t k = 0; k < mesh.h_n_nodes_of_cell(c); k++) {
+            double x[N_DIM];
+            for (size_t d = 0; d < N_DIM; d++) x[d] = static_cast<double>(mesh.h_node_coords(mesh.h_node_of_cell(c, k), d));
+            box.add(x);
+        }
+    }
+    tol = relative_containment_tol() * std::pow(static_cast<double>(mesh.h_cell_volume(c)), 1.0 / N_DIM);
+    box.inflate(tol);
+    return box;
+}
+
+/**
+ * @brief The tetrahedra that define 3D cell c (cell_tetrahedra) when the planes of its faces would leave gaps
+ *        along its edges (a polyhedron, or warped faces, which its neighbors share), else none.
+ */
+void containment_tetrahedra(const Mesh & mesh, const uint32_t c, const double tol, std::vector<Point3> & cell_nodes,
+                            std::vector<Tetrahedron> & tets) {
+    tets.clear();
+    const curved::Geometry * curves = mesh.curved_geometry.get();
+    if (N_DIM != 3 || (curves && curves->cell_is_curved(c))) return;
+    const uint32_t n_nodes = mesh.h_n_nodes_of_cell(c);
+    cell_nodes.resize(n_nodes);
+    for (uint32_t k = 0; k < n_nodes; k++) {
+        for (size_t d = 0; d < 3; d++) {
+            cell_nodes[k][d] = d < N_DIM ? static_cast<double>(mesh.h_node_coords(mesh.h_node_of_cell(c, k), d)) : 0.0;
+        }
+    }
+    const PolyhedronFaces polyhedron = mesh.h_polyhedron(c);
+    if (!polyhedron.empty() || warped(cell_nodes, tol)) cell_tetrahedra(cell_nodes, tets, polyhedron);
+}
+
+/** @brief Whether owned cell c contains x within tol: its curved shape, its tetrahedra, or each face's plane. */
+bool cell_contains(const Mesh & mesh, const uint32_t c, const std::array<double, N_DIM> & x, const double tol,
+                   const std::vector<Tetrahedron> & tets) {
+    const curved::Geometry * curves = mesh.curved_geometry.get();
+    if (curves && curves->cell_is_curved(c)) {
+        curved::Vec3 y = {0.0, 0.0, 0.0};
+        for (size_t d = 0; d < N_DIM; d++) y[d] = x[d];
+        return curves->contains(c, y, relative_containment_tol());
+    }
+    if (!tets.empty()) {
+        Point3 y = {0.0, 0.0, 0.0};
+        for (size_t d = 0; d < N_DIM; d++) y[d] = x[d];
+        return std::any_of(tets.begin(), tets.end(), [&](const Tetrahedron & t) { return in_tetrahedron(t, y, tol); });
+    }
+    // Each face's plane through its centroid, with the normal out of c
+    for (uint32_t k = 0; k < mesh.h_n_faces_of_cell(c); k++) {
+        const uint32_t f = mesh.h_face_of_cell(c, k);
+        const bool side_1 = mesh.h_cells_of_face(f, 1) == static_cast<int32_t>(c) &&
+                            mesh.h_cells_of_face(f, 0) != static_cast<int32_t>(c);
+        const uint8_t shift = mesh.h_face_shift.extent(0) > f ? mesh.h_face_shift(f) : 0;
+        double dot = 0.0;
+        if (side_1 && mesh.h_rotated_row(shift)) {
+            const auto x_f = mesh.h_face_point(f, c);
+            const auto n_f = mesh.h_face_normal(f, c);
+            for (size_t d = 0; d < N_DIM; d++) dot += (x[d] - double(x_f[d])) * double(n_f[d]);
+        } else {
+            for (size_t d = 0; d < N_DIM; d++) {
+                double x_f = static_cast<double>(mesh.h_face_coords(f, d));
+                if (side_1 && shift) x_f -= static_cast<double>(mesh.h_shifts(shift, d));
+                dot += (x[d] - x_f) * static_cast<double>(mesh.h_face_normals(f, d));
+            }
+        }
+        if ((side_1 ? -dot : dot) > tol * static_cast<double>(mesh.h_face_area(f))) return false;
+    }
+    return true;
+}
+
+double centroid_distance2(const Mesh & mesh, const uint32_t c, const std::array<double, N_DIM> & x) {
+    double s = 0.0;
+    for (size_t d = 0; d < N_DIM; d++) {
+        const double dx = x[d] - static_cast<double>(mesh.h_cell_coords(c, d));
+        s += dx * dx;
+    }
+    return s;
+}
+
+/**
+ * @brief Each point's cell as locate_points chooses it: of the cells containing it the lowest global id, else of
+ *        the nearest centroids the lowest global id, over all ranks.
+ */
+class BestCells {
+    public:
+        static constexpr double CONTAINED = -1.0;
+
+        BestCells(const Mesh & mesh, const size_t n)
+            : mesh(mesh), score(n, std::numeric_limits<double>::infinity()),
+              gid(n, std::numeric_limits<uint64_t>::max()), cell(n, -1) {}
+
+        /** @brief Owned cell c for point p, with score CONTAINED or its squared distance to c's centroid. */
+        void offer(const uint32_t p, const uint32_t c, const double s) {
+            const uint64_t g = mesh.h_global_cell(c);
+            if (s < score[p] || (s == score[p] && g < gid[p])) {
+                score[p] = s;
+                gid[p] = g;
+                cell[p] = static_cast<int32_t>(c);
+            }
+        }
+
+        /**
+         * @brief After the containing cells were offered: the cells, the points no cell of any rank contains taking
+         *        the centroids nearest(p) offers (collective).
+         */
+        template <typename Nearest>
+        std::vector<int32_t> finish(std::vector<uint8_t> * contained, Nearest && nearest) {
+            agree();
+            std::vector<uint32_t> loose;
+            for (uint32_t p = 0; p < score.size(); p++) {
+                if (score[p] != CONTAINED) loose.push_back(p);
+            }
+            if (contained) {
+                contained->assign(score.size(), 1);
+                for (const uint32_t p : loose) (*contained)[p] = 0;
+            }
+            if (loose.empty()) return cell;
+            for (const uint32_t p : loose) {
+                score[p] = std::numeric_limits<double>::infinity();
+                gid[p] = std::numeric_limits<uint64_t>::max();
+                cell[p] = -1;
+                nearest(p);
+            }
+            agree();
+            return cell;
+        }
+
+    private:
+        const Mesh & mesh;
+        std::vector<double> score;
+        std::vector<uint64_t> gid;
+        std::vector<int32_t> cell;
+
+        /** @brief Every rank's best for each point; a rank keeps its cell only where it holds the best. */
+        void agree() {
+            const size_t n_points = score.size();
+            const std::vector<double> all_score = comm::allgatherv(score);
+            const std::vector<uint64_t> all_gid = comm::allgatherv(gid);
+            for (size_t p = 0; p < n_points; p++) {
+                double s = std::numeric_limits<double>::infinity();
+                uint64_t g = std::numeric_limits<uint64_t>::max();
+                for (size_t r = 0; r < all_score.size() / std::max<size_t>(n_points, 1); r++) {
+                    const double s_r = all_score[r * n_points + p];
+                    const uint64_t g_r = all_gid[r * n_points + p];
+                    if (s_r < s || (s_r == s && g_r < g)) {
+                        s = s_r;
+                        g = g_r;
+                    }
+                }
+                if (gid[p] != g) cell[p] = -1;
+                score[p] = s;
+                gid[p] = g;
+            }
+        }
+};
+
 } // namespace
 
 std::vector<int32_t> locate_points(const Mesh & mesh, const std::vector<std::array<double, N_DIM>> & points,
                                    std::vector<uint8_t> * contained) {
     const uint32_t n_points = static_cast<uint32_t>(points.size());
     const uint32_t n_owned = mesh.n_owned();
-    constexpr double CONTAINED = -1.0;
-    constexpr double NONE = std::numeric_limits<double>::infinity();
-    std::vector<double> score(n_points, NONE);  // CONTAINED, or squared distance to the centroid
-    std::vector<uint64_t> gid(n_points, std::numeric_limits<uint64_t>::max());
-    std::vector<int32_t> cell(n_points, -1);
-    auto offer = [&](uint32_t p, uint32_t c, double s) {
-        const uint64_t g = mesh.h_global_cell(c);
-        if (s < score[p] || (s == score[p] && g < gid[p])) {
-            score[p] = s;
-            gid[p] = g;
-            cell[p] = static_cast<int32_t>(c);
-        }
-    };
-    auto node = [&](uint32_t c, uint32_t k, size_t d) {
-        return static_cast<double>(mesh.h_node_coords(mesh.h_node_of_cell(c, k), d));
-    };
+    BestCells best(mesh, n_points);
 
     // Bucket the points on a uniform grid over their bounding box
     std::array<double, N_DIM> lo, hi;
@@ -1090,96 +1246,28 @@ std::vector<int32_t> locate_points(const Mesh & mesh, const std::vector<std::arr
         buckets[key(b)].push_back(p);
     }
 
-    const curved::Geometry * curves = mesh.curved_geometry.get();
     std::vector<Point3> cell_nodes;
     std::vector<Tetrahedron> tets;
     for (uint32_t c = 0; c < n_owned && n_points > 0; c++) {
-        const uint32_t n_nodes = mesh.h_n_nodes_of_cell(c);
-        const bool curved_cell = curves && curves->cell_is_curved(c);
-        std::array<double, N_DIM> c_lo, c_hi;
-        c_lo.fill(std::numeric_limits<double>::max());
-        c_hi.fill(std::numeric_limits<double>::lowest());
-        for (uint32_t k = 0; k < n_nodes; k++) {
-            for (size_t d = 0; d < N_DIM; d++) {
-                c_lo[d] = std::min(c_lo[d], node(c, k, d));
-                c_hi[d] = std::max(c_hi[d], node(c, k, d));
-            }
-        }
-        if (curved_cell) {
-            curved::Vec3 lo3, hi3;
-            curves->bounds(c, lo3, hi3);
-            for (size_t d = 0; d < N_DIM; d++) {
-                c_lo[d] = lo3[d];
-                c_hi[d] = hi3[d];
-            }
-        }
-        const double relative_tol = precision_tol<double>(1e-9, 1e-5);
-        const double size = std::pow(static_cast<double>(mesh.h_cell_volume(c)), 1.0 / N_DIM);
-        const double tol = relative_tol * size;
+        double tol = 0.0;
+        const Box box = containment_box(mesh, c, tol);
         bool outside = false;
-        for (size_t d = 0; d < N_DIM; d++) {
-            c_lo[d] -= tol;
-            c_hi[d] += tol;
-            outside = outside || c_hi[d] < lo[d] || c_lo[d] > hi[d];
-        }
+        for (size_t d = 0; d < N_DIM; d++) outside = outside || box.hi[d] < lo[d] || box.lo[d] > hi[d];
         if (outside) continue;
         std::array<int, N_DIM> b0, b1, b;
         for (size_t d = 0; d < N_DIM; d++) {
-            b0[d] = bin(c_lo[d], d);
-            b1[d] = bin(c_hi[d], d);
+            b0[d] = bin(box.lo[d], d);
+            b1[d] = bin(box.hi[d], d);
         }
-        // A cell with warped faces is the tetrahedra that define it (cell_tetrahedra), which its neighbors share;
-        // the planes of its faces would leave gaps along its edges
-        tets.clear();
-        if (N_DIM == 3 && !curved_cell) {
-            cell_nodes.resize(n_nodes);
-            for (uint32_t k = 0; k < n_nodes; k++) {
-                for (size_t d = 0; d < 3; d++) cell_nodes[k][d] = d < N_DIM ? node(c, k, d) : 0.0;
-            }
-            const PolyhedronFaces polyhedron = mesh.h_polyhedron(c);
-            if (!polyhedron.empty() || warped(cell_nodes, tol)) cell_tetrahedra(cell_nodes, tets, polyhedron);
-        }
-        // Else each face's plane through its centroid, with the normal out of c
-        auto contains = [&](const std::array<double, N_DIM> & x) {
-            if (curved_cell) {
-                curved::Vec3 y = {0.0, 0.0, 0.0};
-                for (size_t d = 0; d < N_DIM; d++) y[d] = x[d];
-                return curves->contains(c, y, relative_tol);
-            }
-            if (!tets.empty()) {
-                Point3 y = {0.0, 0.0, 0.0};
-                for (size_t d = 0; d < N_DIM; d++) y[d] = x[d];
-                return std::any_of(tets.begin(), tets.end(), [&](const Tetrahedron & t) { return in_tetrahedron(t, y, tol); });
-            }
-            for (uint32_t k = 0; k < mesh.h_n_faces_of_cell(c); k++) {
-                const uint32_t f = mesh.h_face_of_cell(c, k);
-                const bool side_1 = mesh.h_cells_of_face(f, 1) == static_cast<int32_t>(c) &&
-                                    mesh.h_cells_of_face(f, 0) != static_cast<int32_t>(c);
-                const uint8_t shift = mesh.h_face_shift.extent(0) > f ? mesh.h_face_shift(f) : 0;
-                double dot = 0.0;
-                if (side_1 && mesh.h_rotated_row(shift)) {
-                    const auto x_f = mesh.h_face_point(f, c);
-                    const auto n_f = mesh.h_face_normal(f, c);
-                    for (size_t d = 0; d < N_DIM; d++) dot += (x[d] - double(x_f[d])) * double(n_f[d]);
-                } else {
-                    for (size_t d = 0; d < N_DIM; d++) {
-                        double x_f = static_cast<double>(mesh.h_face_coords(f, d));
-                        if (side_1 && shift) x_f -= static_cast<double>(mesh.h_shifts(shift, d));
-                        dot += (x[d] - x_f) * static_cast<double>(mesh.h_face_normals(f, d));
-                    }
-                }
-                if ((side_1 ? -dot : dot) > tol * static_cast<double>(mesh.h_face_area(f))) return false;
-            }
-            return true;
-        };
+        containment_tetrahedra(mesh, c, tol, cell_nodes, tets);
         b = b0;
         while (true) {
             const auto it = buckets.find(key(b));
             if (it != buckets.end()) {
                 for (uint32_t p : it->second) {
-                    bool in_box = true;
-                    for (size_t d = 0; d < N_DIM; d++) in_box = in_box && points[p][d] >= c_lo[d] && points[p][d] <= c_hi[d];
-                    if (in_box && contains(points[p])) offer(p, c, CONTAINED);
+                    if (box.contains(points[p].data()) && cell_contains(mesh, c, points[p], tol, tets)) {
+                        best.offer(p, c, BestCells::CONTAINED);
+                    }
                 }
             }
             size_t d = 0;
@@ -1190,52 +1278,46 @@ std::vector<int32_t> locate_points(const Mesh & mesh, const std::vector<std::arr
             if (d == N_DIM) break;
         }
     }
+    return best.finish(contained, [&](const uint32_t p) {
+        for (uint32_t c = 0; c < n_owned; c++) best.offer(p, c, centroid_distance2(mesh, c, points[p]));
+    });
+}
 
-    // Points no cell of any rank contains take the nearest centroid
-    auto agree = [&]() {
-        const std::vector<double> all_score = comm::allgatherv(score);
-        const std::vector<uint64_t> all_gid = comm::allgatherv(gid);
-        for (uint32_t p = 0; p < n_points; p++) {
-            double s = NONE;
-            uint64_t g = std::numeric_limits<uint64_t>::max();
-            for (size_t r = 0; r < all_score.size() / std::max<uint32_t>(n_points, 1); r++) {
-                const double s_r = all_score[r * n_points + p];
-                const uint64_t g_r = all_gid[r * n_points + p];
-                if (s_r < s || (s_r == s && g_r < g)) {
-                    s = s_r;
-                    g = g_r;
-                }
-            }
-            if (gid[p] != g) cell[p] = -1;
-            score[p] = s;
-            gid[p] = g;
-        }
-    };
-    agree();
-    std::vector<uint32_t> loose;
-    for (uint32_t p = 0; p < n_points; p++) {
-        if (score[p] != CONTAINED) loose.push_back(p);
+PointLocator::PointLocator(const Mesh & mesh) : mesh(&mesh) {
+    cells.resize(mesh.n_owned());
+    std::iota(cells.begin(), cells.end(), 0u);
+    std::sort(cells.begin(), cells.end(), [&](uint32_t a, uint32_t b) { return mesh.h_global_cell(a) < mesh.h_global_cell(b); });
+    std::vector<Box> boxes(cells.size());
+    tols.resize(cells.size());
+    split.resize(cells.size());
+    std::vector<Point3> cell_nodes;
+    std::vector<Tetrahedron> tets;
+    for (size_t i = 0; i < cells.size(); i++) {
+        boxes[i] = containment_box(mesh, cells[i], tols[i]);
+        containment_tetrahedra(mesh, cells[i], tols[i], cell_nodes, tets);
+        split[i] = !tets.empty();
     }
-    if (contained) {
-        contained->assign(n_points, 1);
-        for (uint32_t p : loose) (*contained)[p] = 0;
-    }
-    if (loose.empty()) return cell;
-    for (uint32_t p : loose) {
-        score[p] = NONE;
-        gid[p] = std::numeric_limits<uint64_t>::max();
-        cell[p] = -1;
-    }
-    for (uint32_t c = 0; c < n_owned; c++) {
-        for (uint32_t p : loose) {
-            double s = 0.0;
-            for (size_t d = 0; d < N_DIM; d++) {
-                const double dx = points[p][d] - static_cast<double>(mesh.h_cell_coords(c, d));
-                s += dx * dx;
-            }
-            offer(p, c, s);
+    tree = std::make_shared<const BoxTree>(boxes);
+}
+
+std::vector<int32_t> PointLocator::locate(const std::vector<std::array<double, N_DIM>> & points,
+                                          std::vector<uint8_t> * contained) const {
+    const Mesh & m = *mesh;
+    BestCells best(m, points.size());
+    std::vector<uint32_t> items;
+    std::vector<Point3> cell_nodes;
+    std::vector<Tetrahedron> tets, none;
+    for (uint32_t p = 0; p < points.size(); p++) {
+        tree->containing(points[p].data(), items);
+        for (const uint32_t i : items) {
+            if (split[i]) containment_tetrahedra(m, cells[i], tols[i], cell_nodes, tets);
+            if (cell_contains(m, cells[i], points[p], tols[i], split[i] ? tets : none)) best.offer(p, cells[i], BestCells::CONTAINED);
         }
     }
-    agree();
-    return cell;
+    // Items are in global id order, so the tree's ties go to the lowest global id as offer's do
+    return best.finish(contained, [&](const uint32_t p) {
+        double d2 = 0.0;
+        const uint32_t i = tree->nearest(points[p].data(), [&](uint32_t k) { return centroid_distance2(m, cells[k], points[p]); }, d2);
+        if (i != UINT32_MAX) best.offer(p, cells[i], d2);
+    });
 }

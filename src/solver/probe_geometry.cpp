@@ -422,73 +422,154 @@ Vec3 Transform::point(const Vec3 & x) const { return add(vector(x), t); }
 
 Vec3 Transform::vector(const Vec3 & v) const { return {dot(A[0], v), dot(A[1], v), dot(A[2], v)}; }
 
-std::array<Vec3, 3> read_rotation(const Input & v, const std::string & rkey) {
+namespace {
+
+/** @brief Rows of the rotation by angle (radians) about the unit axis (Rodrigues). */
+std::array<Vec3, 3> rotation_about(const Vec3 & k, const double angle) {
+    // R = cos I + sin [axis]x + (1 - cos) axis axis^T
+    const double c = std::cos(angle), sn = std::sin(angle);
+    return {Vec3{c + k[0] * k[0] * (1 - c), k[0] * k[1] * (1 - c) - k[2] * sn, k[0] * k[2] * (1 - c) + k[1] * sn},
+            Vec3{k[1] * k[0] * (1 - c) + k[2] * sn, c + k[1] * k[1] * (1 - c), k[1] * k[2] * (1 - c) - k[0] * sn},
+            Vec3{k[2] * k[0] * (1 - c) - k[1] * sn, k[2] * k[1] * (1 - c) + k[0] * sn, c + k[2] * k[2] * (1 - c)}};
+}
+
+/** @brief A value of the key that may be an expression of t: its value at t = 0, and its program if it uses t. */
+double time_value(const Input & v, const std::string & key, const Dimension & dimension,
+                  std::shared_ptr<const kexpr::Program> & program) {
+    program = nullptr;
+    if (!v.is_string() || has_unit(v.as_string())) {
+        record_expression(key, {"t"});
+        return as_double(v, key, dimension);
+    }
+    auto p = std::make_shared<kexpr::Program>(compile_expression(key, line_of(v), quantity_or_expression(v, key, dimension), {"t"}));
+    const double t0 = 0.0;
+    const double value = (*p)(&t0);
+    if (p->uses(0)) program = std::move(p);
+    return value;
+}
+
+} // namespace
+
+/** @brief The rotation of `rotate`: its fixed rows, or its axis and angle (degrees), which may be of t. */
+struct Placement::Rotation {
     std::array<Vec3, 3> R = Transform().A;
+    bool by_angle = false;
     Vec3 axis = {0.0, 0.0, 1.0};
     double angle = 0.0;
-    if (N_DIM == 3 && v.is_table() && v.contains("axes")) {
-        // The rotated x, y, z axes in world coordinates: the columns of R
-        const Input & axes = v.at("axes");
-        if (!axes.is_array() || axes.as_array().size() != 3) throw InputError(rkey + ".axes must list 3 axes.");
-        for (size_t j = 0; j < 3; j++) {
-            const Vec3 e = as_vector(axes.as_array()[j], rkey + ".axes", dim::none);
-            for (size_t i = 0; i < 3; i++) R[i][j] = e[i];
-        }
-        for (size_t i = 0; i < 3; i++) {
+    std::shared_ptr<const kexpr::Program> angle_t;
+
+    static Rotation read(const Input & v, const std::string & rkey, const bool moving) {
+        Rotation r;
+        if (N_DIM == 3 && v.is_table() && v.contains("axes")) {
+            // The rotated x, y, z axes in world coordinates: the columns of R
+            const Input & axes = v.at("axes");
+            if (!axes.is_array() || axes.as_array().size() != 3) throw InputError(rkey + ".axes must list 3 axes.");
             for (size_t j = 0; j < 3; j++) {
-                const double d = R[0][i] * R[0][j] + R[1][i] * R[1][j] + R[2][i] * R[2][j];
-                if (std::fabs(d - (i == j ? 1.0 : 0.0)) > 1e-9) throw InputError(rkey + ".axes must be orthonormal.");
+                const Vec3 e = as_vector(axes.as_array()[j], rkey + ".axes", dim::none);
+                for (size_t i = 0; i < 3; i++) r.R[i][j] = e[i];
             }
+            for (size_t i = 0; i < 3; i++) {
+                for (size_t j = 0; j < 3; j++) {
+                    const double d = r.R[0][i] * r.R[0][j] + r.R[1][i] * r.R[1][j] + r.R[2][i] * r.R[2][j];
+                    if (std::fabs(d - (i == j ? 1.0 : 0.0)) > 1e-9) throw InputError(rkey + ".axes must be orthonormal.");
+                }
+            }
+            const Vec3 x = {r.R[0][0], r.R[1][0], r.R[2][0]}, y = {r.R[0][1], r.R[1][1], r.R[2][1]},
+                       z = {r.R[0][2], r.R[1][2], r.R[2][2]};
+            if (dot(cross(x, y), z) < 0.0) throw InputError(rkey + ".axes must be right-handed.");
+            return r;
         }
-        const Vec3 x = {R[0][0], R[1][0], R[2][0]}, y = {R[0][1], R[1][1], R[2][1]}, z = {R[0][2], R[1][2], R[2][2]};
-        if (dot(cross(x, y), z) < 0.0) throw InputError(rkey + ".axes must be right-handed.");
-    } else {
+        r.by_angle = true;
+        auto angle_of = [&](const Input & a, const std::string & akey) {
+            return moving ? time_value(a, akey, dim::angle_degrees, r.angle_t) : as_double(a, akey, dim::angle_degrees);
+        };
         if (N_DIM == 2 && !v.is_table()) {
-            angle = as_double(v, rkey, dim::angle_degrees) * DEG;
+            r.angle = angle_of(v, rkey);
         } else {
             if (!v.is_table()) {
                 throw InputError(rkey + " must be a table {axis = [...], angle = degrees} or {axes = [...]}.");
             }
-            angle = read_number(v, "angle", rkey, dim::angle_degrees) * DEG;
-            if (N_DIM == 3) axis = unit(read_vector(v, "axis", rkey, dim::none), rkey + ".axis");
+            if (!v.contains("angle")) throw InputError(rkey + ": angle not specified.");
+            r.angle = angle_of(v.at("angle"), rkey + ".angle");
+            if (N_DIM == 3) r.axis = unit(read_vector(v, "axis", rkey, dim::none), rkey + ".axis");
         }
-        // Rodrigues: R = cos I + sin [axis]x + (1 - cos) axis axis^T
-        const double c = std::cos(angle), sn = std::sin(angle);
-        const Vec3 & k = axis;
-        R = {Vec3{c + k[0] * k[0] * (1 - c), k[0] * k[1] * (1 - c) - k[2] * sn, k[0] * k[2] * (1 - c) + k[1] * sn},
-             Vec3{k[1] * k[0] * (1 - c) + k[2] * sn, c + k[1] * k[1] * (1 - c), k[1] * k[2] * (1 - c) - k[0] * sn},
-             Vec3{k[2] * k[0] * (1 - c) - k[1] * sn, k[2] * k[1] * (1 - c) + k[0] * sn, c + k[2] * k[2] * (1 - c)}};
+        r.R = rotation_about(r.axis, r.angle * DEG);
+        return r;
     }
-    return R;
+
+    std::array<Vec3, 3> at(const double t) const {
+        return angle_t ? rotation_about(axis, (*angle_t)(&t) * DEG) : R;
+    }
+};
+
+std::array<Vec3, 3> read_rotation(const Input & v, const std::string & rkey) {
+    return Placement::Rotation::read(v, rkey, false).R;
 }
 
-Transform Transform::read(const Input & entry, const std::string & key) {
-    Transform T;
-    Vec3 s = {1.0, 1.0, 1.0};
+Placement Placement::read(const Input & entry, const std::string & key) {
+    Placement P;
     if (entry.contains("scale")) {
         const Input & v = entry.at("scale");
         if (v.is_array()) {
-            s = read_vector(entry, "scale", key, dim::none);
-            if (N_DIM == 2) s[2] = 1.0;
+            P.s = read_vector(entry, "scale", key, dim::none);
+            if (N_DIM == 2) P.s[2] = 1.0;
         } else {
-            s.fill(as_double(v, key + ".scale", dim::none));
+            P.s.fill(as_double(v, key + ".scale", dim::none));
         }
-        for (double f : s) {
+        for (double f : P.s) {
             if (!(f > 0.0)) throw InputError(key + ".scale must be positive.");
         }
     }
+    if (entry.contains("rotate")) P.rotation = std::make_shared<const Rotation>(Rotation::read(entry.at("rotate"), key + ".rotate", true));
+    if (entry.contains("pivot")) P.pivot = read_vector(entry, "pivot", key);
+    if (entry.contains("translate")) {
+        const Input & v = entry.at("translate");
+        const std::string tkey = key + ".translate";
+        if (!v.is_array() || v.as_array().size() != N_DIM) {
+            throw InputError(tkey + " must have " + std::to_string(N_DIM) + " components.");
+        }
+        P.translate = Vec3{0.0, 0.0, 0.0};
+        for (size_t d = 0; d < N_DIM; d++) (*P.translate)[d] = time_value(v.as_array()[d], tkey, dim::length, P.translate_t[d]);
+    }
+    return P;
+}
+
+bool Placement::moving() const {
+    return (rotation && rotation->angle_t) ||
+           std::any_of(translate_t.begin(), translate_t.end(), [](const auto & p) { return p != nullptr; });
+}
+
+Transform Placement::at(const double t) const {
+    Transform T;
     std::array<Vec3, 3> R = T.A;
-    if (entry.contains("rotate")) R = read_rotation(entry.at("rotate"), key + ".rotate");
+    if (rotation) R = rotation->at(t);
     for (size_t i = 0; i < 3; i++) {
         for (size_t j = 0; j < 3; j++) T.A[i][j] = R[i][j] * s[j];
     }
     // About the pivot: x -> A (x - pivot) + pivot + translate
-    if (entry.contains("pivot")) {
-        const Vec3 pivot = read_vector(entry, "pivot", key);
-        T.t = sub(pivot, T.vector(pivot));
-    }
-    if (entry.contains("translate")) T.t = add(T.t, read_vector(entry, "translate", key));
+    if (pivot) T.t = sub(*pivot, T.vector(*pivot));
+    if (translate) T.t = add(T.t, translation(t));
     return T;
+}
+
+Vec3 Placement::translation(const double t) const {
+    Vec3 d = translate.value_or(Vec3{0.0, 0.0, 0.0});
+    for (size_t i = 0; i < 3; i++) {
+        if (translate_t[i]) d[i] = (*translate_t[i])(&t);
+    }
+    return d;
+}
+
+Transform Placement::motion(const double t) const {
+    // x -> Q (x - pivot - d(0)) + pivot + d(t), with Q = R(t) R(0)^T, from where it is at t = 0
+    const std::array<Vec3, 3> R0 = rotation ? rotation->at(0.0) : Transform().A, Rt = rotation ? rotation->at(t) : Transform().A;
+    Transform M;
+    for (size_t i = 0; i < 3; i++) {
+        for (size_t j = 0; j < 3; j++) M.A[i][j] = Rt[i][0] * R0[j][0] + Rt[i][1] * R0[j][1] + Rt[i][2] * R0[j][2];
+    }
+    const Vec3 p = pivot.value_or(Vec3{0.0, 0.0, 0.0});
+    M.t = sub(add(p, translation(t)), M.vector(add(p, translation(0.0))));
+    return M;
 }
 
 std::vector<Point> read_points(const std::string & file, const std::string & key) {
@@ -545,9 +626,21 @@ Geometry make_geometry(const Input & entry, const std::string & key) {
         if (point == line) throw InputError(key + ": give a type, or either point or start, end and n_points.");
         type = point ? "point" : "line";
     }
-    const Transform T = Transform::read(entry, key);
+    const Placement placement = Placement::read(entry, key);
+    const Transform T = placement.at(0.0);
     Geometry g;
     g.type = type;
+    if (placement.moving()) {
+        if (type == "plane" || type == "surface") {
+            throw InputError(Diagnostic{.key = key,
+                                        .line = line_of(entry),
+                                        .message = "moves (translate or rotate is an expression of t), but a " + type +
+                                                   " does not move so far; points and curves do",
+                                        .fix = "Give translate and rotate as numbers",
+                                        .docs = "docs/guide/probes.md#moving-probes"});
+        }
+        g.placement = std::make_shared<const Placement>(placement);
+    }
     // Curves: n_points samples, or one per cell they cross (only the ends of each piece's parameters here)
     bool native = false;
     auto count = [&](const uint64_t min) -> uint64_t {

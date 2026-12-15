@@ -453,4 +453,24 @@ class Statistics {
 std::vector<int32_t> locate_points(const Mesh & mesh, const std::vector<std::array<double, N_DIM>> & points,
                                    std::vector<uint8_t> * contained = nullptr);
 
+class BoxTree;
+
+/**
+ * @brief locate_points for points that move: a tree of the owned cells' boxes, built once, so that each call tests
+ *        only the cells whose box holds a point. The same cells as locate_points (collective).
+ */
+class PointLocator {
+    public:
+        explicit PointLocator(const Mesh & mesh);
+        std::vector<int32_t> locate(const std::vector<std::array<double, N_DIM>> & points,
+                                    std::vector<uint8_t> * contained = nullptr) const;
+
+    private:
+        const Mesh * mesh;
+        std::vector<uint32_t> cells;  // the tree's items: the owned cells by increasing global id
+        std::vector<double> tols;     // of each item's containment test
+        std::vector<uint8_t> split;   // the item is tested on its tetrahedra
+        std::shared_ptr<const BoxTree> tree;
+};
+
 #endif // STATISTICS_H
