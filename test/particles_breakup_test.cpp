@@ -4,9 +4,10 @@
  * @brief Tests of the secondary breakup of droplets: the Taylor analogy's
  *        distortion, breakup time and child size against its closed-form
  *        solution, the child parcels of Kelvin-Helmholtz stripping and the
- *        Rayleigh-Taylor breakup against their rates and wavelengths,
- *        conservation in a closed box, and
- *        bitwise independence of the rank count, step graphs and restarts.
+ *        Rayleigh-Taylor breakup against their rates and wavelengths, the
+ *        bursting of flashing droplets against the bubbles' inertial growth and
+ *        critical void fraction, conservation in a closed box, and bitwise
+ *        independence of the rank count, step graphs and restarts.
  * @version 0.1
  * @date 2026-12-07
  *
@@ -104,6 +105,14 @@ std::string in_stream(double d0, double u_gas, const std::string & run_keys, con
                 std::to_string(n) + ", " + std::to_string(n) + (N_DIM == 3 ? ", 1]" : "]") + "\n";
     }
     return box(1.0, u_gas, run_keys, keys, breakup);
+}
+
+/** @brief The input text with the gas at pressure p and the droplets seeded at temperature T. */
+std::string superheated(std::string text, double p, double T) {
+    const std::string gas = "p = \"" + number(P_GAS) + "\"", drops = "temperature = " + number(T_DROP) + "\n";
+    text.replace(text.find(gas), gas.size(), "p = \"" + number(p) + "\"");
+    text.replace(text.find(drops), drops.size(), "temperature = " + number(T) + "\n");
+    return text;
 }
 
 std::vector<particles::Record> records_after(const std::string & input) {
@@ -290,6 +299,63 @@ TEST(BreakupTest, RayleighTaylorBreaksUpAfterItsGrowthTimeIntoHalfItsWavelength)
 
 namespace {
 
+// Water at 420 K in gas at half an atmosphere: 66 K above its boiling temperature there
+constexpr double P_FLASH = 0.5 * P_GAS, T_FLASH = 420.0;
+
+/** @brief The saturation pressure and boiling temperature of the water of box(): Clausius-Clapeyron through 1 atm. */
+double saturation_pressure(double T) { return P_GAS * std::exp(L_B / 461.52 * (1.0 / T_B - 1.0 / T)); }
+double boiling_temperature(double p) { return 1.0 / (1.0 / T_B - std::log(p / P_GAS) / (L_B / 461.52)); }
+
+/** @brief Droplets of diameter d0 at T_FLASH, at rest in still gas at P_FLASH, without the heat flux of flash boiling. */
+std::string flashing(double d0, const std::string & run_keys, const std::string & breakup) {
+    std::string text = superheated(in_stream(d0, 0.0, run_keys, breakup), P_FLASH, T_FLASH);
+    text.insert(text.find("[particles]\n") + 12, "flash_boiling = \"none\"\n");
+    return text;
+}
+
+} // namespace
+
+TEST(BreakupTest, FlashingDropletsBurstWhenTheirBubblesReachTheCriticalVoidFraction) {
+    // The bubbles grow at the inertial rate (2/3 (p_sat - p) / rho_l)^(1/2) until their volume is the fraction 0.55
+    // of the droplet's, n 4/3 pi R^3 = 0.55 / 0.45 with n = 5.757e12 exp(-5.279 / dT) per m^3 (Senda et al. 1994);
+    // the droplet then bursts into droplets of their spacing, 2 R, keeping its mass
+    SKIP_IN_SINGLE_PRECISION("compares the burst time with the growth time to 1%");
+    const double d0 = 200e-6, dt = 2e-8;
+    for (const double eps : {0.55, 0.7}) {
+        const std::string keys = "flash = \"senda\"\nvoid_fraction = " + number(eps) + "\n";
+        const auto burst_after = [&](uint32_t n) { return records_after(flashing(d0, run(n, dt), keys))[0].w > 1.0; };
+        uint32_t lo = 1, hi = 400;
+        ASSERT_FALSE(burst_after(lo)) << eps;
+        ASSERT_TRUE(burst_after(hi)) << eps;
+        while (hi - lo > 1) {
+            const uint32_t mid = (lo + hi) / 2;
+            (burst_after(mid) ? hi : lo) = mid;
+        }
+        const particles::Record at = records_after(flashing(d0, run(hi, dt), ""))[0];
+        const particles::Record burst = records_after(flashing(d0, run(hi, dt), keys))[0];
+        const double dT = at.T - boiling_temperature(P_FLASH);
+        const double n = 5.757e12 * std::exp(-5.279 / dT);
+        const double R_c = std::cbrt(3.0 * eps / (4.0 * PI * n * (1.0 - eps)));
+        const double t_b = R_c / std::sqrt(2.0 / 3.0 * (saturation_pressure(at.T) - P_FLASH) / RHO_L);
+        EXPECT_NEAR(hi * dt, t_b, 0.01 * t_b + dt) << eps;
+        EXPECT_NEAR(burst.d, 2.0 * R_c, 1e-6 * R_c) << eps;
+        EXPECT_NEAR(burst.w * burst.m, at.m, roundoff(1e-12) * at.m) << eps;
+    }
+}
+
+TEST(BreakupTest, SubcooledAndSmallDropletsDoNotBurst) {
+    const std::string keys = "flash = \"senda\"\n";
+    // Below the boiling temperature (425 K at 5 atm) the bubbles do not grow
+    std::string subcooled = flashing(200e-6, run(400, 2e-8), keys);
+    const std::string gas = "p = \"" + number(P_FLASH) + "\"";
+    subcooled.replace(subcooled.find(gas), gas.size(), "p = \"" + number(10.0 * P_FLASH) + "\"");
+    EXPECT_EQ(records_after(subcooled)[0].w, 1.0);
+    // A droplet smaller than the bubbles' spacing (76 um here) stays whole
+    EXPECT_EQ(records_after(flashing(60e-6, run(400, 2e-8), keys))[0].w, 1.0);
+}
+
+namespace {
+
 constexpr double WEIGHT = 50.0;
 
 /** @brief Droplets of 150 um thrown at 120 m/s through still air, two-way coupled, a closed system. */
@@ -299,6 +365,18 @@ std::string thrown(const std::string & breakup, uint32_t n_steps) {
                              vector3(0.007, 0.011, 0.013) + "\nhi = " + vector3(0.093, 0.087, 0.041) +
                              "\nn = " + (N_DIM == 3 ? "[5, 4, 2]" : "[5, 4]") + "\n";
     return box(0.1, 0.0, run(n_steps, 2e-6), keys, breakup);
+}
+
+/** @brief The breakup keys of each case of thrown(): TAB, KH-RT, and KH-RT with flash breakup of superheated droplets. */
+const std::vector<std::pair<std::string, std::string>> CASES = {
+    {"tab", "model = \"tab\"\nseed = 7\n"},
+    {"kh_rt", "model = \"kh_rt\"\n"},
+    {"flash", "model = \"kh_rt\"\nflash = \"senda\"\n"},
+};
+
+std::string thrown(const std::pair<std::string, std::string> & c, uint32_t n_steps) {
+    const std::string text = thrown(c.second, n_steps);
+    return c.first == "flash" ? superheated(text, P_FLASH, T_FLASH) : text;
 }
 
 /** @brief Mass, momentum and energy of gas and droplets, on all ranks (collective). */
@@ -334,8 +412,9 @@ std::array<double, N_DIM + 2> totals(Solver & solver) {
 
 TEST(BreakupTest, BrokenUpParcelsConserveMassMomentumAndEnergyToRoundOff) {
     SKIP_IN_SINGLE_PRECISION("compares totals at double-precision round-off");
-    for (const char * model : {"tab", "kh_rt"}) {
-        const std::string input = thrown(std::string("model = \"") + model + "\"\n", 150);
+    for (const auto & c : CASES) {
+        const char * model = c.first.c_str();
+        const std::string input = thrown(c, 150);
         Solver start;
         start.init(parse_toml(input));
         const auto before = totals(start);
@@ -357,9 +436,9 @@ TEST(BreakupTest, BrokenUpParcelsConserveMassMomentumAndEnergyToRoundOff) {
 }
 
 TEST(BreakupTest, BrokenUpDropletsAreBitwiseIndependentOfRanksAndStepGraphs) {
-    for (const char * model : {"tab", "kh_rt"}) {
-        const std::string text =
-            thrown(std::string("model = \"") + model + "\"\n" + (std::string(model) == "tab" ? "seed = 7\n" : ""), 120);
+    for (const auto & c : CASES) {
+        const char * model = c.first.c_str();
+        const std::string text = thrown(c, 120);
         Solver serial;
         serial.set_distributed(false);
         serial.init(parse_toml(text));
@@ -389,10 +468,16 @@ TEST(BreakupTest, BrokenUpDropletsAreBitwiseIndependentOfRanksAndStepGraphs) {
 TEST(BreakupTest, RejectedStepsBreakNoDropletUp) {
     // Error-controlled steps, some rejected: the device's step path, which takes a rejected step again in the next
     // launch, breaks droplets up after accepted steps only, as the host's path, which retries them in place, does
-    for (const char * model : {"tab", "kh_rt"}) {
-        std::string text = thrown(std::string("model = \"") + model + "\"\n", 60);
+    for (const auto & c : CASES) {
+        const char * model = c.first.c_str();
+        std::string text = thrown(c, 60);
         text.replace(text.find("\"SSPRK3\""), 8, "\"RDPK3Sp35\"");
-        text += "[numerics.error_control]\ntolerance = 1e-7\n";
+        // A first step at an acoustic CFL number near 11, rejected for its truncation error alone: in both precisions
+        // its estimate is some fifty times the threshold. Round-off in the still air's pressure fluxes puts estimates
+        // of order one into single precision's momentum at a tolerance of 1e-7, which would leave rejections to chance
+        text += "[numerics.error_control]\ntolerance = 1e-5\n";
+        const size_t dt = text.find("dt = ");
+        text.replace(dt, text.find('\n', dt) - dt, "dt = 4e-4");
         std::vector<particles::Record> runs[2];
         for (const bool device : {false, true}) {
             std::string input = text;
@@ -410,16 +495,20 @@ TEST(BreakupTest, RejectedStepsBreakNoDropletUp) {
             EXPECT_EQ(runs[1][k].m, runs[0][k].m) << model << " droplet " << k;
             EXPECT_EQ(runs[1][k].w, runs[0][k].w) << model << " droplet " << k;
         }
+        uint64_t broken = 0;
+        for (const auto & r : runs[0]) broken += r.w != WEIGHT ? 1u : 0u;
+        EXPECT_GT(broken, 0u) << model;
     }
 }
 
 TEST(BreakupTest, RestartedBreakupContinuesExactly) {
     // TAB's distortion and KH-RT's growth time continue from the file
-    for (const char * model : {"tab", "kh_rt"}) {
+    for (const auto & c : CASES) {
+        const char * model = c.first.c_str();
         const std::string dir = (rank_scratch_dir() / (std::string("breakup_restart_") + model)).string();
         const std::string writer = "[[write_data]]\nprefix = \"" + dir + "/restart\"\nformat = \"restart\"\ninterval = 6\n";
         const auto input = [&](uint32_t n_steps, const std::string & init, const std::string & extra) {
-            std::string text = thrown(std::string("model = \"") + model + "\"\n", n_steps) + extra;
+            std::string text = thrown(c, n_steps) + extra;
             if (!init.empty()) {
                 const size_t at = text.find("[initialize]");
                 text.replace(at, text.find("[numerics]") - at, "[initialize]\n" + init);
@@ -470,6 +559,9 @@ TEST(BreakupTest, UnsupportedInputIsRefusedNamingTheKey) {
     expect_error(with("model = \"kh_rt\"\nB1 = -1.0\n"), "particles.breakup.B1");
     expect_error(with("model = \"tab\"\nB0 = 0.61\n"), "particles.breakup.B0");
     expect_error(with("model = \"kh_rt\"\nshed_fraction = 1.0\n"), "particles.breakup.shed_fraction");
+    expect_error(with("flash = \"boil\"\n"), "particles.breakup.flash");
+    expect_error(with("flash = \"senda\"\nvoid_fraction = 1.0\n"), "particles.breakup.void_fraction");
+    expect_error(with("model = \"tab\"\nvoid_fraction = 0.5\n"), "particles.breakup.void_fraction");
     std::string no_tension = with("model = \"tab\"\n");
     no_tension.erase(no_tension.find("surface_tension"), no_tension.find('\n', no_tension.find("surface_tension")) -
                                                              no_tension.find("surface_tension") + 1);
