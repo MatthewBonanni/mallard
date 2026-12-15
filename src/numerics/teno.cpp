@@ -5098,8 +5098,10 @@ namespace {
 // version 26 has shared tables fitted once per stencil shape (#986), which differ from version 25's at round-off;
 // version 27 gives a stencil shape's cells its fitted cell's moments (#1166);
 // version 28 stores each distinct table once, after the cells, which refer to it (#935);
-// version 29 weights the central fits of order 4 by the inverse centroid distance (#1136)
-constexpr char TENO_CACHE_MAGIC[16] = "MALLARD-TENO-29";
+// version 29 weights the central fits of order 4 by the inverse centroid distance (#1136);
+// version 30 ranks order 4's candidates in the spacing metric where physical distance leaves the
+// central stencil short on one side of an axis (REACH_MARGIN, #975)
+constexpr char TENO_CACHE_MAGIC[16] = "MALLARD-TENO-30";
 constexpr char TENO_CACHE_END[8] = {'T', 'E', 'N', 'O', '-', 'E', 'N', 'D'};
 constexpr char TENO_CACHE_FAMILY[] = "MALLARD-TENO-";
 
@@ -5398,7 +5400,7 @@ void TENO::place_scratch(void * storage) {
 std::array<double, 9> TENO::stencil_metric(const uint32_t i) const {
     auto h_face_bc = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), boundaries.face_bc);
     auto h_bcs = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), boundaries.bcs);
-    return teno_setup::ranking_metric(*mesh, h_face_bc, h_bcs, i);
+    return teno_setup::ranking_metric(*mesh, h_face_bc, h_bcs, i).metric;
 }
 
 namespace {

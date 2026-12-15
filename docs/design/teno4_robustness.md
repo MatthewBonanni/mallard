@@ -2,18 +2,18 @@
 
 Status: `high_order` is TENO-E order 5. Order 4 reaches order 5's error on
 smooth flow at 0.3 to 0.5 times the CPU time, with 0.4 to 0.6 times the
-memory, but it fails two robustness checks that order 5 passes. Each failure
-has its own issue, and the preset can move to order 4 once both are
-fixed ([#711](https://github.com/MatthewBonanni/mallard/issues/711)). A third,
+memory. It failed two robustness checks that order 5 passes; both are fixed,
+and the preset can move to order 4 once the rest of this page passes
+([#711](https://github.com/MatthewBonanni/mallard/issues/711)). A third,
 undershoots ahead of plane shocks on quads about 10 times order 5's
 ([#977](https://github.com/MatthewBonanni/mallard/issues/977)), is fixed, but
 an undershoot where shocks start from a corner remains:
 [shocks](#shocks-undershoots).
 
-| Failure at order 4 | Issue |
-|---|---|
-| An outgoing acoustic wave amplified on a stretched O-grid (cylinder) | [#975](https://github.com/MatthewBonanni/mallard/issues/975) |
-| Growing acoustic modes on graded hexahedra (from 11% cell-to-cell grading; order 6 from 5%) | [#1232](https://github.com/MatthewBonanni/mallard/issues/1232) |
+| Failure at order 4 | Issue | Fixed by |
+|---|---|---|
+| An outgoing acoustic wave amplified on a stretched O-grid (cylinder) | [#975](https://github.com/MatthewBonanni/mallard/issues/975) | [balanced reach](../numerics/teno_e.md#central-stencil) |
+| Growing acoustic modes on graded hexahedra (from 11% cell-to-cell grading; order 6 from 5%, still open) | [#1232](https://github.com/MatthewBonanni/mallard/issues/1232) | [balanced reach](../numerics/teno_e.md#3d-stability), at order 4 |
 
 ## Setup
 
@@ -147,11 +147,30 @@ a coarse O-grid (`make_cylinder_mesh.py --n-theta 192 --n-r 64 --r-far 25
 | pressure drag, mean ± std over t = 30 to 60 | 0.0065 ± 0.148 | 0.0233 ± 0.023 |
 | CPU time [s] | 2,576 | 781 |
 
-At order 4 the pressure minimum travels outward at about the sound speed with
-the start-up acoustic wave, and it deepens as it goes: 0.58 at r = 3.3
-(t = 2.5), 0.30 at r = 7.7 (t = 9.6). The run never stops, but its flow is
-wrong. Because 59% of the cells become troubled, order 4 costs 3.3 times
-order 5 here.
+At order 4 the pressure minimum travelled outward at about the sound speed
+with the start-up acoustic wave, and it deepened as it went: 0.58 at r = 3.3
+(t = 2.5), 0.30 at r = 7.7 (t = 9.6). The run never stopped, but its flow was
+wrong, and because 59% of the cells became troubled, order 4 cost 3.3 times
+order 5.
+
+The cause was a grid-scale mode of the cells of aspect ratio 1.5 to 2.5
+near the wall: ranked by physical distance, their central stencils reached
+only one layer outward, so the even-degree leading error of the
+cubic fit stayed in the face jump. The linearized scheme grows the same mode
+in a gas at rest, and in the steady solid-body rotation of
+[#1913](https://github.com/MatthewBonanni/mallard/issues/1913), at 4.5 per
+unit time on a 32 × 10 annulus. With the
+[balanced reach](../numerics/teno_e.md#central-stencil) the same case, rerun
+with `check_interval = 200` (the extremes come from the start-up wave at
+t = 0.5 and 2):
+
+| | Order 4 | Order 5 |
+|---|---|---|
+| largest Mach number | 0.339 | 0.339 |
+| lowest density / pressure | 0.860 / 0.580 | 0.860 / 0.580 |
+| troubled cells, the most at a progress row | 0 | 0 |
+| pressure drag, mean ± std over t = 30 to 60 | 0.0198 ± 0.0003 | 0.0198 ± 0.0004 |
+| CPU time [s] | 405 | 728 |
 
 **NACA 0012** ([#976](https://github.com/MatthewBonanni/mallard/issues/976)).
 The case is the laminar tutorial mesh (28,672 quads; wall cells of aspect
@@ -220,10 +239,9 @@ cells, so it is not done.
 
 ## What would change the default
 
-When [#975](https://github.com/MatthewBonanni/mallard/issues/975) and
-[#1232](https://github.com/MatthewBonanni/mallard/issues/1232) are fixed and
-this page's cases pass at order 4, the [corner undershoot](#shocks-undershoots)
-included, `high_order` can move to order 4. The
-cylinder is the deciding check. Until then, order 4 is an explicit choice for
-smooth flow:
+[#975](https://github.com/MatthewBonanni/mallard/issues/975) and order 4's
+part of [#1232](https://github.com/MatthewBonanni/mallard/issues/1232) are
+fixed. When this page's cases pass at order 4, the
+[corner undershoot](#shocks-undershoots) included, `high_order` can move to
+order 4. Until then, order 4 is an explicit choice for smooth flow:
 `[numerics.face_reconstruction] order = 4` under `high_order`.
