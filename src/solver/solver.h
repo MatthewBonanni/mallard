@@ -119,6 +119,7 @@ struct KineticEnergyBudget {
 struct DirichletBoundary {
     std::vector<uint32_t> faces;
     std::vector<std::shared_ptr<const kexpr::Program>> W;
+    std::shared_ptr<const mallard::plugin::Boundary> plugin;  // a plugin's condition sets the states in place of W
 };
 
 class BoundaryProfiles;
@@ -140,6 +141,8 @@ struct BoundaryEntry {
     WallModelSpec wall_model;
     std::shared_ptr<const Expression> where;  // keeps the zone's faces where nonzero; null: every face
     std::vector<std::shared_ptr<const kexpr::Program>> dirichlet;  // rho, u and p of a dirichlet condition
+    std::shared_ptr<const mallard::plugin::Boundary> plugin;        // a plugin's condition (a dirichlet one)
+    std::string plugin_type;
     std::shared_ptr<BoundaryFields> fields;
     std::shared_ptr<const BoundaryProfiles> profiles;
     std::vector<uint16_t> coordinates;  // the local coordinates its expressions and data read
@@ -1627,6 +1630,14 @@ class Solver {
         BoundaryData boundary_data;
         std::vector<uint8_t> image_reach;  // Halo depth each cell's image neighbors need (make_boundary_data)
         DirichletStates dirichlet_states;
+        struct PluginBoundary {
+            std::shared_ptr<const mallard::plugin::Boundary> boundary;
+            Kokkos::View<int32_t *> rows;          // of BoundaryData::face_state, per face
+            Kokkos::View<double *[N_DIM]> x;       // face centers
+            Kokkos::View<double *[N_DIM]> normal;  // unit, out of the domain
+        };
+        std::vector<PluginBoundary> plugin_boundaries;
+        void apply_plugin_boundaries();
         struct AveragePressureOutlet {
             int32_t i_bc;
             Kokkos::View<uint32_t *> faces;   // Faces of owned cells

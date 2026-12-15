@@ -1,12 +1,12 @@
 # Plugins
 
-A plugin adds a source term to Mallard without changing it. Later releases
-add boundary conditions, SGS models, and output hooks. A plugin is a small
-C++ shared library that you build against an installed Mallard. The input
-names it, and its source types work like the built-in ones: a
-`[[sources]]` entry with its `type`. The plugin's per-cell code runs in a
-kernel on the device, so plugin sources are as fast as built-in ones on
-CPUs and GPUs, and they keep steps in CUDA graphs.
+A plugin adds source terms and boundary conditions to Mallard without
+changing it. Later releases add SGS models and output hooks. A plugin is a
+small C++ shared library that you build against an installed Mallard. The
+input names it, and its types work like the built-in ones: a `[[sources]]`
+or `[[boundaries]]` entry with its `type`. The plugin's per-cell and
+per-face code runs in a kernel on the device, so plugin types are as fast as
+built-in ones on CPUs and GPUs, and they keep steps in CUDA graphs.
 
 Use a plugin for what an [expression](expressions.md) cannot express: data
 tables, models with internal iterations, code shared by a group as a
@@ -78,6 +78,58 @@ center = [0.5, 0.5]
 - `type` and `name` belong to Mallard. A plugin source has no `region` or
   `total`: multiply by your own shape inside the functor.
 
+## Boundary conditions
+
+A boundary type sets the exterior state of each face of its zone, as
+[`dirichlet`](boundary_conditions.md#dirichlet) does with expressions: the
+convective flux, the gradients and the viscous flux take it. The example's
+`ramped_inflow` enters normal to the boundary at a speed that grows in time:
+
+```cpp
+struct RampedInflow {
+    double rho, p, speed, ramp;
+
+    explicit RampedInflow(Keys & keys)
+        : rho(keys.real("rho", "kg/m^3")), p(keys.real("p", "Pa")), speed(keys.real("speed", "m/s")),
+          ramp(keys.real_or("ramp", "1/s", 0.0)) {}
+
+    // In a kernel over the entry's faces, at every Runge-Kutta stage
+    KOKKOS_FUNCTION void operator()(const Face & face, Exterior & exterior) const {
+        const double s = speed * (1.0 + ramp * face.t());
+        exterior.rho = rho;
+        for (int d = 0; d < dim; d++) exterior.u[d] = s * -face.normal(d);
+        exterior.p = p;
+    }
+};
+
+MALLARD_PLUGIN("heat_blob", "1.0.0", registry) {
+    registry.boundary<RampedInflow>("ramped_inflow", "inflow normal to the boundary at speed (1 + ramp t)");
+}
+```
+
+```toml
+[[boundaries]]
+name = "left"
+type = "ramped_inflow"
+rho = 1.2
+p = "1 atm"
+speed = 10.0
+ramp = 0.5
+```
+
+- **`Face`** gives the face center `x(d)`, the unit normal `normal(d)` (out
+  of the domain), the stage time `t()`, and the gas's `R()` and `gamma()`.
+- **`Exterior`** takes the state outside the face: `rho` (kg/m^3), `u[d]`
+  (m/s), `p` (Pa). Set all of them.
+- Like `dirichlet`, the state is prescribed whole, which over-specifies
+  subsonic flow: it suits supersonic inflow, exact solutions and states you
+  control.
+- `name`, `type` and `where` belong to Mallard; every other key of the entry
+  is the plugin's.
+- **Single gases only** for now: a plugin boundary condition with
+  `gas = "mixture"` or `"flamelet"` is an input error, as `dirichlet` is.
+  The exterior state does not depend on the interior one.
+
 ## Building a plugin
 
 Build Mallard and install it (`cmake --install build --prefix <prefix>`).
@@ -113,17 +165,19 @@ cmake --build build
 `plugins` holds paths to the libraries, relative to the working directory, as
 for every path in an input. Mallard loads each library once per process, on
 every rank, and checks it before calling into it. A source `type` must come
-from a plugin that this input loads. Two plugins that register the same type
-are an error.
+or boundary `type` must come from a plugin that this input loads. Two plugins
+that register the same type are an error.
 
 The run records each plugin's path, name, version and SHA-256 with the files
 it read (the run log's start record and the run block of every output), so
 the outputs show which build of the plugin made them. A restart loads the
-plugins again from its input. Plugin sources hold no state of their own.
+plugins again from its input. Plugin sources and boundary conditions hold no
+state of their own.
 
-Sources act on each rank's own cells. A plugin whose `operator()` depends only
-on its arguments gives the same results on any number of ranks and threads,
-bit for bit, as Mallard's own sources do.
+Sources act on each rank's own cells, boundary conditions on its own faces. A
+plugin whose `operator()` depends only on its arguments gives the same
+results on any number of ranks and threads, bit for bit, as Mallard's own
+types do.
 
 ## Pitfalls
 
@@ -136,4 +190,5 @@ bit for bit, as Mallard's own sources do.
   [`[[sources]]`](../input.md#sources).
 
 The design is in [Plugins](../design/plugins.md); the keys in
-[`plugins`](../input.md#top-level-keys) and [`[[sources]]`](../input.md#sources).
+[`plugins`](../input.md#top-level-keys), [`[[sources]]`](../input.md#sources) and
+[`[[boundaries]]`](../input.md#boundaries).
