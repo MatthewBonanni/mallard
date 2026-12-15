@@ -752,13 +752,13 @@ Typed configs: a class per table of the input, generated from the key catalog by
 
 | Class | Table | Keywords |
 |---|---|---|
-| `config.Boundaries(index)` | `[[boundaries]]` | `C`, `T`, `T0`, `X`, `Y`, `Z`, `average`, `balance`, `corners`, `data`, `direction`, `mass_flux`, `mdot`, `name`, `nscbc`, `origin`, `p`, `p0`, `precursor`, `profile`, `q`, `rho`, `toward`, `turbulence`, `type`, `u`, `wall_model`, `walls`, `where` |
+| `config.Boundaries(index)` | `[[boundaries]]` | `C`, `T`, `T0`, `X`, `Y`, `Z`, `average`, `balance`, `corners`, `data`, `direction`, `frame`, `mass_flux`, `mdot`, `name`, `nscbc`, `origin`, `p`, `p0`, `precursor`, `profile`, `q`, `rho`, `toward`, `turbulence`, `type`, `u`, `wall_model`, `walls`, `where` |
 | `config.BoundariesData()` | `[[boundaries.data]]` | `at`, `columns`, `coordinates`, `file`, `interpolation`, `name`, `neighbors`, `outside`, `reference`, `scale`, `type`, `units` |
 | `config.BoundariesDataScale()` | `[boundaries.data.scale]` | `density`, `length`, `temperature`, `velocity` |
 | `config.BoundariesDataUnits()` | `[boundaries.data.units]` | `n_m` |
 | `config.BoundariesNscbc()` | `[boundaries.nscbc]` | `L`, `beta`, `sigma`, `sigma_T`, `sigma_t` |
 | `config.BoundariesPrecursor()` | `[boundaries.precursor]` | `blend_time`, `fields`, `fluctuation_scale`, `mean_scale`, `pivot`, `planes`, `rotate`, `start_time`, `translate` |
-| `config.BoundariesTurbulence()` | `[boundaries.turbulence]` | `convection_velocity`, `length_scale`, `points_per_length`, `profile`, `reynolds_stress`, `seed`, `zero_net_flux` |
+| `config.BoundariesTurbulence()` | `[boundaries.turbulence]` | `convection_velocity`, `length_scale`, `points_per_length`, `profile`, `reynolds_stress`, `seed`, `solenoidal`, `zero_net_flux` |
 | `config.BoundariesWallModel()` | `[boundaries.wall_model]` | `A_plus`, `Pr_t`, `edge_distance`, `exchange_cells`, `exchange_distance`, `kappa`, `model`, `s` |
 | `config.Check()` | `[check]` | `regions`, `statistics` |
 | `config.Chemistry()` | `[chemistry]` | `C_reg`, `T_frozen`, `atol`, `coupling`, `enabled`, `explicit_step`, `fuse_half_steps`, `integrator`, `lanes`, `load_balance`, `max_steps`, `rtol`, `sparse` |
@@ -790,11 +790,11 @@ Typed configs: a class per table of the input, generated from the key catalog by
 | `config.OutputMixtureFuel()` | `[output.mixture.fuel]` | `X`, `Y`, `balance` |
 | `config.OutputMixtureOxidizer()` | `[output.mixture.oxidizer]` | `X`, `Y`, `balance` |
 | `config.OutputMixtureProgress()` | `[output.mixture.progress]` | `T_burnt`, `T_unburnt`, `species` |
-| `config.Parallel()` | `[parallel]` | `halo_exchange`, `partitioner` |
-| `config.Particles()` | `[particles]` | `capacity`, `conductivity`, `coupling`, `crossings`, `density`, `deposition_width`, `diameter`, `drag`, `evaporation`, `fluxes`, `forces`, `gravity`, `injectors`, `lattice`, `liquid`, `minimum_diameter`, `points`, `probes`, `quantities`, `seed`, `sort_interval`, `specific_heat`, `temperature`, `trajectories`, `type`, `velocity`, `walls`, `weight` |
+| `config.Parallel()` | `[parallel]` | `halo_exchange`, `particle_weight`, `partitioner` |
+| `config.Particles()` | `[particles]` | `capacity`, `conductivity`, `coupling`, `crossings`, `density`, `deposition_width`, `diameter`, `drag`, `evaporation`, `fluxes`, `forces`, `gravity`, `injectors`, `lattice`, `liquid`, `minimum_diameter`, `points`, `probes`, `quantities`, `seed`, `sort_interval`, `specific_heat`, `subgrid_dispersion`, `temperature`, `trajectories`, `type`, `velocity`, `walls`, `weight` |
 | `config.ParticlesCrossings()` | `[[particles.crossings]]` | `fields`, `file`, `name`, `region` |
 | `config.ParticlesFluxes()` | `[[particles.fluxes]]` | `file`, `interval`, `name`, `region` |
-| `config.ParticlesInjectors()` | `[[particles.injectors]]` | `cone_angle`, `count`, `diameter`, `direction`, `end`, `mass`, `mass_flow`, `name`, `point`, `rate`, `region`, `speed`, `start`, `temperature`, `velocity`, `weight`, `weighting` |
+| `config.ParticlesInjectors()` | `[[particles.injectors]]` | `cone_angle`, `count`, `diameter`, `direction`, `end`, `mass`, `mass_flow`, `name`, `point`, `rate`, `region`, `speed`, `start`, `subgrid_dispersion`, `temperature`, `velocity`, `weight`, `weighting` |
 | `config.ParticlesInjectorsDiameter()` | `[particles.injectors.diameter]` | `basis`, `diameters`, `distribution`, `exponent`, `max`, `median`, `min`, `pdf`, `sigma`, `size`, `spread` |
 | `config.ParticlesLattice()` | `[particles.lattice]` | `hi`, `lo`, `n` |
 | `config.ParticlesLiquid()` | `[particles.liquid]` | `antoine`, `boiling_pressure`, `boiling_temperature`, `conductivity`, `critical_pressure`, `critical_temperature`, `density`, `fluid`, `latent_heat`, `species`, `specific_heat`, `surface_tension`, `tolerance`, `viscosity` |
