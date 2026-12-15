@@ -31,15 +31,15 @@ const std::vector<BoundarySubtype> & boundary_subtypes() {
     using T = BoundaryType;
     static const std::vector<std::string> wall = {"wall_model", "u-field"};
     static const std::vector<BoundarySubtype> table = {
-        {T::WALL_ADIABATIC, {}, {"u", "direction"}, wall},
-        {T::WALL_ISOTHERMAL, {"T"}, {"u", "direction"}, wall},
-        {T::WALL_HEAT_FLUX, {"q"}, {"u", "direction"}, wall},
-        {T::INLET_STATE, {"u", "p", "T"}, {"direction"}, {"nscbc", "turbulence", "precursor", "composition", "u-field"}},
+        {T::WALL_ADIABATIC, {}, {"u", "direction", "frame"}, wall},
+        {T::WALL_ISOTHERMAL, {"T"}, {"u", "direction", "frame"}, wall},
+        {T::WALL_HEAT_FLUX, {"q"}, {"u", "direction", "frame"}, wall},
+        {T::INLET_STATE, {"u", "p", "T"}, {"direction", "frame"}, {"nscbc", "turbulence", "precursor", "composition", "u-field"}},
         {T::INLET_STAGNATION, {"p0", "T0"}, {"direction"}, {"nscbc", "composition"}},
         {T::INLET_MASS_FLOW, {"mass_flux|mdot", "T"}, {"direction", "profile"}, {"nscbc", "composition"}},
         {T::OUTLET_PRESSURE, {"p"}, {}, {"average", "nscbc"}},
         {T::OUTLET_EXTRAPOLATION, {}, {}, {}},
-        {T::FARFIELD, {"u", "p", "T"}, {}, {"u-field"}},
+        {T::FARFIELD, {"u", "p", "T"}, {"frame"}, {"u-field"}},
         {T::SYMMETRY, {}, {}, {}},
         {T::DIRICHLET, {"rho", "u", "p"}, {}, {"u-field"}},
     };

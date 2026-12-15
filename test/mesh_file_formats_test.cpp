@@ -419,7 +419,7 @@ TEST(MeshFileFormatsTest, EachRankGetsItsPartOfAnOpenFoamMesh) {
 /**
  * @brief ASCII Fluent and OpenFOAM files read the same whatever their layout:
  *        with several nodes, faces and labels on a line and items split over
- *        lines; files with an item too many, or a polyhedral face, are errors.
+ *        lines; files with an item too many, or a face that fits no cell, are errors.
  */
 TEST(MeshFileFormatsTest, AsciiFilesReadTheSameInAnyLayout) {
     for (const MeshType type : test_types()) {
@@ -456,13 +456,13 @@ TEST(MeshFileFormatsTest, AsciiFilesReadTheSameInAnyLayout) {
     const size_t n_faces = faces.nodes.size() + (N_DIM == 2 ? 2 * t.mesh.n_cells() : 0);
     expect_rejected(foam_with("extra", "owner", edit_line(foam.at("owner"), "\n(", n_faces - 1, [](const std::string & line) { return line + " 0"; })),
                     {"list of " + std::to_string(n_faces) + " items that holds " + std::to_string(n_faces + 1)});
-    // A face of 12 points, as OpenFOAM writes it over lines
+    // A face of 12 points, as OpenFOAM writes it over lines: no 2D face; in 3D it leaves its cell open
     expect_rejected(foam_with("long_face", "faces", edit_line(foam.at("faces"), "\n(", 0, [](const std::string &) {
                         std::string face = "12\n(\n";
                         for (int k = 0; k < 12; k++) face += std::to_string(k) + "\n";
                         return face + ")";
                     })),
-                    {"face of 12 points"});
+                    {N_DIM == 2 ? "face of 12 points" : "faces with 12, 4, 4, 4, 4, 4 nodes"});
 }
 
 /** @brief An error that only the last rank meets (a coordinate of the last point that is not a number) is every rank's error. */
