@@ -1,0 +1,11 @@
+{
+ "description": "An output type of a plugin the input loads (required); the entry's other keys are the plugin's",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#plugin_outputs",
+ "required": true,
+ "set_in": [],
+ "type": "string"
+}

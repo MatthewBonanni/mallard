@@ -222,6 +222,10 @@
 "MPI3DTest.CurvedWallsMatchSerial" = ["mpi", "euler", "teno3", "hllc", "ssprk3", "curved"]
 "MPI3DTest.RemapDoesNotDependOnTheRankCount" = ["mpi", "euler", "muscl", "hllc", "ssprk3", "remap", "restart"]
 
+[particles_dispersion_test]
+"SubgridDispersionTest.ACloudInCouetteFlowSpreadsAsTheModelPredicts" = ["particles", "navier_stokes", "les", "muscl", "hllc", "rk4", "periodic"]
+"SubgridDispersionTest.ARestartedRunContinuesTheSubgridVelocitiesAndRandomNumbers" = ["particles", "navier_stokes", "les", "muscl", "hllc", "rk4", "periodic", "restart"]
+
 [particles_evaporation_test]
 "DropletTest.ARemapOnTheSameMeshAndAnotherRankCountContinuesExactly" = ["particles", "mixture", "navier_stokes", "muscl", "hllc", "ssprk3", "periodic", "mpi", "remap", "restart"]
 "DropletTest.ARemapOntoAFinerMeshKeepsEveryDropletAndTheLiquidMass" = ["particles", "mixture", "navier_stokes", "muscl", "hllc", "ssprk3", "periodic", "remap", "restart"]

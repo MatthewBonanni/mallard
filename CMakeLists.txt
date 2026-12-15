@@ -55,6 +55,21 @@ function(mallard_target_warnings target)
     target_compile_options(${target} PRIVATE ${warnings})
 endfunction()
 
+# A plugin of this build (include/mallard/plugin.h), as Mallard::plugin<dim>d of an install makes one: Kokkos's
+# compile options without its library, whose symbols the executable that loads the plugin gives it
+function(mallard_plugin_target target dim)
+    target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/include)
+    if(${PROJECT_NAME}_USE_DOUBLE)
+        target_compile_definitions(${target} PRIVATE MALLARD_PLUGIN_DIM=${dim} MALLARD_PLUGIN_REAL=double)
+    else()
+        target_compile_definitions(${target} PRIVATE MALLARD_PLUGIN_DIM=${dim} MALLARD_PLUGIN_REAL=float)
+    endif()
+    target_link_libraries(${target} PRIVATE $<COMPILE_ONLY:Kokkos::kokkos>)
+    if(APPLE)
+        target_link_options(${target} PRIVATE LINKER:-undefined,dynamic_lookup)
+    endif()
+endfunction()
+
 # Intel's oneAPI compiler defaults to -fp-model=fast, which assumes no NaN or
 # infinity; Mallard's NaN checks and IEEE results need the precise model
 if(CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM")
@@ -489,6 +504,18 @@ if(${PROJECT_NAME}_ENABLE_LIBRARY)
                                      COMPATIBILITY SameMinorVersion)
     install(FILES ${CMAKE_BINARY_DIR}/MallardConfig.cmake ${CMAKE_BINARY_DIR}/MallardConfigVersion.cmake
             DESTINATION ${package_dir})
+    # Mallard::plugin<dim>d: a bundled Kokkos installs into this prefix, an external one stays where it is
+    set(mallard_kokkos_hint "")
+    if(NOT kokkos_SOURCE_DIR)
+        set(mallard_kokkos_hint "${Kokkos_DIR}")
+    endif()
+    if(${PROJECT_NAME}_USE_DOUBLE)
+        set(mallard_plugin_real double)
+    else()
+        set(mallard_plugin_real float)
+    endif()
+    configure_file(cmake/MallardPlugin.cmake.in ${CMAKE_BINARY_DIR}/Mallardplugin${Mallard_DIM}d.cmake @ONLY)
+    install(FILES ${CMAKE_BINARY_DIR}/Mallardplugin${Mallard_DIM}d.cmake DESTINATION ${package_dir})
 endif()
 if(${PROJECT_NAME}_ENABLE_PYTHON)
     if(${PROJECT_NAME}_PYTHON_INSTALL_DIR)

@@ -848,24 +848,7 @@ struct TimedFieldsFunctor : FirstError {
             }
         }
         if (!gas.mixture || !inlet || !has[BoundaryFields::SLOT_T]) return;
-        const BoundaryComposition y{gas.bc_Y, static_cast<int32_t>(i_bc)};
-        const double T = value[BoundaryFields::SLOT_T];
-        double e, cv;
-        gas.gas.e_cv(T, y, e, cv);
-        gas.bc_thermo(i_bc, 0) = static_cast<rtype>((cv + R) / cv);
-        gas.bc_thermo(i_bc, 1) = static_cast<rtype>(e - cv * T);
-        if (gas.transport.extent(0) == 0) return;
-        const uint32_t n_species = static_cast<uint32_t>(gas.bc_Y.extent(1));
-        gas.transport(i_bc, 0) = static_cast<rtype>(gas.gas.conducted(T, y, 0.0));  // inflow: no subgrid variance
-        if (gas.gas.tabulated()) {
-            for (uint32_t i = 0; i < n_species; i++) gas.transport(i_bc, 1 + i) = static_cast<rtype>(y(i));
-            return;
-        }
-        double moles = 0.0;
-        for (uint32_t i = 0; i < n_species; i++) moles += y(i) * gas.gas.thermo.inv_W(i);
-        for (uint32_t i = 0; i < n_species; i++) {
-            gas.transport(i_bc, 1 + i) = static_cast<rtype>(y(i) * gas.gas.thermo.inv_W(i) / moles);
-        }
+        gas.set_thermo(i_bc, value[BoundaryFields::SLOT_T], R);
     }
 };
 
