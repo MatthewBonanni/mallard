@@ -1,0 +1,1 @@
+- Derived fields `U_ABS_X`, `U_ABS_Y`, `U_ABS_Z` (the absolute velocity `u + Omega x r`) and `ROTHALPY` (`h + |u|^2 / 2 - |Omega x r|^2 / 2`) of a rotating `[frame]`, in snapshots and `mallard post derive` (#1690).
