@@ -335,7 +335,10 @@ bit for bit. A margin of 0.25 to 0.35 also stabilizes order 6 on the stretched
 box ($7\times10^{-5}$ without it; 0.15 is not enough), but costs order 6 up to
 5 times its face-value error on triangles of aspect ratio 2, which are stable
 without it, so order 6 does not take the rule. At order 4 it also removes the
-growth on Kuhn tetrahedra and graded hexahedra ([3D stability](#3d-stability)).
+growth on graded hexahedra ([3D stability](#3d-stability)); Kuhn tetrahedra
+reach far enough and keep their stencils. A reach of 1.5 spacings also removes
+the Kuhn mode ($-2.7\times10^{-9}$), but makes graded hexahedra grow again at
+$\beta$ = 0.6 and 0.9 (4e-5).
 
 **Pyramids at odd degrees.** At orders 4 and 6 ($r = 3$, 5), a pyramid
 starts from
@@ -947,10 +950,10 @@ tetrahedra 10% to 15% less accurate, and 1.25 raises their advection error
 by 6%. Weights at order 6 cost tetrahedra 8% to 18% of accuracy at every
 exponent tried, and weights in the fit alone, with the unweighted search's
 46 entries on tetrahedra, lower the Kuhn mode only 3 times and raise the
-tetrahedra's advection error by 13%. The [balanced reach](#central-stencil)
-removes the rest of the Kuhn mode ($-2.7\times10^{-9}$) and order 4's growth
-on graded hexahedra. The tests `TENOLattice` (2D), `TENO3DKuhnLattice` and
-`TENO3DGradedLattice` fail if the weights or the reach are lost.
+tetrahedra's advection error by 13%. The tests `TENOLattice` (2D),
+`TENO3DKuhnLattice` and `TENO3DGradedLattice` record the weighted rates and
+fail if the weights are lost. A criterion tied to the sign of the jump's
+dissipation, covering every cell shape, would remove the rest (#1268).
 
 **Accuracy and cost of the weights.** Order 4's studies of the
 [verification manual](../verification/index.md), weighted against
@@ -1124,9 +1127,10 @@ changed by +10% (hexahedra, walls only), +22% (prisms), +11% (tetrahedra),
 
 - **Slow growing modes at the even orders on lattices** (#1136,
     [3D stability](#3d-stability)). The weighted order-4 fit brings the
-    triangle lattices to the level of the stable orders, and with the
-    [balanced reach](#central-stencil) Kuhn tetrahedra too, but hexahedra at
-    order 6 still grow at $5.25\times10^{-5}$. The cause is the Riemann solver's jump term. The
+    triangle lattices to the level of the stable orders, but Kuhn
+    tetrahedra still grow at $2.1\times10^{-7}$ sound speeds over the block
+    size (one e-folding in $5\times10^6\,h/c$), and hexahedra at order 6 at
+    $5.25\times10^{-5}$. The cause is the Riemann solver's jump term. The
     pyramids' larger start at the odd degrees is still a rule tied to the
     cell type: the weights do not remove the pyramid lattice's growth from
     smaller stencils.
