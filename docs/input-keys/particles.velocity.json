@@ -7,6 +7,7 @@
  ],
  "docs": "docs/input.md#particles",
  "set_in": [
+  "examples/flash_boiling/input.toml",
   "examples/methane_spray/input.toml",
   "examples/particle_bounce/input.toml",
   "examples/particle_cloud/input.toml",

@@ -93,10 +93,10 @@ mechanism = "../../mechanisms/h2o2.yaml"
 
 *Used in:*
 [`droplet_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#droplet-turbulence),
+[`flash_boiling`](https://matthewbonanni.github.io/mallard/docs/examples/#flash-boiling),
 [`methane_spray`](https://matthewbonanni.github.io/mallard/docs/examples/#methane-spray),
 [`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body),
-[`flame_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#flame-turbulence),
-[`h2_ignition`](https://matthewbonanni.github.io/mallard/docs/examples/#h2-ignition)
+[`flame_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#flame-turbulence)
 and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 `gas = "mixture"` replaces `gamma` and the reference state with the species

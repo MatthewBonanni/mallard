@@ -40,6 +40,7 @@ diameter = 50e-6
 temperature = 300.0
 velocity = [1.0, 0.0]
 evaporation = "d2_law"
+flash_boiling = "adachi"
 minimum_diameter = 1e-6
 drag = "schiller_naumann"
 gravity = [0.0, -9.81]
