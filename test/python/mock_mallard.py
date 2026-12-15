@@ -5,10 +5,11 @@ A run reads [run] t_stop and dt (default 0.01), [physics] mu (default 0.002), [m
 [[forces]] zone and interval, and writes forces_<zone>.csv with
     Fx_pressure = 1 + 2 / Nx^2 + 50 mu + 0.1 sin(2 pi 0.2 t),  Fx_viscous = 0.5 mu / 0.002
 and mallard.jsonl (start, progress, output and end records). A [[write_data]] entry of format "restart" writes
-PREFIX_<step>.restart (JSON: t, step, mu, Nx) at its interval and at the end. [mock], which only the mock reads,
-sets its behavior: fail_attempts (the first N runs in a directory fail, at step fail_at_step, default 0), sleep
-(seconds per run, its start and end appended to mock_times.json) and
-diverge_above_mu (a run with a larger mu diverges).
+PREFIX_<step>.restart (JSON: t, step, mu, Nx) at its interval and at the end. A remap
+([initialize] type = "remap") starts at its file's step and time, or with time = "zero" at 0. [mock], which only the
+mock reads, sets its behavior: fail_attempts (the first N runs in a directory fail, at step fail_at_step, default
+0), sleep (seconds per run, its start and end appended to mock_times.json) and diverge_above_mu (a run with a
+larger mu diverges).
 """
 import json
 import math
@@ -80,6 +81,10 @@ def run(argv):
             r = json.load(fh)
         t, step = r["t"], r["step"]
     init = data.get("initialize", {})
+    if not restart and init.get("type") == "remap" and init.get("time", "file") == "file":
+        with open(init["file"]) as fh:
+            r = json.load(fh)
+        t, step = r["t"], r["step"]
     log = open("mallard.jsonl", "a")
     run_id = str(uuid.uuid4())
     record(log, type="start", schema="mallard-run-log", version=2, run_id=run_id,
