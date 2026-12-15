@@ -2,7 +2,8 @@
  "default": "\"adachi\"",
  "description": "Flash boiling of superheated droplets ([guide](docs/guide/particles.md#flash-boiling)): `\"adachi\"` (Adachi et al.'s internal boiling above the boiling temperature at the gas pressure) or `\"none\"`, default `\"adachi\"`",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#particles",
  "set_in": [
