@@ -87,7 +87,7 @@ where = "x >= 1/6"
 | [`inlet_state`](#inlet_state) | inlet | `u`, `p`, `T` | `nscbc`, `turbulence` or `precursor` (with `nscbc`), composition | The full inflow state: exact for supersonic inflow, over-specified for subsonic inflow unless `nscbc` |
 | [`inlet_stagnation`](#inlet_stagnation) | inlet | `p0`, `T0` | `nscbc`, composition | Subsonic inflow from a plenum: the mass flow follows from the flow |
 | [`inlet_mass_flow`](#inlet_mass_flow) | inlet | `mass_flux` or `mdot`, `T` | `nscbc`, composition | Subsonic inflow at a fixed mass flow, whatever the inlet density |
-| [`outlet_pressure`](#outlet_pressure) | outlet | `p` | `average` or `nscbc` (and `convective`), `backflow` | Subsonic outlet at pressure `p` |
+| [`outlet_pressure`](#outlet_pressure) | outlet | `p` | `average`, `nscbc` (and `convective`), `backflow` | Subsonic outlet at pressure `p` |
 | [`outlet_mass_flow`](#outlet_mass_flow) | outlet | `mass_flux` or `mdot` | — | Subsonic outlet at a fixed mass flow (bleeds, duct splits): the pressure follows from the flow |
 | [`outlet_extrapolation`](#outlet_extrapolation) | outlet | — | — | Transmissive: supersonic outflow, or waves leaving a box |
 | [`farfield`](#farfield) | far field | `u`, `p`, `T` | — | Free stream around a body: inflow, outflow and tangential flow |
@@ -116,7 +116,7 @@ may be an expression of x, y, z, t, as a vector or a speed along `direction`
 | `inlet_state` | ✓ | — | — | — | ✓ | ✓ | — | — | ✓ | ✓ | `turbulence` without `nscbc`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
 | `inlet_stagnation` | ✓ | — | — | — | — | — | — | — | ✓ | — | `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
 | `inlet_mass_flow` | ✓ | — | — | — | — | — | — | — | ✓ | — | `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `outlet_pressure` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | `average` with `nscbc`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `outlet_pressure` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | |
 | `outlet_mass_flow` | — | — | — | — | — | — | — | — | — | — | `nscbc`, `backflow` |
 | `outlet_extrapolation` | — | — | — | — | — | — | — | — | — | — | |
 | `farfield` | — | — | — | — | — | — | — | — | — | ✓ | gas mixtures (composition): [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
@@ -1157,7 +1157,6 @@ Pitfalls:
 - Without `backflow`, flow that re-enters keeps the velocity and temperature
   it had inside: nothing about what lies beyond the outlet enters with it.
 
-**Not supported (yet):** `average` with `nscbc`, planned in [#565](https://github.com/MatthewBonanni/mallard/issues/565).
 
 #### `average`: area-averaged pressure
 
@@ -1178,6 +1177,11 @@ profile is kept (with `p >= 1e-3` of the local pressure). Supersonic faces
 take the interior state. Use it where an outlet mixes subsonic and supersonic
 faces or carries a pressure profile.
 
+With `nscbc`, each face of the characteristic outlet relaxes its incoming
+wave by the outlet's area-averaged pressure error, `-K (p_average - p)`,
+instead of its own: the outlet holds its mean pressure without forcing the
+transverse profile toward `p`.
+
 *`examples/average_outlet`: a Mach 1.7 core between Mach 0.4 streams; the
 outlet's area-averaged pressure stays within 0.05% of `p` while the pressure
 varies by 6% across it, where a local outlet (`local.toml`) ends 2% above `p`
@@ -1185,8 +1189,7 @@ varies by 6% across it, where a local outlet (`local.toml`) ends 2% above `p`
 
 The average is an exact sum over all
 ranks (in fixed point), so results do not depend on the rank count. Not with gas
-mixtures, and not with `nscbc` (both planned in
-[#565](https://github.com/MatthewBonanni/mallard/issues/565)).
+mixtures (planned in [#565](https://github.com/MatthewBonanni/mallard/issues/565)).
 
 #### `convective`: convective outflow
 
@@ -1553,8 +1556,7 @@ Pitfalls:
 - **Viscous terms** treat characteristic faces like `outlet_extrapolation`
   (zero normal gradients).
 
-**Not supported (yet):** `nscbc` on walls, and together with `average`,
-planned in
+**Not supported (yet):** `nscbc` on walls, planned in
 [#565](https://github.com/MatthewBonanni/mallard/issues/565).
 
 Design notes: [characteristic boundaries and sponges](../design/nscbc.md);
