@@ -35,6 +35,17 @@ std::string point_string(const Point & x) {
     return s.str();
 }
 
+/**
+ * @brief How far a plane's time may lie from where an even record puts it: the run that wrote it lands its outputs
+ *        to within a few roundings of its time, in single precision if it was built so.
+ */
+double plane_time_tolerance(const double spacing, const double t) {
+    return 1e-6 * spacing + 16.0 * double(std::numeric_limits<float>::epsilon()) * std::abs(t);
+}
+
+/** @brief A time with every digit that tells it from another. */
+std::string exact_time(const double t) { return logging::format("%.17g", t); }
+
 /** @brief The plane m before record time r (at most last) and the fraction of the way to the next. */
 KOKKOS_INLINE_FUNCTION rtype plane_before(const double r, const double dt, const int64_t last, int64_t & m) {
     const double x = r / dt;
@@ -265,10 +276,13 @@ PrecursorInflow::PrecursorInflow(const Settings & settings, const Mesh & mesh, c
     // The record from start_time on: the planes before it (a precursor's spin-up) are not read
     {
         const double first = headers[order.front()].time, last = headers[order.back()].time;
-        const double tol = 1e-6 * (last - first) / double(std::max<size_t>(files.size() - 1, 1));
+        const double spacing = (last - first) / double(std::max<size_t>(files.size() - 1, 1));
         std::vector<inflow_plane::Plane> sorted;
         for (const size_t k : order) {
-            if (settings.start_time && headers[k].time < *settings.start_time - tol) continue;
+            if (settings.start_time &&
+                headers[k].time < *settings.start_time - plane_time_tolerance(spacing, *settings.start_time)) {
+                continue;
+            }
             sorted.push_back(headers[k]);
             record_files.push_back(files[k]);
         }
@@ -323,11 +337,11 @@ PrecursorInflow::PrecursorInflow(const Settings & settings, const Mesh & mesh, c
     dt_plane = (t_last - t_first) / double(n_planes_ - 1);
     for (uint32_t k = 0; k < n_planes_; k++) {
         const double expected = t_first + double(k) * dt_plane;
-        if (!(std::abs(headers[k].time - expected) <= 1e-6 * dt_plane)) {
+        if (!(std::abs(headers[k].time - expected) <= plane_time_tolerance(dt_plane, expected))) {
             throw InputError({.key = where + ".planes",
                               .message = "the planes are not evenly spaced in time: plane " + std::to_string(k) +
-                                         " is at t = " + logging::real(headers[k].time) + ", not " +
-                                         logging::real(expected) + " (a missing or extra file?)",
+                                         " is at t = " + exact_time(headers[k].time) + ", not " +
+                                         exact_time(expected) + " (a missing or extra file?)",
                               .fix = "Write the planes by time_interval, which lands every one on its time, and "
                                      "keep only one run's planes in the directory",
                               .docs = DOCS});

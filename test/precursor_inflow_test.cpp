@@ -277,14 +277,19 @@ auto record_mean(const F & f, double y, double z, uint32_t n, double t0, double 
     return m;
 }
 
-/** @brief Writes n planes of record_u, record_T and record_rho, dt apart from t0, into dir. */
-void write_record(const std::string & dir, uint32_t n, double t0, double dt) {
+/**
+ * @brief Writes n planes of record_u, record_T and record_rho, dt apart from t0, into dir; with single_time, at times
+ *        a single-precision run reaches by adding dt in float.
+ */
+void write_record(const std::string & dir, uint32_t n, double t0, double dt, bool single_time = false) {
     std::filesystem::remove_all(dir);
     const inflow_plane::Grid g = section_grid(7, 5);
+    float t_single = static_cast<float>(t0);
     for (uint32_t k = 0; k < n; k++) {
         inflow_plane::Plane p;
         p.step = k;
-        p.time = t0 + k * dt;
+        p.time = single_time ? double(t_single) : t0 + k * dt;
+        t_single += static_cast<float>(dt);
         p.grid = g;
         p.fields = {"U_X", "U_Y"};
         if constexpr (N_DIM == 3) p.fields.push_back("U_Z");
@@ -864,4 +869,22 @@ TEST(PrecursorInflowTest, RunWithResidentPlanesMatchesTheWholeRecordOnAnyRanksWi
         EXPECT_EQ(differ, 0u);
     }
     expect_matches_serial_with_and_without_step_graphs(windowed);
+}
+
+TEST(PrecursorInflowTest, PlaneTimesOfASinglePrecisionPrecursorAreEvenlySpaced) {
+    // A single-precision precursor's plane times are its float time: within roundings of the even record, which
+    // the inlet reads in any build, while a missing plane is still caught
+    const std::string dir = (rank_scratch_dir() / "mallard_planes_single_time").string();
+    write_record(dir, 101, 0.0, 0.01, true);
+    const std::string mesh = mesh_text("cartesian", 6, 9, 4, false);
+    Inlet inlet(mesh, "planes = \"" + dir + "\"\n");
+    EXPECT_EQ(inlet.inflow->n_planes(), 101u);
+    EXPECT_NEAR(inlet.inflow->spacing(), 0.01, 1e-8);
+    std::filesystem::remove(inflow_plane::file_name(dir, 150));
+    try {
+        Inlet missing(mesh, "planes = \"" + dir + "\"\n");
+        ADD_FAILURE() << "a record without plane 50 accepted";
+    } catch (const InputError & e) {
+        EXPECT_NE(std::string(e.what()).find("not evenly spaced"), std::string::npos) << e.what();
+    }
 }
