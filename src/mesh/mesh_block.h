@@ -16,6 +16,7 @@
 
 #include <array>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -30,14 +31,20 @@
  *        first_cell + i is local cell i, node first_node + i local node i.
  *        Cells and boundary faces list global node ids; cell types follow from
  *        the node count (triangle 3, quadrilateral 4; tetrahedron 4, pyramid 5,
- *        prism 6, hexahedron 8; Gmsh/VTK node order). Concatenating the blocks
- *        of ranks 0, 1, ... gives the whole mesh.
+ *        prism 6, hexahedron 8; Gmsh/VTK node order), except for polyhedra
+ *        (3D), which list their distinct nodes and carry their faces
+ *        (PolyhedronFaces). Concatenating the blocks of ranks 0, 1, ... gives
+ *        the whole mesh.
  */
 struct MeshBlock {
     uint64_t first_cell = 0;
     uint64_t first_node = 0;
     std::vector<uint64_t> cell_offsets{0};  // CSR into cell_nodes
     std::vector<uint64_t> cell_nodes;
+    // Polyhedra: CSR per cell into the faces of each polyhedron (PolyhedronFaces), empty ranges for the
+    // other cells; empty if the block has none
+    std::vector<uint64_t> polyhedron_offsets;
+    std::vector<uint32_t> polyhedron_faces;
     std::vector<std::array<double, N_DIM>> node_coords;
     std::vector<uint64_t> face_offsets{0};  // boundary faces, CSR into face_nodes
     std::vector<uint64_t> face_nodes;
@@ -59,7 +66,18 @@ struct MeshBlock {
     void add_cell(const Range & nodes) {
         cell_nodes.insert(cell_nodes.end(), std::begin(nodes), std::end(nodes));
         cell_offsets.push_back(cell_nodes.size());
+        if (!polyhedron_offsets.empty()) polyhedron_offsets.push_back(polyhedron_offsets.back());
     }
+    template <typename Range>
+    void add_polyhedron(const Range & nodes, std::span<const uint32_t> faces) {
+        if (polyhedron_offsets.empty()) polyhedron_offsets.assign(cell_offsets.size(), 0);
+        cell_nodes.insert(cell_nodes.end(), std::begin(nodes), std::end(nodes));
+        cell_offsets.push_back(cell_nodes.size());
+        polyhedron_faces.insert(polyhedron_faces.end(), faces.begin(), faces.end());
+        polyhedron_offsets.push_back(polyhedron_faces.size());
+    }
+    /** @brief Whether some cell of the block is a polyhedron. */
+    bool has_polyhedra() const { return !polyhedron_faces.empty(); }
     void add_cell(std::initializer_list<uint64_t> nodes) { add_cell<std::initializer_list<uint64_t>>(nodes); }
 
     template <typename Range>
