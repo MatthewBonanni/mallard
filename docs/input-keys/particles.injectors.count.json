@@ -1,10 +1,14 @@
 {
  "description": "Parcels released at once, at random, at `start` (at the run's start by default, before the first step); a restarted run does not release them again",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#particlesinjectors",
  "set_in": [
+  "examples/cad_regions/input.toml",
+  "examples/couette_dispersion/input.toml",
+  "examples/particle_clustering/input.toml",
   "tools/dev/catalog_inputs/2d/particle_injectors.toml"
  ],
  "type": "integer"

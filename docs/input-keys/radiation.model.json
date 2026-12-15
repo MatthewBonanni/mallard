@@ -6,5 +6,8 @@
  ],
  "docs": "docs/input.md#radiation",
  "set_in": [],
- "type": "string"
+ "type": "string",
+ "values": [
+  "optically_thin"
+ ]
 }

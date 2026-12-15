@@ -678,6 +678,7 @@ the three types differ in what they impose on the energy equation.
 |---|---|---|
 | `u` | at rest | Wall velocity [m/s]: a vector, or a speed along `direction`; numbers or expressions of x, y, z, t (a rotating wall: `u = ["-omega * y", "omega * x"]`) |
 | `direction` | — | With a speed `u`: the direction the wall moves in (numbers or expressions of x, y, z, t) |
+| `frame` | `"relative"` | With [`[frame]`](sources.md#rotating-frame): `"absolute"` gives `u` in the laboratory frame (without `u`: a wall at rest in the laboratory) |
 | `wall_model` | none | A [wall model](#wall-models-wall_model) for this wall, with its own model and parameters |
 
 A wall moving along its own normal (blowing, suction) is not supported yet:
@@ -846,6 +847,7 @@ sees the Riemann flux against the prescribed state; it is not an outlet.
 |---|---|---|
 | `u` | required (not with `precursor`) | Velocity [m/s]: a vector, or a speed along `direction` |
 | `direction` | inward normal | With a speed `u`: numbers or expressions of x, y, z, t, into the domain at every face and time |
+| `frame` | `"relative"` | With [`[frame]`](sources.md#rotating-frame): `"absolute"` gives `u` in the laboratory frame; not with `nscbc` |
 | `p`, `T` | required | Pressure and temperature |
 | `X` / `Y`, `balance` | required for mixtures | Composition |
 | `nscbc` | none | [Non-reflecting treatment](#nscbc-characteristic-boundaries) |
@@ -1419,6 +1421,33 @@ bitwise the same on any number of ranks and across restarts.
 | `seed` | 1 | Random seed |
 | `zero_net_flux` | `true` | Remove the area mean of the normal fluctuation (no plane acoustic wave) |
 | `points_per_length` | 6 | Generator grid points per smallest integral length |
+| `solenoidal` | `false` | Divergence-free fluctuations: the curl of a filtered vector potential |
+
+**Divergence-free fluctuations.** The digital filter draws each velocity
+component independently, so its field is not solenoidal. A low-Mach flow
+keeps only the solenoidal part: of isotropic turbulence, half the energy in
+2D (u′ × 0.71) and a third less in 3D (× 0.82) arrive, and the rest leaves
+as pressure fluctuations next to the inlet. With `solenoidal = true` the
+fluctuations are the curl of a filtered vector potential (a stream function
+in 2D), with the streamwise derivative from Taylor's hypothesis, so the
+`reynolds_stress` you give is the one that enters, with no over-specification:
+
+```toml
+[boundaries.turbulence]
+reynolds_stress = [0.01, 0.01, 0.01, 0.0, 0.0, 0.0]
+length_scale = 0.25
+solenoidal = true
+```
+
+`length_scale` is then one number or one per direction (the components of a
+curl cannot have their own): each velocity component's longitudinal integral
+scale along its own direction. The transverse scales follow from continuity,
+half the longitudinal one in isotropic 3D turbulence. The field is exactly
+divergence-free for a uniform isotropic `reynolds_stress` and one length;
+anisotropic stresses and lengths are imposed by rescaling the components,
+which leaves a divergence of the order of the anisotropy. Its cost is
+negligible against the flow solver's, as the default's is. Everything else (statistics from a `profile`, a mean of `t`,
+determinism across ranks and restarts) is as without it.
 
 **A mean that depends on `t`.** `u` may be an expression of `t`: the
 fluctuations are added on the device, at every stage, to the mean evaluated
@@ -1523,7 +1552,8 @@ the precursor's statistics, correlations and spectra, solenoidal, where
 statistics it is given and sheds a third of its energy in the first eddy
 turnovers. The precursor writes the planes with a
 [plane probe](probes.md#planes-for-precursor-inflows) in `format = "planes"`;
-the inlet loads them all at setup and, at every stage, interpolates them
+the inlet loads them at setup (all, or a window of them that moves with the
+time) and, at every stage, interpolates them
 bilinearly to its faces and linearly in time
 ([theory](../theory/les.md#precursor-inflow)).
 
@@ -1541,6 +1571,7 @@ bilinearly to its faces and linearly in time
 | `rotate` | none | Turns the planes onto an inlet normal to no axis (or another axis): 2D an angle in degrees, counterclockwise; 3D `{axis = [x, y, z], angle = degrees}` or `{axes = [[...], [...], [...]]}`; the velocity turns with them |
 | `pivot` | `[0, 0, 0]` | The center of `rotate` |
 | `fields` | `["U"]` | What the planes set: the velocity `"U"`, and the temperature `"T"` or the density `"RHO"` |
+| `resident_planes` | the whole record | Planes each device holds at once (at least 4): a window read from the files as the run goes, for records larger than device memory |
 
 - **Geometry.** The planes are normal to a coordinate axis, and so is the
   inlet unless `rotate` turns the planes onto it; the inlet may lie anywhere
@@ -1573,7 +1604,13 @@ bilinearly to its faces and linearly in time
   its own `T`.
 - **Memory.** Every plane is held on each device with inlet faces: 8 bytes ×
   components (one more with `T` or `RHO`) × points × planes (100 MB for 1,000 planes of 65 × 65 points in
-  3D). Thin the record (`time_interval`) or the grid if that is too much.
+  3D). For a record larger than that, `resident_planes = n` holds `n` of
+  them: the planes from the run's time on, read from the files whenever the
+  run stops for the host (an output, a progress row, or the window's end) and
+  bitwise the same run as with the whole record. The window must hold the
+  planes of a few time steps, plus those of the record's end while a loop
+  blends; a smaller one stops the run naming `resident_planes`. Planes read
+  again cost file reads at those stops, so hold as many as fit.
 - **Ranks, restarts and step graphs.** Every rank reads the same files and
   evaluates its own faces from the device's time: the run is bitwise the same
   on any number of ranks, the precursor's and the main run's partitions need

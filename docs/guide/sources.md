@@ -94,23 +94,56 @@ Everything the input says about velocities is relative to the frame:
 - **Initial state:** `[initialize]` gives the relative velocity. Gas at rest
   in the laboratory turns backward in the frame, `u = -Omega x r`.
 - **Walls:** a wall without `u` is at rest in the frame (it turns with it).
-  A wall at rest in the laboratory moves at `u = -Omega x r` relative to the
-  frame; in 2D, with the origin at `(0, 0)`, `u = ["Omega * y", "-Omega * x"]`.
+  A wall at rest in the laboratory, such as a casing around a rotor, takes
+  `frame = "absolute"` and no `u`: it moves at `u = -Omega x r` relative to
+  the frame, which Mallard computes at each face.
   Walls and symmetry planes continue the centrifugal pressure gradient in
   their ghost states, as they do the hydrostatic one under gravity.
-- **Inflow and outflow:** the velocity of `inlet_state`, `farfield` and
-  `dirichlet` conditions is relative, and the stagnation state of
+- **Laboratory velocities:** `frame = "absolute"` on a wall, an
+  `inlet_state` (without `nscbc`) or a `farfield` gives its `u` in the
+  laboratory frame, numbers or expressions alike; each face takes
+  `u - Omega x r`. An axial inflow into a rotor, `u = [0, 0, 20]` in the
+  laboratory, enters the frame with the swirl `-Omega x r`:
+
+    ```toml
+    [[boundaries]]
+    name = "casing"
+    type = "wall_adiabatic"
+    frame = "absolute"            # at rest in the laboratory
+
+    [[boundaries]]
+    name = "inflow"
+    type = "inlet_state"
+    u = [0.0, 0.0, 20.0]          # laboratory velocity
+    p = 101325.0
+    T = 300.0
+    frame = "absolute"
+    ```
+
+- **Inflow and outflow:** without `frame`, the velocity of `inlet_state`,
+  `farfield` and `dirichlet` conditions is relative, and the stagnation state of
   `inlet_stagnation` is the relative one, `p0 = p + rho |u|^2 / 2` at low
   Mach numbers. The pressure of `outlet_pressure` is static and the same in
   every frame; an outlet spanning several radii sees the centrifugal pressure
   rise across it, so give its pressure as an expression of position (for a
   uniform density, `p = "p0 + 0.5 * rho0 * Omega^2 * (x^2 + y^2)"`).
+- **Particles:** positions and velocities are relative to the frame too
+  (`velocity` of `[particles]` and of injectors). Solid particles and
+  droplets feel the Coriolis acceleration `-2 Omega x v` (with their added
+  mass) and the centrifugal one, which acts on them as gravity does,
+  buoyancy and added mass included; with two-way coupling the gas receives
+  neither, as it does not receive gravity. Tracers follow the relative gas
+  velocity.
 - **Output:** `U`, `MACH`, `P0` and the other velocity fields are relative.
-  The absolute velocity is `U + Omega x r`.
+  The derived fields `U_ABS_X`, `U_ABS_Y` (and `U_ABS_Z` in 3D) are the
+  absolute velocity `U + Omega x r`, and `ROTHALPY` the rothalpy below
+  ([derived fields](output.md#derived-fields); `mallard post derive` writes
+  them afterwards too).
 
 In steady inviscid adiabatic flow the rothalpy
-`h + |u|^2 / 2 - |Omega x r|^2 / 2` is constant along the relative
-streamlines, the quantity a rotor conserves in place of the total enthalpy.
+`h + |u|^2 / 2 - |Omega x r|^2 / 2` (output field `ROTHALPY`) is constant
+along the relative streamlines, the quantity a rotor conserves in place of
+the total enthalpy.
 
 The circular Couette flow of the `taylor_couette_rotating` example, solved in
 the frame of the inner cylinder and in the laboratory frame, reaches the
@@ -128,10 +161,16 @@ Pitfalls:
   limits the step).
 - Gas of uniform density at rest in the frame stays at rest to round-off with
   TENO on quadrilaterals and hexahedra between walls and symmetry planes; on
-  other cells, with MUSCL, and where the density varies over a cell, the
-  equilibrium holds to the truncation error.
-- Not available with `[particles]` or in axisymmetric runs. With rotational
-  periodicity, the periodic rotation must be about the frame's axis.
+  other cells and with MUSCL the equilibrium holds to the truncation error.
+  Where the density varies over a cell, TENO integrates the centrifugal force
+  and its work over the cell's polynomial, to the reconstruction's order;
+  MUSCL, gas mixtures and cells TENO finds troubled take the centroid's
+  value, which is second order
+  ([theory](../theory/boundaries_sources.md#rotating-frame)).
+- Not available in axisymmetric runs. With rotational
+  periodicity, the periodic rotation must be about the frame's axis: the
+  setup checks that every rotational `[[periodic]]` pair turns about it
+  (parallel axes, and the frame's origin on the pair's axis).
 
 ## `[[sources]]`
 

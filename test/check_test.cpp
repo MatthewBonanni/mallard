@@ -199,6 +199,21 @@ TEST(CheckKeys, KeysReadOnlyIfPresentAreOptionalInTheCatalog) {
     }
 }
 
+TEST(CheckKeys, DescribedValuesGiveTheCatalogTheirSummaryAndOnlyTheCostsSetupRates) {
+    const Input input = parse_input_string("[t]\nmode = \"fast\"\n");
+    record_options("t.mode", {"fast", "plain"});
+    describe_options("t.mode", {{"fast", {"Fast", Cost::MODERATE, "one pass"}}, {"plain", {"Plain"}}});
+    find_value<std::string>(input.at("t"), "mode");
+    const json::Value catalog = json::parse(key_catalog(resolve_input(input)));
+    const json::Value & notes = catalog["t.mode"]["value_notes"];
+    EXPECT_EQ(notes["fast"]["summary"].string, "Fast");
+    EXPECT_EQ(notes["fast"]["cost"].string, "moderate");
+    EXPECT_EQ(notes["fast"]["cost_why"].string, "one pass");
+    EXPECT_EQ(notes["plain"]["summary"].string, "Plain");
+    EXPECT_FALSE(notes["plain"].has("cost"));
+    EXPECT_FALSE(notes["plain"].has("cost_why"));
+}
+
 TEST(CheckKeys, KeysWithNoDefaultSayWhatLeavingThemOutMeans) {
     Solver solver;
     solver.init(parse_input_string(box()));
@@ -1467,6 +1482,22 @@ TEST(CheckRegions, RegionsFromSurfaceFilesReportTheirBoxAndWarnOfLikelyUnitError
     const CheckReport out = run("{type = \"stl\", file = \"" + m + "\", units = \"m\", translate = [1, 0, 0]}");
     EXPECT_TRUE(mentions(out.warnings(), "region sponges[0].region spans (1.8, 0.3")) << first_error(out);
     EXPECT_TRUE(mentions(out.warnings(), "its part outside the domain is left out"));
+    const CheckReport away = run("{type = \"stl\", file = \"" + m + "\", units = \"m\", translate = [5, 0, 0]}");
+    EXPECT_TRUE(mentions(away.errors(), "region sponges[0].region lies outside the domain"));
+    // The box table gives the filled region's own volume (2D: area) and a surface's area (2D: perimeter)
+    const std::string text = check_text(placed, false);
+    EXPECT_NE(text.find(logging::real(N_DIM == 3 ? 0.4 * 0.4 * 0.15 : 0.4 * 0.4)), std::string::npos) << text;
+    const CheckReport sheet = check(box("1.0", "t_stop = 0.5\ncfl = 0.8\n",
+                                        "[[probes]]\nname = \"skin\"\nfields = [\"P\"]\nregion = {type = \"stl\", file = \"" +
+                                            m + "\", units = \"m\", filled = false}\n"));
+    ASSERT_TRUE(sheet.ok()) << first_error(sheet);
+    const CheckRegion & skin = sheet.regions.back();
+    ASSERT_TRUE(skin.from_file);
+    const double area = N_DIM == 3 ? 2.0 * (0.4 * 0.4 + 2.0 * 0.4 * 0.15) : 1.6;
+    EXPECT_NEAR(skin.measure, area, 1e-12);
+    const std::string skin_text = check_text(sheet, false);
+    EXPECT_NE(skin_text.find(logging::real(area)), std::string::npos) << skin_text;
+    EXPECT_NE(skin_text.find("in the domain"), std::string::npos);
 }
 
 namespace {

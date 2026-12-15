@@ -14,10 +14,11 @@ physical dimension (and the unit of a plain number, when not SI), default (as TO
 text) or, for a default that depends on another key, the default for each of its
 values ("default_by": les.C's by les.model), that it is required, or what leaving
 it out means ("unset": a key with no default, whose absence turns its feature off
-or lets the run choose), the accepted values, a table's form (table, array of
-tables, or named: a table any input shows reading a key it lacks is a table), the
-variables of the expressions it takes (without those of one case's species or
-data; per build in expression_by_dim when the builds differ), the builds (2D, 3D) whose setup read it, and the inputs that
+or lets the run choose), the accepted values (with what each does and costs, where
+setup describes them), a table's form (table, array of tables, or named: a table
+any input shows reading a key it lacks is a table), the variables of the
+expressions it takes (without those of one case's species or data; per build in
+expression_by_dim when the builds differ), the builds (2D, 3D) whose setup read it, and the inputs that
 set it. A key's file is its path, percent-encoded
 outside [a-z0-9_.-] (file systems that ignore case keep sigma_t and sigma_T apart),
 plus .json. With --check it compares with the committed files instead of writing
@@ -26,7 +27,9 @@ them, and exits 1 if they differ.
 docs: checks docs/input.md against the catalog and exits 1 on any difference:
 every key of its key tables (those headed "| Key |") must be in the catalog, and
 the defaults it states ("default X", "Default: X", "X (default)" in a key's row)
-must be the catalog's, and a key with no default ("unset") must state none. CI runs
+must be the catalog's, and a key with no default ("unset") must state none. A string
+key whose row names a choice ("`x` (default)", "Default `x`") must have the accepted
+values (setup records them with record_options or find_option), x among them. CI runs
 build --check in the tutorials job, which has both builds, and docs in
 tools/dev/precheck.sh.
 """
@@ -139,6 +142,8 @@ def build(args):
                     by["defaults"].update(entry["default_by"]["defaults"])
                 if "values" in entry:
                     m["values"] = sorted(set(m.get("values", [])) | set(entry["values"]))
+                if "value_notes" in entry:
+                    m["value_notes"] = {**m.get("value_notes", {}), **entry["value_notes"]}
                 if "form" in entry:
                     m["form"] = min(m.get("form", entry["form"]), entry["form"], key=FORMS.index)
                 if "expression" in entry:
@@ -373,6 +378,28 @@ def documented_defaults():
     return out
 
 
+# A choice of a string key named in its row: "`keep` (default)", "`x` (the default ...)", "Default `riemann`"
+CHOICE = re.compile(r"`([a-z][a-z0-9_-]*)` \((?:the )?default|[Dd]efault:? `([a-z][a-z0-9_-]*)`")
+
+
+def unlisted_choices(catalog, rows):
+    """Errors of the string keys whose row of docs/input.md names a choice that the catalog's values do not have."""
+    errors = []
+    for paths, _, text in rows:
+        for m in CHOICE.finditer(text):
+            choice = m.group(1) or m.group(2)
+            for path in paths:
+                entry = catalog.get(path)
+                if not entry or "string" not in entry.get("type", "").split("|"):
+                    continue
+                if "values" not in entry:
+                    errors.append(f"{path}: docs/input.md names the choice {choice}, the catalog has no values")
+                elif choice not in entry["values"]:
+                    errors.append(f"{path}: docs/input.md names the choice {choice}, not one of "
+                                  + ", ".join(entry["values"]))
+    return errors
+
+
 def same(catalog_text, doc_text):
     a, b = catalog_text.strip('"'), doc_text
     try:
@@ -416,7 +443,8 @@ def docs(args):
             continue
         if not same(entry["default"], text) and not any(same(d, text) for d in entry.get("defaults_by_dim", {}).values()):
             wrong.append(f"{path}: setup uses {entry['default']}, docs/input.md says {text}")
-    keys = {path for paths, _, _ in documented_rows() for path in paths}
+    rows = documented_rows()
+    keys = {path for paths, _, _ in rows for path in paths}
     unread = sorted(keys - catalog.keys())
     checked = sum(1 for p in documented if p in catalog and "default" in catalog[p])
     errors = described(catalog, args.catalog, args.write)
@@ -425,6 +453,10 @@ def docs(args):
                       + "\n  ".join(unread))
     if wrong:
         errors.append("defaults in docs/input.md that setup does not use:\n  " + "\n  ".join(wrong))
+    unlisted = unlisted_choices(catalog, rows)
+    if unlisted:
+        errors.append("string keys whose choices setup does not record (record_options where it reads them, then "
+                      "rebuild the catalog):\n  " + "\n  ".join(unlisted))
     if errors:
         sys.exit("\n".join(errors))
     print(f"{len(keys)} documented keys are in the catalog, {checked} documented defaults match it")

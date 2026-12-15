@@ -2,7 +2,8 @@
  "description": "Parcels per second; an expression of `t`",
  "dimension": "rate (s^-1)",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#particlesinjectors",
  "expression": {
@@ -15,6 +16,7 @@
  },
  "set_in": [
   "examples/ash_plume/input.toml",
+  "examples/couette_dispersion/input.toml",
   "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",
   "tools/dev/catalog_inputs/2d/particle_injectors.toml"
  ],

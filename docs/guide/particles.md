@@ -101,11 +101,11 @@ time_interval = 0.1
 ```
 
 *Used in:*
+[`cad_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#cad-regions),
 [`tracer_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#tracer-vortex),
+[`couette_dispersion`](https://matthewbonanni.github.io/mallard/docs/examples/#couette-dispersion),
 [`particle_settling`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-settling),
-[`particle_bounce`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-bounce),
-[`particle_centrifuge`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-centrifuge),
-[`ash_plume`](https://matthewbonanni.github.io/mallard/docs/examples/#ash-plume)
+[`particle_bounce`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-bounce)
 and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 A tracer is a zero-Stokes particle: massless, its velocity the gas velocity
@@ -124,7 +124,8 @@ bitwise the same on any number of ranks.
 | `lattice` | none | A table `lo`, `hi`, `n`: a lattice of `n[d]` points per direction from `lo` to `hi` (one point along a direction: its middle) ([Seeding](#seeding)) |
 | `injectors` | none | Particles at random in a region, on boundary zones or at a point, at the start or continuously ([Injectors](#injectors)) |
 | `capacity` | the number of particles, and those the [injectors](#injectors) emit over the run | Particles a rank can hold |
-| `seed` | 0 | Seed of the injectors' random numbers |
+| `seed` | 0 | Seed of the injectors' and the subgrid dispersion's random numbers |
+| `subgrid_dispersion` | `false` | The seeds, and the injectors by default, move with a subgrid velocity besides the resolved one ([Subgrid dispersion](#subgrid-dispersion)) |
 
 ### Seeding
 
@@ -257,6 +258,70 @@ missing from a [snapshot](#particle-snapshots), or the count of a
   are).
 - SIMPLER chemistry coupling is refused for now.
 
+## Subgrid dispersion
+
+```toml
+[les]                         # an explicit subgrid model drives it
+
+[particles]
+type = "tracer"
+
+[[particles.injectors]]
+name = "fuel"
+region = "fuel_inlet"
+rate = 2e5
+subgrid_dispersion = true
+
+[[particles.injectors]]
+name = "fuel_resolved"        # the same tracers, without the model, at a tenth of the rate
+region = "fuel_inlet"
+rate = 2e4
+```
+
+In an LES, tracers that move with the filtered velocity alone miss the
+subgrid eddies, and a cloud of them spreads more slowly than the scalar it
+follows. `subgrid_dispersion = true` adds to each tracer a random subgrid
+velocity $\mathbf{u}'$ of the subgrid kinetic energy of the eddy viscosity of
+`[les]`: a Langevin (Ornstein-Uhlenbeck) process of variance $2k/3$ per
+component, $k = (\nu_t / (C_k \Delta))^2$, whose time scale makes a cloud
+spread, over times beyond it, with the LES's own subgrid diffusivity
+$\nu_t / Sc_t$ ([`[les]`](../input.md#les) `Sc_t`), as the resolved scalars
+do ([theory](../theory/particles.md#subgrid-dispersion)). Where the eddy
+viscosity vanishes (laminar regions, walls of the wall-adapting models) the
+tracers follow the resolved flow.
+
+The setting is per injector (default `[particles] subgrid_dispersion`, which
+also sets the seeds'), so two populations released together, one with and
+one without, measure the model's effect in a single run; the comparison
+population needs fewer tracers. Tracers without it move bit for bit as in a
+run without the model. A tracer starts with no subgrid velocity, which
+reaches its equilibrium over the model's time scale (about $0.16 \Delta /
+\sqrt{k}$ for $Sc_t = 0.9$). The random numbers depend only on `seed`, the
+tracer's id and the step, so runs are bitwise the same on any number of ranks,
+with or without CUDA graphs, and across restarts, which carry each tracer's
+subgrid velocity.
+
+![LES of Couette flow: a cloud of tracers released by the centerline, and two plumes from one nozzle, with and without subgrid dispersion; the cloud's variance across the flow against the model's exact variance](../images/guide/particle_dispersion-light.svg#gh-light-mode-only)
+![LES of Couette flow: a cloud of tracers released by the centerline, and two plumes from one nozzle, with and without subgrid dispersion; the cloud's variance across the flow against the model's exact variance](../images/guide/particle_dispersion-dark.svg#gh-dark-mode-only)
+
+*[`couette_dispersion`](https://matthewbonanni.github.io/mallard/docs/examples/#couette-dispersion): LES of
+Couette flow (walls at ∓0.2, Smagorinsky), whose eddy viscosity is uniform.
+Left: the tracers at t = 12. Right: the variance across the flow of the 4000
+tracers of the cloud (probe `STD_y` squared) against the exact variance of
+the model's process started at rest, $\sigma^2 T^2 (2t/T - 3 + 4e^{-t/T} -
+e^{-2t/T})$ ($T = 1.27$): from its $t^3$ start to the diffusion $2 D t$
+it tends to, within the sampling error of 4000 tracers (2.2%) throughout.*
+
+**Pitfalls.**
+
+- Tracers only, for now: inertial particles need the subgrid velocity seen
+  along their own paths (crossing trajectories), which is not modeled yet.
+- The model is homogeneous: it has no drift term for gradients of $k$, so
+  over long times tracers gather slightly where the eddy viscosity is low,
+  as a random walk with a varying diffusivity does.
+- It needs an explicit subgrid model (`[les]`); implicit LES has no eddy
+  viscosity to drive it.
+
 ## Solid particles
 
 ```toml
@@ -305,15 +370,43 @@ through shear, `forces` adds the forces of
 [Maxey & Riley (1983)](../references.md#maxey-riley-1983) and lift
 ([theory](../theory/particles.md#solid-particles)):
 
-| `forces` entry | Adds | Matters when |
-|---|---|---|
-| `"pressure_gradient"` | `-grad p / rho_p` in place of the buoyancy `-g rho / rho_p` (equal in a gas at rest) | the gas accelerates: `rho / rho_p` is not small and the flow has strong pressure gradients (shocks, nozzles, vortex cores) |
-| `"added_mass"` | half the displaced gas mass, accelerated with the gas: `rho_p` becomes `rho_p + rho / 2` in `tau` and the inertia, and `(rho g - grad p) / 2` is added to the force | `rho / rho_p` is not small (bubbles, light particles in dense gas) |
-| `"saffman_lift"` | the shear lift of [Saffman (1965)](../references.md#saffman-1965), `1.615 (6 / (pi d)) sqrt(rho mu / abs(w)) (u - v) x w` per volume, `w` the vorticity | particles slip through shear layers and boundary layers |
-| `"thermophoresis"` | the force of [Talbot et al. (1980)](../references.md#talbot-1980) down the temperature gradient, from the particle's thermal `conductivity` | particles below a few µm cross strong temperature gradients: soot and dust near cooled or heated walls, where it can outweigh settling |
+| `forces` entry | Adds | Matters when | Cost |
+|---|---|---|---|
+| `"pressure_gradient"` | `-grad p / rho_p` in place of the buoyancy `-g rho / rho_p` (equal in a gas at rest) | the gas accelerates: `rho / rho_p` is not small and the flow has strong pressure gradients (shocks, nozzles, vortex cores) | cheap: reads the cell's pressure gradient, already computed for the gas state at the particle |
+| `"added_mass"` | half the displaced gas mass, accelerated with the gas: `rho_p` becomes `rho_p + rho / 2` in `tau` and the inertia, and `(rho g - grad p) / 2` is added to the force | `rho / rho_p` is not small (bubbles, light particles in dense gas) | cheap: the same gradient, and a few operations |
+| `"saffman_lift"` | the shear lift of [Saffman (1965)](../references.md#saffman-1965), `1.615 (6 / (pi d)) sqrt(rho mu / abs(w)) (u - v) x w` per volume, `w` the vorticity | particles slip through shear layers and boundary layers | cheap: the velocity gradient, a curl, a square root and a cross product |
+| `"basset_history"` | the history force of [Boussinesq (1885)](../references.md#boussinesq-1885) and [Basset (1888)](../references.md#basset-1888), `(9 / d) sqrt(rho mu / pi)` times the integral of `dw(s) / sqrt(t - s)` over the path, `w = u - v` the slip | the slip changes in less than `tau`: impulsive starts, shocks, `rho / rho_p` not small; a few percent of the drag for heavy particles in gas | expensive: 29 history vectors per particle, kept and summed every stage; order 3/2 in the step |
+| `"thermophoresis"` | the force of [Talbot et al. (1980)](../references.md#talbot-1980) down the temperature gradient, from the particle's thermal `conductivity` | particles below a few µm cross strong temperature gradients: soot and dust near cooled or heated walls, where it can outweigh settling | | cheap: the cell's pressure and density gradients, already computed for the gas state at the particle, and a few operations |
 
-The gradients come from the cell's least-squares gradient. The Basset history
-force is not included.
+The gradients come from the cell's least-squares gradient. `mallard list keys
+particles` shows each entry's cost, and the key catalog says why.
+
+**The history force.** When the slip changes, the drag lags behind it while
+the shed vorticity diffuses away: `"basset_history"` adds that memory, a
+force set by the whole path since the particle's first step. A particle
+seeded with a `velocity` other than the gas's starts impulsively, as if
+thrown in at its first step, and feels the history of that jump (`w_0 /
+sqrt(t)`, large at first); a particle seeded at the gas velocity starts with
+none. The kernel `1 / sqrt(t - s)` is that of creeping flow ($Re_p \ll 1$),
+represented to 0.07% by 29 exponentials from $10^{-6}$ to $10^{3}$ times the
+particle's relaxation time, so the cost and memory per particle are bounded:
+about 90 more values per particle in 3D, and the step's work on the
+particles grows several times. Restart files carry the history, and particles
+restarted from a file without it start theirs anew, impulsively.
+
+```toml
+[particles]
+type = "solid"
+diameter = 50e-6
+density = 2500.0
+forces = ["basset_history", "added_mass", "pressure_gradient"]
+```
+
+With the history force, trajectories converge at order 3/2 in the step
+rather than the integrator's order, the order of the kernel's singularity
+([numerics](../numerics/particles.md#the-basset-history-force)). For particles
+about as dense as the gas, keep the step below about `tau / 10`; particles
+and droplets in gas ($\rho_p / \rho \gtrsim 20$) need no smaller step.
 
 ```toml
 [particles]
@@ -352,7 +445,7 @@ small) and, unless coupled two-way, does not heat the gas. Particle expressions 
 | `density` | required | Material density `rho_p` |
 | `drag` | `"schiller_naumann"` | `"stokes"`, `"schiller_naumann"` or `"singh"` |
 | `gravity` | `[source] gravity`, else none | Gravity on the particles |
-| `forces` | `[]` | Further forces: `"pressure_gradient"`, `"added_mass"`, `"saffman_lift"`, `"thermophoresis"` |
+| `forces` | `[]` | Further forces: `"pressure_gradient"`, `"added_mass"`, `"saffman_lift"`, `"basset_history"`, `"thermophoresis"` |
 | `conductivity` | required with `"thermophoresis"` | Particle thermal conductivity `k_p` |
 | `specific_heat` | none (no heat transfer) | Particle specific heat `c_p`: tracks the particle temperature |
 | `velocity` | the gas velocity at each seed | Velocity of every seeded particle |
@@ -360,7 +453,7 @@ small) and, unless coupled two-way, does not heat the gas. Particle expressions 
 
 The other keys of [`[particles]`](#tracers-particles) (seeds,
 `capacity`) are the same. Particle expressions read the particle velocity as
-`V_X`, `V_Y`, `V_Z`. Restart files carry the velocities and temperatures;
+`V_X`, `V_Y`, `V_Z`. Restart files carry the velocities, temperatures and histories;
 tracers restarted as solid particles start at the gas velocity, and particles
 restarted with heat transfer from a file without temperatures at the gas
 temperature.
@@ -717,6 +810,10 @@ the heat only: Abramzon & Sirignano's blowing factor lowers the heat that
 reaches the surface, so the droplet is 4 K cooler and evaporates 22% more
 slowly.*
 
+The [single-droplet evaporation tutorial](../tutorials/droplet_evaporation.md) runs a 1.05 mm water
+droplet in dry air at 298 K against the d² law and Ranz & Marshall's measurements, and follows
+the heat-up of a droplet released colder.
+
 The heat into the liquid is `Q - mdot L(T_s)`, so a droplet heats or cools to
 its wet-bulb temperature, where the heat from the gas just evaporates it. The
 liquid has a constant density and specific heat; its enthalpy is that of the
@@ -725,7 +822,8 @@ at other temperatures follows Kirchhoff's law and the liquid and the gas share
 one energy reference. The saturation pressure is Clausius-Clapeyron's through
 the boiling point, or Antoine's with `antoine`. A droplet at or above the
 boiling temperature boils: the heat it receives evaporates it and its superheat
-relaxes to the boiling temperature at its heating rate. Above the critical
+relaxes to the boiling temperature at its heating rate, and far faster by
+[flash boiling](#flash-boiling). Above the critical
 pressure the boiling temperature is the critical temperature, and the
 properties of a droplet driven past the critical temperature are those at it.
 
@@ -742,6 +840,8 @@ with those that left the domain, were lost or stuck (`PARTICLE_REMOVED`).
 | `temperature` | required | Initial temperature, below `critical_temperature` |
 | `velocity` | gas velocity | Initial velocity |
 | `evaporation` | `"abramzon_sirignano"` | `"abramzon_sirignano"` or `"d2_law"` |
+| `flash_boiling` | `"adachi"` | [Flash boiling](#flash-boiling) of superheated droplets: `"adachi"` or `"none"` |
+| `breakup` | none | [Secondary breakup](#secondary-breakup): a table with `model = "tab"` or `"kh_rt"` |
 | `minimum_diameter` | `diameter / 100` | Droplets below it are removed (their remains go to the gas with two-way coupling) |
 | `drag`, `gravity`, `forces`, `coupling`, `weight`, `deposition_width` | | As for [solid particles](#solid-particles) and [two-way coupling](#two-way-coupling) |
 
@@ -757,7 +857,7 @@ with those that left the domain, were lost or stuck (`PARTICLE_REMOVED`).
 | `boiling_pressure` | 101325 Pa | Pressure of the boiling point |
 | `critical_temperature`, `critical_pressure` | required without `fluid` | Critical point; above the boiling point |
 | `antoine` | the table, or Clausius-Clapeyron | `[A, B, C]` of the saturation pressure `log10(p / Pa) = A - B / (T / K + C)` |
-| `viscosity`, `conductivity`, `surface_tension` | the tables, or none | For particle expressions (`MU_P`, `K_P`, `SIGMA_P`) |
+| `viscosity`, `conductivity`, `surface_tension` | the tables, or none | For particle expressions (`MU_P`, `K_P`, `SIGMA_P`); `viscosity` and `surface_tension` for [breakup](#secondary-breakup) |
 
 Particle expressions read the droplet's temperature `T_P`, its diameter `D_P`,
 density `RHO_P`, the liquid's viscosity `MU_P`, conductivity `K_P` and surface
@@ -775,6 +875,258 @@ writes the vapor source per volume and time.
 carries the vapor `Y_H2O` (left) downstream of the droplets, which lag behind
 it, and the shear tilts the trails; `PARTICLE_SOURCE_RHOY_H2O` (right) is
 each droplet's evaporation rate spread over the deposition width.*
+
+### Flash boiling
+
+```toml
+[initialize]
+p = 5000.0                     # a low-pressure chamber: water boils at 306 K (antoine)
+T = 306.0
+X = { N2 = 1.0 }
+
+[particles]
+type = "droplet"
+diameter = 50e-6
+temperature = 346.0            # 40 K superheated
+flash_boiling = "adachi"       # the default; "none" turns it off
+```
+
+A droplet hotter than the boiling temperature at the gas pressure is
+superheated, and it boils from inside: vapor bubbles nucleate in the liquid
+and take its excess heat, so it cools to the boiling temperature and
+evaporates the matching mass in milliseconds rather than at the pace the gas
+heats it. This is flash boiling, the regime of fuel injected hot into a
+low-pressure intake (GDI engines at part load), of cryogenic propellants
+(liquid oxygen, liquid methane) injected into the near vacuum of upper stages
+and in-space engines, and of hot water sprayed into a vacuum chamber (flash
+desalination, spray cooling). It needs no real-fluid thermodynamics: the gas
+stays an ideal-gas mixture, and the liquid's saturation curve and latent heat
+decide where it starts.
+
+**The model** ([Adachi et al. 1997](../references.md#adachi-1997),
+[Zuo et al. 2000](../references.md#zuo-2000)). A boiling droplet, at
+`T_p > T_b(p)`, evaporates at
+
+```text
+mdot = (Q + M c_l (T_p - T_b) / tau_h + pi d^2 h(T_p - T_b) (T_p - T_b)) / L(T_b)
+```
+
+the surface evaporation of the heat `Q` from the gas, the relaxation of its
+superheat at its heating rate `1 / tau_h`, and the flash rate: the heat the
+superheated liquid gives its bubbles across the droplet's surface, at Adachi
+et al.'s coefficient
+
+| Superheat `T_p - T_b` | `h` (W/m²/K) |
+|---|---|
+| below 5 K | `760 dT^0.26` |
+| 5 to 25 K | `27 dT^2.33` |
+| above 25 K | `13800 dT^0.39` |
+
+joined where the branches cross (5.01 and 24.9 K), so that `h` is continuous
+and the flash rate grows smoothly from zero with the superheat, with no
+threshold to tune: for a 50 µm water droplet in gas at rest it is 0.7 times the
+heating rate at 1 K of superheat, 5 times at 10 K and 54 times at 40 K. A droplet below its boiling temperature is
+untouched, bit for bit, so flash boiling changes no result of a run whose
+droplets never superheat. The gas pressure that sets `T_b(p)` is the droplet's,
+reconstructed to its position like the velocity.
+
+![A 50 µm water droplet released 10, 20, 40, and 80 K superheated into nitrogen at 5 kPa and its boiling temperature: with flash boiling its superheat halves in 0.3 to 7 ms, without it in 21 ms, and it loses the adiabatic flash fraction of its mass](../images/guide/flash_boiling-light.svg#gh-light-mode-only)
+![A 50 µm water droplet released 10, 20, 40, and 80 K superheated into nitrogen at 5 kPa and its boiling temperature: with flash boiling its superheat halves in 0.3 to 7 ms, without it in 21 ms, and it loses the adiabatic flash fraction of its mass](../images/guide/flash_boiling-dark.svg#gh-dark-mode-only)
+
+*A 50 µm water droplet at rest released 10, 20, 40, and 80 K above its
+boiling temperature at 5 kPa (306.1 K, Antoine) into nitrogen at rest at that
+pressure and temperature, which gives it no heat (Mallard runs, the
+[`flash_boiling`](https://matthewbonanni.github.io/mallard/docs/examples/#flash-boiling) example's case). With flash boiling
+(solid) the superheat halves in 6.6, 1.8, 0.49, and 0.34 ms, the faster the
+hotter, where without it (dashed; the four coincide) it relaxes at the
+heating rate alone and halves in 21 ms. The markers are the model's equations
+integrated with SciPy (film conductivity from Cantera), within 0.4% of the
+runs. Whatever the rate, the droplet's energy balance fixes its mass at every
+temperature, `M / M0 = exp(-c_l (T0 - T_p) / L)`: the runs follow it within
+2e-8, and end at the adiabatic flash fraction `1 - exp(-c_l dT0 / L)`
+(dotted), 1.7% to 13% of the mass.*
+
+`mallard check` reports the largest superheat of the droplets at the start
+(`droplet superheat` in its Resolution section), how many are superheated
+and whether they flash-boil, or, if none is, the boiling temperature at the
+lowest gas pressure of the domain. The setup log names the model (`flash
+boiling (Adachi et al.)`).
+
+**Pitfalls (flash boiling).**
+
+- Adachi et al.'s coefficient is a fit to nucleate boiling, not a property of
+  the liquid: it is the same for every liquid, and it has not been validated
+  against single superheated droplets (see the
+  [theory](../theory/particles.md#evaporating-droplets)). The droplet keeps
+  its identity and shrinks unless [flash breakup](#flash-breakup) bursts it.
+- Superheat is measured from the boiling temperature at the gas pressure, so
+  a saturation curve given by a constant `latent_heat` (Clausius-Clapeyron
+  through one boiling point) misplaces it far from that point: at 5 kPa,
+  Clausius-Clapeyron through water's normal boiling point gives 303.5 K where
+  water boils at 306.0 K, and at 1 kPa 275.9 K against 280.1 K. Give
+  `antoine`, or a [named liquid](#named-liquids), for wide ranges.
+- Below the triple-point pressure (near vacuum), the saturation curve of a
+  named liquid ends at the triple point: droplets boil down to the triple
+  temperature, and do not freeze.
+- The time step resolves the flash: a 50 µm water droplet 80 K superheated
+  relaxes in about 1 ms, a 5 µm one in 0.1 ms. Larger steps integrate it
+  exponentially, stably, but with the error of a relaxation time frozen over
+  the step.
+
+### Secondary breakup
+
+```toml
+[particles]
+type = "droplet"
+diameter = 200e-6
+temperature = 300.0
+velocity = [0.0, 0.0]          # released at rest into a fast stream
+
+[particles.liquid]
+fluid = "water"                # or give viscosity and surface_tension
+species = "H2O"
+
+[particles.breakup]
+model = "kh_rt"                # or "tab"
+```
+
+A droplet that moves fast through the gas is torn into smaller ones once the
+aerodynamic pressure on it beats its surface tension, measured by the Weber
+number `We = rho_g U^2 r / sigma`, `U` its speed relative to the gas and `r`
+its radius. This is secondary breakup, the step from the large drops of a jet's
+breakup to the fine spray that evaporates and burns. `[particles.breakup]`
+gives droplets one of two models:
+
+- `"tab"`: the Taylor analogy breakup of
+  [O'Rourke and Amsden (1987)](../references.md#orourke-amsden-1987). Each droplet
+  carries the distortion of its surface, a damped spring driven by the gas;
+  when it reaches the breakup amplitude the droplet breaks up into children of
+  a Sauter mean radius set by its energy of oscillation, drawn at random from
+  their size distribution. Below `We = 6` (from rest) droplets do not break up.
+  Suited to low Weber numbers: drops dripping or shed into a cross flow.
+- `"kh_rt"`: the Kelvin-Helmholtz/Rayleigh-Taylor wave model of
+  [Reitz (1987)](../references.md#reitz-1987) and
+  [Beale and Reitz (1999)](../references.md#beale-reitz-1999). The fastest
+  Kelvin-Helmholtz wave on the droplet strips mass off it continuously, at a
+  rate set by `B1`, into small droplets of `B0` times its wavelength: each
+  time the stripped mass reaches `shed_fraction` (3%) of the parcel's mass, it
+  leaves as a new child parcel of those droplets, and the parent parcel keeps
+  its droplets, smaller. A Rayleigh-Taylor wave on a droplet's decelerating
+  front, once shorter than the droplet and grown for `C_tau / Omega_RT`,
+  breaks it at once into children of half the wave's length. The model of
+  high-pressure fuel sprays.
+
+When a parcel's droplets break up whole (TAB, Rayleigh-Taylor) they take the
+size of the children, and its weight (droplets per parcel) grows so that it
+keeps its mass, momentum, and energy exactly; a child parcel takes the
+stripped mass at its parent's velocity and temperature, which conserves them
+as exactly. Child parcels take free slots: by default `capacity` leaves room
+for `1 / shed_fraction` (33) children per seeded parcel, and a run whose
+children find no free slot stops, asking for more. Their ids derive from their
+parent's id and its count of children, and child parcels strip in place
+rather than shed children of their own. Breakup happens after each step, in the
+gas the droplet saw in the step's last stage, and with the step's `dt`; it
+needs the liquid's `viscosity` and `surface_tension` (a
+[named liquid](#named-liquids) has them). TAB's children are drawn from
+counter-based random numbers keyed by `seed`, the parcel's id, and its state,
+so they are the same on any rank count, with or without step graphs, and
+across restarts, which keep each droplet's distortion (TAB), and the growth
+time of its Rayleigh-Taylor wave and its stripped mass (KH-RT).
+
+| `[particles.breakup]` key | Default | Meaning |
+|---|---|---|
+| `model` | required, unless `flash` is given | `"tab"`, `"kh_rt"`, or `"none"` |
+| `seed` | 0 | (`"tab"`) Seed of the children's sizes |
+| `B0` | 0.61 | (`"kh_rt"`) Children's radius over the Kelvin-Helmholtz wavelength |
+| `B1` | 40 | (`"kh_rt"`) Kelvin-Helmholtz breakup time constant: the larger, the slower the stripping |
+| `C_RT` | 0.1 | (`"kh_rt"`) Rayleigh-Taylor wavelength constant: children of radius `pi C_RT / K_RT` |
+| `C_tau` | 1 | (`"kh_rt"`) Rayleigh-Taylor breakup time, in units of the wave's growth time `1 / Omega_RT` |
+| `shed_fraction` | 0.03 | (`"kh_rt"`) Stripped mass, as a fraction of the parcel's mass when stripping began, that leaves as a child parcel; between 0 and 1 |
+| `flash` | `"none"` | `"senda"`: [flash breakup](#flash-breakup) of superheated droplets |
+| `void_fraction` | 0.55 | (`flash`) Bubbles' share of the droplet's volume at which it bursts, between 0 and 1 |
+
+![Left: the TAB breakup time of a 200 µm water droplet released into air at 65 to 300 m/s against the Weber number, Mallard runs on the closed form of the damped oscillator. Right: the droplet's diameter at 100 m/s with TAB, which breaks it up once at 55 µs, and with KH-RT, whose Kelvin-Helmholtz stripping sheds child parcels of 0.4 of its diameter from 22 µs and whose Rayleigh-Taylor breakups take it to 0.047 of its diameter by 90 µs](../images/guide/particle_breakup-light.svg#gh-light-mode-only)
+![Left: the TAB breakup time of a 200 µm water droplet released into air at 65 to 300 m/s against the Weber number, Mallard runs on the closed form of the damped oscillator. Right: the droplet's diameter at 100 m/s with TAB, which breaks it up once at 55 µs, and with KH-RT, whose Kelvin-Helmholtz stripping sheds child parcels of 0.4 of its diameter from 22 µs and whose Rayleigh-Taylor breakups take it to 0.047 of its diameter by 90 µs](../images/guide/particle_breakup-dark.svg#gh-dark-mode-only)
+
+*A 200 µm water droplet released at rest into air at 300 K and one atmosphere
+streaming past it (Mallard runs, `dt = 0.1 µs`). Left: with TAB it breaks up
+when its distortion first reaches the breakup amplitude, 103 µs after its
+release at 65 m/s (`We = 6.9`) and 17 µs at 300 m/s (`We = 147`), 0.4% to 1.4%
+later than the closed form of the damped oscillator in a stream of constant
+speed (line), since the droplet picks up speed meanwhile; there is no breakup
+below `We = 6`. Right: at 100 m/s TAB breaks it up once, into children of 0.23
+times its diameter (this parcel's draw); with KH-RT the Kelvin-Helmholtz
+stripping sheds child parcels of 0.40 times its diameter (dotted) from 22 µs,
+each taking 3% of its mass (with `B1 = 10`, four times as often), until the
+Rayleigh-Taylor wave on its front breaks it up, at 47 µs (45 µs with
+`B1 = 10`), and again as it and its children keep decelerating, down to 0.047
+times the diameter (the largest droplets, solid).*
+
+#### Flash breakup
+
+```toml
+[particles.breakup]
+flash = "senda"                # superheated droplets burst; with or without a model
+model = "kh_rt"
+```
+
+A [flashing](#flash-boiling) droplet fills with vapor bubbles, and when they
+take about half its volume the liquid between them tears apart: a strongly
+superheated droplet bursts into droplets far smaller than the gas would make
+of it, the main reason flash-boiling sprays are fine and wide. With
+`flash = "senda"` the bubbles of each droplet above its boiling temperature
+grow at their inertial rate `(2/3 (p_sat(T_p) - p) / rho_l)^(1/2)`, from the
+pressure difference across their surface, and their number per volume of
+liquid is that of [Senda et al. (1994)](../references.md#senda-1994),
+`5.757e12 exp(-5.279 / (T_p - T_b))` per m³: the hotter, the more and the
+smaller. When the bubbles' share of the volume reaches `void_fraction` (0.55,
+[Kawano et al. 2004](../references.md#kawano-2004)) the droplet bursts into
+droplets the size of the bubbles' spacing, about 76 µm at 60 K of
+superheat, 100 µm at 6 K, and 0.43 mm at 1 K, as a parcel with the same mass, momentum, and energy. A
+droplet already smaller does not burst, and one cooled below its boiling
+temperature loses its bubbles. Flash breakup and the aerodynamic models act
+together (a burst replaces them in its step); `flash` needs no surface tension
+or viscosity, and keeps each droplet's bubble radius across restarts.
+`mallard check` names the regime and the diameter the most superheated
+droplets burst into.
+
+![Left: the diameter a superheated droplet bursts into, the spacing of its bubbles at void fractions 0.55 and 0.7, against the superheat, Mallard runs of water on the curves. Right: the time to the burst against the superheat, Mallard runs on the inertial growth of the bubbles to the critical void fraction](../images/guide/particle_flash_breakup-light.svg#gh-light-mode-only)
+![Left: the diameter a superheated droplet bursts into, the spacing of its bubbles at void fractions 0.55 and 0.7, against the superheat, Mallard runs of water on the curves. Right: the time to the burst against the superheat, Mallard runs on the inertial growth of the bubbles to the critical void fraction](../images/guide/particle_flash_breakup-dark.svg#gh-dark-mode-only)
+
+*A 500 µm water droplet at 357 to 440 K in still gas at half an atmosphere,
+where it boils at 354 K, with `flash_boiling = "none"` so that its superheat
+holds (Mallard runs, `dt = 0.02 µs`). Left: it bursts into fragments of the
+bubbles' spacing, 146 µm at 2.6 K of superheat down to 76 µm at 86 K (181 to
+94 µm at a void fraction of 0.7), within 0.02% of the curve. Right: it bursts
+when its bubbles, growing at the inertial rate, reach the critical void
+fraction, 39 µs after its release at 2.6 K and 1.8 µs at 86 K, within 0.7%
+of the growth time (the burst falls at the end of a step).*
+
+**Pitfalls (secondary breakup).**
+
+- `B1` depends on the injector: values from about 1 to 60 are used, and it is
+  tuned to match a spray's measured liquid length. `B0`, `C_RT` and `C_tau`
+  are rarely changed.
+- A parcel stands for droplets of one size: TAB's children of one parcel share
+  one drawn size, and Rayleigh-Taylor breakup gives all of a parcel's droplets
+  the children's size; the distribution of sizes comes from many parcels and,
+  with KH-RT, from their child parcels. Those multiply the parcels, and the
+  cost, by up to `1 / shed_fraction`: a larger `shed_fraction` sheds fewer,
+  larger child parcels.
+- TAB's children get no velocity normal to the relative velocity (O'Rourke and
+  Amsden's spray-angle term): it would change the parcel's momentum, which
+  breakup here conserves exactly.
+- Flash breakup's bubble count is an empirical fit, applied to every liquid,
+  and its inertial growth is the fastest a bubble can grow: near the boiling
+  temperature, where the heat reaching the bubble limits its growth, bursts
+  come too early. Its fragment sizes are those spray models use, validated
+  against sprays rather than single droplets (see the
+  [theory](../theory/particles.md#flash-breakup)).
+- The time step resolves breakup: TAB integrates the oscillator exactly over a
+  step and finds the first time the distortion reaches the breakup amplitude
+  within it, but the gas speed is frozen over the step; KH-RT's Rayleigh-Taylor
+  growth time is counted in whole steps. Steps much shorter than the breakup
+  time (tens of microseconds for 100 µm drops at 100 m/s) are accurate.
 
 ### Named liquids
 
@@ -1063,9 +1415,10 @@ sends every particle along `direction`.*
 | `diameter` | `[particles] diameter` | A diameter or a size distribution |
 | `weight` | `[particles] weight` | Particles per parcel |
 | `temperature` | `[particles] temperature`, else the gas temperature where each enters | With heat transfer |
+| `subgrid_dispersion` | `[particles] subgrid_dispersion` | Its tracers move with a subgrid velocity besides the resolved one ([Subgrid dispersion](#subgrid-dispersion)) |
 
-Every key but `name`, `point`, `region`, `count`, `mass`, `start`, `end` and
-`weighting` may be an expression ([Settings that vary](#injectors)).
+Every key but `name`, `point`, `region`, `count`, `mass`, `start`, `end`,
+`subgrid_dispersion` and `weighting` may be an expression ([Settings that vary](#injectors)).
 
 **Seeding with the flow.** Tracers that mark a stream (the fuel, for its
 residence time) enter where its mass enters: on an inlet whose velocity or
@@ -1276,11 +1629,11 @@ interval = 100
 ```
 
 *Used in:*
+[`cad_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#cad-regions),
 [`tracer_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#tracer-vortex),
+[`couette_dispersion`](https://matthewbonanni.github.io/mallard/docs/examples/#couette-dispersion),
 [`ash_plume`](https://matthewbonanni.github.io/mallard/docs/examples/#ash-plume),
-[`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud),
-[`particle_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-vortex),
-[`particle_step`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-step)
+[`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud)
 and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 A particle probe writes, every `interval` steps, the number of particles in

@@ -33,15 +33,10 @@ exterior state `W_g` on the other. The outgoing acoustic wave is that of
 The incoming acoustic wave is the face's own boundary point. Each
 characteristic face keeps a pressure `p_b` and normal velocity `u_b`. Once
 per step, at the first Runge-Kutta stage, its `w- = p_b - Z u_b` advances by
-a forward-Euler step of the LODI relation:
-
-```
-dw-/dt = -K (p_b - p_t) - beta T-            (outlets)
-dw-/dt = K Z (u_b - u_n,t) - beta T-         (inlets, Poinsot & Lele's L_5)
-K = sigma c (1 - M^2) / L
-```
-
-Here `p_b` and `u_b` are first refreshed from the current outgoing wave.
+a forward-Euler step of the LODI relation, a relaxation of `p_b` (outlets)
+or `u_b` (inlets, Poinsot & Lele's `L_5`) toward the target at the rate
+`K = sigma c (1 - M^2) / L`, less a fraction `beta` of the transverse terms
+`T-` ([theory](../theory/boundaries_sources.md#characteristic-boundaries)). Here `p_b` and `u_b` are first refreshed from the current outgoing wave.
 `K dt` is capped at 1. The face's `w-` goes into the exterior state at every
 stage of the step. Under `[numerics.error_control]` a rejected step restores
 `p_b` and `u_b` with the solution, and its retry advances them with its own
@@ -63,8 +58,7 @@ face afresh from the solution.
 
 An inlet's target velocity is per face, and may vary in time (synthetic
 turbulence, [synthetic_inflow.md](synthetic_inflow.md)). Its change over the
-step enters the incoming wave as the target's own incoming wave,
-`-Z (u_n,t(t + dt) - u_n,t(t))`
+step enters the incoming wave as the target's own incoming wave
 ([Guézennec & Poinsot 2009](../references.md#guezennec-poinsot-2009)), so
 that the face follows the target without reflecting outgoing waves.
 
@@ -163,15 +157,9 @@ Everything else treats the face like `outlet_extrapolation`:
 
 ## Transverse terms
 
-`T-` holds the transverse terms of the incoming wave's equation. These are
-the tangential convection and the divergence of the tangential velocity,
-which normal derivatives do not see:
-
-```
-T- = u_t . grad p + rho c^2 div_t u_t - rho c (u_t . grad u_n)
-```
-
-With `beta = 1`, the face evolves under them in full, as in Poinsot & Lele's
+`T-` holds the transverse terms of the incoming wave's equation
+([theory](../theory/boundaries_sources.md#characteristic-boundaries)): the tangential convection and the divergence of the
+tangential velocity, which normal derivatives do not see. With `beta = 1`, the face evolves under them in full, as in Poinsot & Lele's
 original condition. At low Mach number this pushes the low pressure of a
 leaving vortex core back toward `p_t`, which sends a pressure wave upstream
 and sets off a transverse slosh between walls.
@@ -301,15 +289,9 @@ The target is `u_t`, `T_t` and, for mixtures, the composition.
 - **Acoustic wave**: the normal velocity relaxes through the face's incoming
   wave, as above.
 - **Entropy and tangential velocity**: these waves are convective
-  (`lambda = u_n`), so the relaxation `dphi/dt = -K_phi (phi - phi_t)` is a
-  blend of the transmissive state toward the target:
-
-    ```
-    phi_g = phi_e + min(1, h K_phi / |u_n|) (phi_t - phi_e),   K_phi = sigma_phi c / L
-    ```
-
-    for `phi` = `T` or `u_t`, with `h` twice the distance from the boundary
-    cell's centroid to the face.
+  (`lambda = u_n`), so the relaxation `dphi/dt = -K_phi (phi - phi_t)` of
+  `phi` = `T` or `u_t` is a blend of the transmissive state toward the
+  target over the boundary cell's transit time ([theory](../theory/boundaries_sources.md#characteristic-boundaries)).
 
     Without `sigma_T` or `sigma_t`, `T` and `u_t` are imposed exactly. This
     does not reflect acoustic waves: in linear theory, the reflected acoustic
@@ -396,12 +378,7 @@ incoming wave already carries the target's transverse terms
 the exterior state of `inlet_state` with `nscbc`. What changes is the target
 of the incoming wave, and how the ghost gets its temperature and direction.
 
-**Incoming wave.**
-
-```
-dw-/dt = K Z (u_b + G R T / p_b) - beta T-         (inlet_mass_flow)
-dw-/dt = -K (p_b - p_s(u_b)) - beta T-             (inlet_stagnation)
-```
+**Incoming wave** ([theory](../theory/boundaries_sources.md#characteristic-boundaries)):
 
 - `G R T / p_b` is the inflow speed of the target mass flux `G` at the
   face's density `p_b / (R T)`.
@@ -480,18 +457,15 @@ largest deviation is a uniform dip while the exit velocity falls from 68 to
 
 ## Sponge layers (`[[sponges]]`)
 
-A sponge adds `S = -sigma_s(x) (U - U_ref(x))` to the conservative
-variables, and the matching term to each species partial density
-([Bodony 2006](../references.md#bodony-2006); [Mani 2012](../references.md#mani-2012)).
+A sponge relaxes the conservative variables, partial densities included,
+toward a reference state
+([Bodony 2006](../references.md#bodony-2006); [Mani 2012](../references.md#mani-2012);
+[theory](../theory/boundaries_sources.md#sponge-layers); usage in
+[Sources](../guide/sources.md#sponge-layers)).
 
-- `strength` (1/s) is an expression in `x`, `y`, `z`, zero outside the
-  layer. A ramp such as `A ((x - x0)/d)^2` keeps its own reflections small.
-  With `region`, the strength is that expression times the cell's volume
-  fraction of the region, whose smooth `edge` gives the ramp.
-- The reference state is `u`, `p`, `T` (plus `X` or `Y`), each a number or
-  an expression.
+- A strength that ramps up, such as `A ((x - x0)/d)^2`, or a region with a
+  smooth `edge`, keeps the sponge's own reflections small.
 - Strength and reference are evaluated once at cell centroids.
-- Several sponges add up.
 - The source is explicit, so the time step is capped at `1 / max sigma_s`
   when a sponge is present.
 

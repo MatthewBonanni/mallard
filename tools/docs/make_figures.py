@@ -32,6 +32,7 @@ import effective_resolution
 import entropy_flux
 import flamelet
 import flamelet_fpi
+import flash_boiling
 import geometry
 import gui_mockups
 import high_order_cost
@@ -44,12 +45,15 @@ import limiter_frames
 import limiters
 import liquid_library
 import mesh_fields
+import particle_breakup
 import particle_clustering
 import particle_coupling
+import particle_dispersion
 import particle_evaporation
 import particle_injection
 import particle_output
 import particles
+import polyhedra
 import post_flame
 import post_signal
 import precursor_inflow
@@ -93,6 +97,7 @@ def main():
     entropy_flux.figures()
     flamelet.figures()
     flamelet_fpi.figures()
+    flash_boiling.figures(args.mallard)
     geometry.figures(args.mallard, args.mallard3d)
     gui_mockups.figures()
     high_order_cost.figures()
@@ -103,12 +108,15 @@ def main():
     limiter_frames.figures()
     limiters.figures()
     liquid_library.figures()
+    particle_breakup.figures(args.mallard)
     particle_clustering.figures()
     particle_coupling.figures(args.mallard)
+    particle_dispersion.figures(args.mallard)
     particle_evaporation.figures(args.mallard)
     particle_injection.figures(args.mallard)
     particle_output.figures(args.mallard)
     particles.figures(args.mallard)
+    polyhedra.figures()
     post_flame.figures()
     post_signal.figures()
     precursor_inflow.figures()

@@ -9,7 +9,7 @@ described in the [theory manual](../theory/index.md); stability limits and
 other measurements are in [Numerical studies](../numerics/overview.md).
 
 <!-- BEGIN GENERATED summary -->
-232 convergence studies from commit `53dbe1d8ce` (2026-12-07): all within their tests' bounds.
+248 convergence studies from commit `53dbe1d8ce` (2026-12-07): all within their tests' bounds.
 <!-- END GENERATED summary -->
 
 ## How the tables are made
@@ -423,6 +423,18 @@ their inertial trajectories, lag behind the gas included, at orders 2.90
 (position) and 2.79 (velocity) on the finest pair. A bounce is located within the step, and is exact to round-off
 for drag in gas at rest and constant acceleration (`test/particles_test.cpp`).
 
+The **Basset history force** against the closed-form motion of a sphere in gas
+at rest with Stokes drag and the history force, from the Laplace transform of
+the Maxey-Riley equation (real roots of $p^2 + \beta\sqrt{\pi}\,p + 1/\tau$
+for $\rho_p + C_A\rho \le 9\rho/8$): a sphere as dense as the gas thrown at
+$v_0$, whose slip jumps at its first step, is within 0.6% in velocity and
+0.4% in position after $3\tau$ at $\Delta t = \tau/50$, converging at
+orders 1.73 (velocity) and 1.77 (position) with RK4, the kernel's order 3/2
+or better; a sphere of half the gas's density with added mass rising from
+rest, within 0.2%; and the impulsively started sphere crossing a rotational
+periodic side, its history turned with it. The sum of exponentials is within
+$7.3 \times 10^{-4}$ of $1/\sqrt{t}$ over nine decades (`test/particles_test.cpp`).
+
 ![Particles near the switch to exponential integration, and above it](../images/verification/particles-stiff-light.svg#gh-light-mode-only)
 ![Particles near the switch to exponential integration, and above it](../images/verification/particles-stiff-dark.svg#gh-dark-mode-only)
 
@@ -549,7 +561,9 @@ and the interpolation study above covers the particles there.
   integrator, above, and against Cantera in the
   [validation cases](https://matthewbonanni.github.io/mallard/validation/)).
 - Mixture-averaged transport, LES models and characteristic boundaries,
-  which are tested for exactness and consistency, not for an order.
+  which are tested for exactness and consistency, not for an order; the LES
+  models are validated against experiments and DNS in
+  [LES validation](les.md).
 - Discontinuous solutions, whose errors converge at order 1 or below
   regardless of the scheme; see the validation cases.
 - The exact properties of the particles, which have no order: tracers in
@@ -558,3 +572,38 @@ and the interpolation study above covers the particles there.
   located within the step are exact to round-off in the test suite (`test/particles_test.cpp`), and the
   [particle examples](../../examples/README.md#particles) compare with exact
   trajectories.
+
+## Rotating frame
+
+The Coriolis and centrifugal sources of a rotating `[frame]`
+([theory](../theory/boundaries_sources.md#rotating-frame)) against their exact
+cell averages: a smooth state of varying density and momentum in a periodic
+box, in a frame turning about an axis through a point off the box's center
+(oblique in 3D), the sources being the difference of the right-hand sides
+with and without the frame, and the exact averages from a cell quadrature of
+degree 10. MUSCL keeps the centroid rule, second order; TENO integrates its
+polynomials, of order p, to order p + 1. Observed on the finest pair:
+
+![The frame's sources against their exact cell averages under mesh refinement, by cell type](../images/verification/rotating_frame-light.svg#gh-light-mode-only)
+![The frame's sources against their exact cell averages under mesh refinement, by cell type](../images/verification/rotating_frame-dark.svg#gh-dark-mode-only)
+
+<!-- BEGIN GENERATED table-rotating_frame -->
+| Method | Cells | Error | Resolutions | Errors | Design | Observed | Asserted | Result |
+|---|---|---|---|---|---|---|---|---|
+| MUSCL | quadrilaterals | mean error of the frame's sources, varying density | 16 → 32 → 64 | 2.22e-04 → 5.56e-05 → 1.39e-05 | 2 | 2.00 | > 1.5 | pass |
+| TENO3 | quadrilaterals | mean error of the frame's sources, varying density | 16 → 32 → 64 | 2.05e-05 → 1.31e-06 → 8.25e-08 | 4 | 3.99 | > 3.5 | pass |
+| TENO4 | quadrilaterals | mean error of the frame's sources, varying density | 16 → 32 → 64 | 1.23e-06 → 2.01e-08 → 3.18e-10 | 5 | 5.98 | > 4.5 | pass |
+| TENO5 | quadrilaterals | mean error of the frame's sources, varying density | 16 → 32 → 64 | 2.70e-06 → 4.57e-08 → 7.28e-10 | 6 | 5.97 | > 5.5 | pass |
+| MUSCL | triangles | mean error of the frame's sources, varying density | 16 → 32 → 64 | 2.13e-04 → 5.36e-05 → 1.34e-05 | 2 | 2.00 | > 1.5 | pass |
+| TENO3 | triangles | mean error of the frame's sources, varying density | 16 → 32 → 64 | 6.36e-06 → 4.03e-07 → 2.53e-08 | 4 | 4.00 | > 3.5 | pass |
+| TENO4 | triangles | mean error of the frame's sources, varying density | 16 → 32 → 64 | 5.73e-07 → 1.76e-08 → 5.49e-10 | 5 | 5.00 | > 4.5 | pass |
+| TENO5 | triangles | mean error of the frame's sources, varying density | 16 → 32 → 64 | 1.00e-06 → 1.66e-08 → 2.63e-10 | 6 | 5.98 | > 5.5 | pass |
+| MUSCL | hexahedra | mean error of the frame's sources, varying density | 8 → 12 → 16 | 9.20e-04 → 4.19e-04 → 2.38e-04 | 2 | 1.96 | > 1.5 | pass |
+| TENO3 | hexahedra | mean error of the frame's sources, varying density | 8 → 12 → 16 | 2.66e-04 → 5.80e-05 → 1.90e-05 | 4 | 3.87 | > 3.5 | pass |
+| TENO4 | hexahedra | mean error of the frame's sources, varying density | 8 → 12 → 16 | 6.12e-05 → 6.34e-06 → 1.20e-06 | 5 | 5.78 | > 4.5 | pass |
+| TENO5 | hexahedra | mean error of the frame's sources, varying density | 8 → 12 → 16 | 1.37e-04 → 1.52e-05 → 2.95e-06 | 6 | 5.70 | > 5.5 | pass |
+| MUSCL | tetrahedra | mean error of the frame's sources, varying density | 8 → 12 → 16 | 7.57e-04 → 3.45e-04 → 1.96e-04 | 2 | 1.97 | > 1.5 | pass |
+| TENO3 | tetrahedra | mean error of the frame's sources, varying density | 8 → 12 → 16 | 7.56e-05 → 1.57e-05 → 5.06e-06 | 4 | 3.94 | > 3.5 | pass |
+| TENO4 | tetrahedra | mean error of the frame's sources, varying density | 8 → 12 → 16 | 1.15e-05 → 1.39e-06 → 3.13e-07 | 5 | 5.18 | > 4.5 | pass |
+| TENO5 | tetrahedra | mean error of the frame's sources, varying density | 8 → 12 → 16 | 2.72e-05 → 2.77e-06 → 5.20e-07 | 6 | 5.82 | > 5.5 | pass |
+<!-- END GENERATED table-rotating_frame -->

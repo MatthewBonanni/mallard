@@ -31,8 +31,10 @@
 #include "gradient.h"
 #include "input.h"
 #include "particle_cloud.h"
+#include "particle_breakup.h"
 #include "particle_coupling.h"
 #include "particle_crossings.h"
+#include "particle_dispersion.h"
 #include "particle_evaporation.h"
 #include "particle_forces.h"
 #include "particle_injection.h"
@@ -202,6 +204,16 @@ struct Validity {
     double size_ratio = 0.0;
 };
 
+/**
+ * @brief Droplets above the boiling temperature at their cell's pressure: the droplets, those superheated, and the
+ *        largest superheat T_p - T_b(p).
+ */
+struct Superheat {
+    uint64_t droplets = 0;
+    uint64_t superheated = 0;
+    double largest = 0.0;
+};
+
 /** @brief A particle's own variable, which [[statistics.conditional]] entries with particles = true read. */
 struct ConditionalVariable {
     std::string name;
@@ -260,6 +272,12 @@ class Particles {
         /** @brief Reads and checks [particles] without the mesh; init reads it again. */
         void read(const Input & input, region::Regions & regions, const Euler * gas, const MixtureModel * mixture);
 
+        /** @brief Velocities are relative to the rotating frame f: inertial particles feel its Coriolis and centrifugal forces. */
+        void set_frame(const RotatingFrame & f) {
+            solid.frame = f;
+            droplet.motion.frame = f;
+        }
+
         /** @brief The values of the particle block of a State: width() per slot. */
         size_t n_values() const { return size_t(capacity) * width; }
 
@@ -277,7 +295,7 @@ class Particles {
         const std::vector<std::string> & quantity_names() const { return quantities.names(); }
 
         /** @brief Whether the right-hand side reads the stage time (set_stage_time before velocity()). */
-        bool reads_time() const { return quantities.reads_time(); }
+        bool reads_time() const { return quantities.reads_time() || solid.history; }
 
         /** @brief Whether the particles are solid or droplets, with a velocity of their own. */
         bool inertial() const { return is_solid; }
@@ -286,15 +304,29 @@ class Particles {
         bool droplets() const { return is_droplet; }
 
         /**
-         * @brief After a step, before relocate(): remove the droplets below the minimum diameter, and with
-         *        two-way coupling give the gas state their remaining mass (as vapor), momentum and energy,
-         *        deposited as couple() deposits (capturable).
+         * @brief After a step, before relocate(): break the droplets up (a parcel then holds more, smaller
+         *        droplets of the same mass, momentum and energy, or sheds a child parcel of the mass Kelvin-Helmholtz
+         *        waves stripped, into a free slot), remove the droplets below the minimum
+         *        diameter, and with two-way coupling give the gas state their remaining mass (as vapor), momentum
+         *        and energy, deposited as couple() deposits (capturable).
          * @param exchange Fills the halo cells of a State from their owners.
+         * @param accepted On the device, 0 after a rejected step, whose droplets do not break up (nullptr:
+         *        accepted).
          */
-        void remove_evaporated(const State & state, const std::function<void(const State &)> & exchange);
+        void remove_evaporated(const State & state, const std::function<void(const State &)> & exchange,
+                               const rtype * accepted = nullptr);
 
         /** @brief Whether the particles act on the gas (coupling = "two-way"): couple() after velocity(). */
         bool two_way() const { return coupled; }
+
+        /** @brief Whether some particles have subgrid dispersion (subgrid_dispersion): give set_subgrid() the LES's fields. */
+        bool disperses() const { return dispersion_column > 0; }
+
+        /**
+         * @brief The LES's fields subgrid dispersion reads, of every cell: [mu_t, ...] (the solver's
+         *        les_coefficients, current at each right-hand side) and the eddy viscosity's filter width.
+         */
+        void set_subgrid(Kokkos::View<rtype *[3]> coefficients, Kokkos::View<rtype *> filter_width);
 
         /**
          * @brief Add to the gas rates rhs (per volume, owned cells) what the particles gave the gas at the stage
@@ -333,6 +365,24 @@ class Particles {
          *        1 / N_DIM), and the largest such ratio, on all ranks (collective).
          */
         particles::Validity validity(double limit) const;
+
+        /** @brief The droplets' boiling temperature at pressure p (host). */
+        double boiling_temperature(double p) const { return droplet.liquid.boiling_temperature_at(p); }
+
+        /** @brief Whether droplets flash-boil when superheated (flash_boiling, not "none"). */
+        bool flash_boiling() const { return is_droplet && droplet.flash != particles::FlashBoiling::NONE; }
+        /** @brief Whether flashing droplets burst ([particles.breakup] flash, not "none"). */
+        bool flash_breakup() const { return is_droplet && breakup.flash != particles::FlashBreakup::NONE; }
+        /** @brief The diameter flashing droplets superheated by dT burst into: the spacing of their bubbles. */
+        double flash_burst_diameter(const double dT) const {
+            return 2.0 * particles::flash_bubble_radius(dT, breakup.void_fraction);
+        }
+
+        /**
+         * @brief The droplets of this rank (all ranks with all_ranks: collective) and those above the boiling
+         *        temperature at the pressure of their cell's state W = [rho, u, p], with their largest superheat.
+         */
+        particles::Superheat superheat(Kokkos::View<rtype *[N_CONSERVATIVE]> W, bool all_ranks) const;
 
         /** @brief Whether solid particles have yet to take the gas velocity or temperature (start_from_gas()). */
         bool starts_at_gas() const { return start_v_at_gas || start_T_at_gas; }
@@ -521,7 +571,7 @@ class Particles {
         void inject(rtype t_now, const StateView & flow, bool use_nccl);
         void inject(const rtype * t_now, const StateView & flow, bool use_nccl);
 
-        /** @brief Throw if injected particles found no free slot on some rank (collective). */
+        /** @brief Throw if injected or shed particles found no free slot on some rank (collective). */
         void check_capacity() const;
 
         /** @brief The injectors, as mallard check reports them. */
@@ -558,7 +608,8 @@ class Particles {
          *        PARTICLE_V (solid particles and droplets, likewise), PARTICLE_T (with heat
          *        transfer and droplets), PARTICLE_E (energies of two-way coupled solid particles and of
          *        droplets), PARTICLE_P and PARTICLE_M (momenta and masses of droplets), PARTICLE_Q_<name> (per
-         *        quantity) and PARTICLE_REMOVED (left the domain, lost, stuck, evaporated).
+         *        quantity), PARTICLE_HISTORY (with the Basset force, Solid::History per particle) and
+         *        PARTICLE_REMOVED (left the domain, lost, stuck, evaporated).
          */
         RestartArrays restart_arrays() const;
 
@@ -614,7 +665,10 @@ class Particles {
          * @brief The values a restart file or migration carries per particle after its id and cell: block, aux, then
          *        the properties (diameter and weight of solid particles and droplets).
          */
-        uint32_t persistent() const { return width + quantities.n_aux() + n_props; }
+        uint32_t persistent() const { return width + aux_width() + n_props; }
+
+        /** @brief Values per slot in aux: those of the quantities, then the history of the Basset force (Solid::History). */
+        uint32_t aux_width() const { return quantities.n_aux() + solid.n_history(); }
 
         /** @brief Where inject() puts new particles. */
         particles::InjectionTarget injection_target() const;
@@ -658,16 +712,35 @@ class Particles {
         rtype weight = 1.0_r;  // particles per parcel
         particles::Solid solid;
         particles::Droplet droplet;
+        particles::Breakup breakup;
         std::string vapor_name;
         std::string liquid_tables;  // the setup log's line of a library liquid's tables
         double minimum_diameter = 0.0;
         Kokkos::View<rtype **, Kokkos::LayoutRight> scalars;  // (cell, k): mass fractions of the gas (mixtures)
         Kokkos::View<double **, Kokkos::LayoutRight> work;    // (slot, species): droplets' work memory
         Kokkos::View<rtype **, Kokkos::LayoutRight> cell_fractions;  // (slot, species): their cells' Y, for MDOT_P
+        // Child parcels of Kelvin-Helmholtz stripping
+        Kokkos::View<double *[2]> shedding;  // (slot): Breakup::Split child and shed
+        Kokkos::View<uint32_t *> shed_list, shed_free;  // (k): shedding slots, free slots
+        Kokkos::View<uint32_t[2]> shed_counts;  // shedding slots, free slots
+        Kokkos::View<uint64_t> shed_overflow;   // child parcels that found no free slot
+
+        /** @brief Put the child parcels breakup marked in shedding into free slots (capturable). */
+        void shed_children();
         particles::Deposition deposition;
         particles::Quantities quantities;
         particles::ParticleProbes probes;
         particles::Injectors injectors;
+        // Subgrid dispersion: the subgrid velocity at block columns [dispersion_column, + N_DIM), then 1 for the
+        // particles that disperse (else 0); no columns (0) when no particle does
+        particles::SubgridDispersion dispersion;
+        bool seeds_dispersed = false;
+        uint32_t dispersion_column = 0;
+        Kokkos::View<rtype *[3]> sgs_coefficients;
+        Kokkos::View<rtype *> sgs_width;
+        Kokkos::View<rtype **, Kokkos::LayoutRight> dispersion_rates;  // (slot, k): the step's dx / h, then du' / h
+        Kokkos::View<uint64_t> dispersion_draws;  // steps taken, the counter of the random numbers
+        Kokkos::View<uint64_t>::host_mirror_type h_dispersion_draws;
         uint32_t n_props = 0;
         rtype default_diameter = 0.0_r;
         uint64_t n_seeded = 0;
@@ -760,7 +833,7 @@ class Particles {
         std::vector<Snapshot> snapshots;
 
         ParticleView x;                     // (width slot + k): position, velocity (solid), temperature (heated), integrated quantities
-        Kokkos::View<rtype **, Kokkos::LayoutRight> aux;  // (slot, k): extrema, first times
+        Kokkos::View<rtype **, Kokkos::LayoutRight> aux;  // (slot, k): extrema, first times, history of the Basset force
         Kokkos::View<rtype **, Kokkos::LayoutRight> props;  // (slot, k): diameter, particles per parcel (solid)
         Kokkos::View<rtype *> initial_aux;  // (k): aux of a new particle
         Kokkos::View<uint8_t *> at_gas;     // (slot): particles::SETTLE_* of injected particles awaiting the gas's values

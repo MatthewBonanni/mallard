@@ -1,6 +1,6 @@
 # For the key catalog only (tools/dev/input_catalog.py): evaporating droplets
-# with every key of [particles] and [particles.liquid] they read given, but the
-# named liquids' (named_liquid.toml).
+# with every key of [particles], [particles.liquid] and [particles.breakup] (TAB
+# and flash breakup) given, but the named liquids' (named_liquid.toml).
 
 [run]
 n_steps = 1
@@ -40,6 +40,7 @@ diameter = 50e-6
 temperature = 300.0
 velocity = [1.0, 0.0]
 evaporation = "d2_law"
+flash_boiling = "adachi"
 minimum_diameter = 1e-6
 drag = "schiller_naumann"
 gravity = [0.0, -9.81]
@@ -61,3 +62,9 @@ antoine = [10.19621, 1730.63, -39.724]
 viscosity = 2.8e-4
 conductivity = 0.68
 surface_tension = 0.059
+
+[particles.breakup]
+model = "tab"
+seed = 3
+flash = "senda"
+void_fraction = 0.6
