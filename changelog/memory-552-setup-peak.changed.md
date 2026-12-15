@@ -1,0 +1,1 @@
+- GPU runs allocate the stages and face buffers of the time stepping after the setup frees the mesh's node lists, so the setup's peak no longer exceeds the steady state: 1-5% more cells fit on a GPU (2.6% at 3D TENO5 on hexahedra, 4.5% in 2D; `mallard check --memory` reports the steady state as the limit). Results are bitwise unchanged (#552).

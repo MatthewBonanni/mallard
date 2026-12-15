@@ -337,10 +337,7 @@ void Solver::setup_from_input() {
         allocate_memory();
         used_regions = std::make_unique<region::Regions>(input, *mesh);
         // Output of states read from files takes no steps
-        if (!state_reader) {
-            init_particles(*used_regions);
-            if (!geometry_only) allocate_time_stepping();
-        }
+        if (!state_reader) init_particles(*used_regions);
         if (!geometry_only) {
             init_les();
             if (particles && particles->disperses()) particles->set_subgrid(les_coefficients, les_width);
@@ -361,16 +358,18 @@ void Solver::setup_from_input() {
         init_mixture_fractions();
         init_check_inputs();
     });
+    if (!geometry_only) timed_phase("initial solution", [&] { init_solution(); });
+    // The initial solution is the last to read the mesh's node lists on the device: the stages and face buffers
+    // take their place rather than adding to them. A kept mesh keeps its setup data for the setups that take it
+    if (!setup_cache) mesh->release_setup_data();
     if (!geometry_only) {
-        timed_phase("initial solution", [&] { init_solution(); });
+        if (!state_reader) allocate_time_stepping();
         init_health();
         // A geometry-only setup is no setup for SetupCache to keep
         stages.end_rest();
     }
     setup_check_json.clear();
     if (run_log_on && !check_only) timed_phase("mesh quality and resolution", [&] { setup_check_json = setup_check(); });
-    // A kept mesh keeps its setup data for the setups that take it
-    if (!setup_cache) mesh->release_setup_data();
     if (!check_only) used_regions.reset();
     // glibc keeps what the setup freed in its arenas; hand it back to the system
 #ifdef __GLIBC__
