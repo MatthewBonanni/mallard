@@ -1,0 +1,17 @@
+{
+ "description": "Temperature [K] of the gas blown in (required when blowing; not with suction)",
+ "dimension": "temperature (K)",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#blowing-and-suction-transpiration",
+ "required": true,
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/mixture_transpiration.toml",
+  "tools/dev/catalog_inputs/2d/wall_transpiration.toml",
+  "tools/dev/catalog_inputs/3d/mixture_transpiration.toml",
+  "tools/dev/catalog_inputs/3d/wall_transpiration.toml"
+ ],
+ "type": "number"
+}

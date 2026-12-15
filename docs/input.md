@@ -662,9 +662,9 @@ type that takes them; which options each type takes is the guide's
 
 | `type` | Description | Keys |
 |---|---|---|
-| `wall_adiabatic` | Wall (no-slip for `navier_stokes`, slip for `euler`) with zero heat flux | `u` (wall velocity, optional: a vector, or a speed with `direction`), `wall_model` (optional, below) |
-| `wall_isothermal` | Wall at temperature `T` | `T`, `u` and `wall_model` (optional, as `wall_adiabatic`) |
-| `wall_heat_flux` | Wall with heat flux `q` [W/m^2] into the fluid | `q`, `u` and `wall_model` (optional, as `wall_adiabatic`) |
+| `wall_adiabatic` | Wall (no-slip for `navier_stokes`, slip for `euler`) with zero heat flux | `u` (wall velocity, optional: a vector, or a speed with `direction`), `wall_model` or `transpiration` (optional, below) |
+| `wall_isothermal` | Wall at temperature `T` | `T`, `u`, `wall_model` or `transpiration` (optional, as `wall_adiabatic`) |
+| `wall_heat_flux` | Wall with heat flux `q` [W/m^2] into the fluid | `q`, `u`, `wall_model` or `transpiration` (optional, as `wall_adiabatic`) |
 | `inlet_state` | The full inflow state: exact for supersonic inflow; for subsonic inflow it also fixes `p` and reflects acoustic waves, unless `nscbc` | `u` (a vector, or a speed along `direction`, default the inward normal), `p`, `T`; `X` or `Y` for mixtures (numbers or expressions, with an optional `balance` species as in `[initialize]`), `Z` and `C` with `gas = "flamelet"` (numbers or expressions; `C = "burnt"` for the table's burnt value at `Z`); options `nscbc` (below) and, with it, `turbulence` or `precursor` (below; with `precursor` no `u`) |
 | `inlet_stagnation` | Subsonic inflow at stagnation pressure `p0` and temperature `T0`, for nozzles, ducts and intakes where the mass flow is part of the solution: the outgoing Riemann invariant of the interior sets the speed, and the state lies on the isentrope through (`T0`, `p0`) with `h(T) + |u|^2 / 2 = h(T0)`, with the mixture's own `h(T)` and `s(T, p)` for thermally perfect gases. An interior above `p0` sees the stagnation state at rest; supersonic inflow keeps the interior speed. See [docs/design/inlets.md](design/inlets.md) | `p0`, `T0`, `direction` (flow direction: numbers or expressions of `x`, `y`, `z`, `t`, into the domain at every face and time; default the inward normal of each face), `X` or `Y` for mixtures, `Z` and `C` with `gas = "flamelet"` (as `inlet_state`); option `nscbc` (below) |
 | `inlet_mass_flow` | Subsonic inflow at a given mass flux and temperature: the outgoing acoustic wave of the interior sets the pressure, the density follows, and the face flux is the physical flux of that state, so the mass entering is exactly the target whatever the inlet density | `T`; `mass_flux` (`rho u` into the domain [kg/(m^2 s)]: a number or expression, or a vector `m`, which flows along `m / |m|` with `m . n_in` at each face) or `mdot` (the total over the entry's faces [kg/s; per unit depth in 2D, per radian in axisymmetric runs]: a number or an expression of `t`, non-negative) with an optional `profile` (expression of `x`, `y`, `z`, `t`, non-negative, default uniform) shaping it along the inlet, rescaled to `mdot` at every stage; `direction` (numbers or expressions of `x`, `y`, `z`, `t`, into the domain at every face and time; default the inward normal of each face; not with a `mass_flux` vector); `X` or `Y` for mixtures, `Z` and `C` with `gas = "flamelet"` (as `inlet_state`); option `nscbc` (below) |
@@ -712,8 +712,8 @@ them): `upt` is `inlet_state`, `p_out` `outlet_pressure`,
 Not supported yet, each an error naming both, and planned in
 [#565](https://github.com/MatthewBonanni/mallard/issues/565): `nscbc` on
 walls; `turbulence` on `inlet_stagnation` and `inlet_mass_flow`; `turbulence` (or `precursor`) without
-`nscbc`; `average` with `nscbc`; `farfield` with gas mixtures; a wall speed
-without `direction` (a wall moving along its normal).
+`nscbc`; `average` with `nscbc`; `farfield` with gas mixtures. A wall speed
+without `direction` is an error too: gas crossing a wall is `transpiration`'s.
 
 ### Values
 
@@ -921,6 +921,39 @@ type = "wall_isothermal"
 T = 1.0
 wall_model = { model = "gfm", exchange_distance = 0.3, edge_distance = 1.0 }
 ```
+
+### Blowing and suction (`transpiration`)
+
+A `transpiration` table on a wall lets gas cross it at a given mass flux,
+positive into the domain (blowing) and negative out of it (suction), as on a
+porous or perforated wall. The face flux is the physical flux of the state a
+mass-flow inlet (blowing: the gas blown in, along the inward normal and moving
+with the wall along it) or outlet (suction: the gas next to the wall) settles
+at against the interior's outgoing acoustic wave, so the mass crossing each
+face is exactly the target. The viscous terms take the wall's velocity along
+the wall and the crossing gas's normal velocity; `T` or `q` of the wall type
+still set the heat conducted at the wall. With gas mixtures the blown gas has
+the composition `X` or `Y`, carried in by the mass flux alone (no species
+diffuse through the wall), and suction draws out the interior's.
+
+| Key | Description |
+|---|---|
+| `mass_flux` or `mdot` | Mass flux [kg/(m^2 s)] or its total over the entry's faces [kg/s; per unit depth in 2D], positive to blow gas in, negative to draw it out; numbers (one required) |
+| `T` | Temperature [K] of the gas blown in (required when blowing; not with suction) |
+| `X`, `Y` | (gas mixtures, blowing) Composition of the gas blown in, constants as `backflow`'s; flamelet gases take `Z` and `C` |
+| `balance` | Not taken here: the gas blown in has one composition, given in full by `X` or `Y` |
+
+Not with `wall_model`, whose models assume that no gas crosses the wall.
+
+```toml
+[[boundaries]]
+name = "plate"
+type = "wall_isothermal"
+T = 300.0
+transpiration = { mass_flux = 0.5, T = 300.0 }
+```
+
+Guide: [`transpiration`](guide/boundary_conditions.md#transpiration-blowing-and-suction).
 
 ### Synthetic turbulence (`[boundaries.turbulence]`)
 

@@ -1,7 +1,8 @@
 {
  "description": "(inlets, mixtures) Mole or mass fractions of the inflow by species, numbers or expressions, as in [`[initialize]`](#initialize)",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#boundaries",
  "required": true,
@@ -14,7 +15,8 @@
   "examples/premixed_flame/ch4/input.toml",
   "examples/premixed_flame/input.toml",
   "tools/dev/catalog_inputs/2d/mixture_backflow.toml",
-  "tools/dev/catalog_inputs/2d/mixture_sponges.toml"
+  "tools/dev/catalog_inputs/2d/mixture_sponges.toml",
+  "tools/dev/catalog_inputs/3d/mixture_backflow.toml"
  ],
  "type": "number"
 }

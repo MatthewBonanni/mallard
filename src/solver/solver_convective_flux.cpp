@@ -308,7 +308,7 @@ void Solver::init_central_faces() {
             const uint32_t f = faces(k);
             if (cells_of_face(f, 1) >= 0) continue;
             const BoundaryCondition & bc = b.bcs(b.face_bc(f));
-            if (!bc.is_wall() && bc.type != BoundaryType::SYMMETRY) open_cell(c) = 1;
+            if (!bc.impermeable()) open_cell(c) = 1;
         }
         n += open_cell(c);
     }, n_open);

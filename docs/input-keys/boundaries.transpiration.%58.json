@@ -1,0 +1,12 @@
+{
+ "description": "(gas mixtures, blowing) Composition of the gas blown in, constants as `backflow`'s; flamelet gases take `Z` and `C`",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#blowing-and-suction-transpiration",
+ "form": "named",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/mixture_transpiration.toml"
+ ]
+}

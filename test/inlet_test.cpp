@@ -12,13 +12,16 @@
 #include <gtest/gtest.h>
 #include <Kokkos_Core.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <functional>
+#include <iomanip>
 #include <limits>
 #include <memory>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "boundary.h"
@@ -724,6 +727,106 @@ TEST(MassFlowOutletTest, ClosedHeatedDuctLosesExactlyTheOutflow) {
     const ClosedDuct pressure = closed_heated_duct("type = \"outlet_pressure\"\np = 0.9e5\n", muscl, PERFECT_GAS_AIR,
                                                    [&](double t) { return -G * A * t; });
     EXPECT_GT(std::abs(pressure.added / pressure.expected - 1.0), 1e-2);
+}
+
+// A wall at the left end of the closed heated duct blowing gas in (mass_flux, or mdot over its area) or
+// drawing it out: the mass in the duct changes by exactly G A t, for a single gas and a mixture, while
+// the same wall without transpiration adds nothing. Fails if the wall's face flux is a Riemann flux
+// with the interior, the sign of suction is wrong, or mdot is not divided by the wall's area.
+TEST(TranspirationTest, ClosedHeatedDuctGainsTheBlowingAndLosesTheSuction) {
+    const double A = N_DIM == 2 ? 0.1 : 0.01, G = 20.0;
+    const std::string mixture = "[physics]\ntype = \"euler\"\ngas = \"mixture\"\nmechanism = \"" + H2O2 + "\"\n";
+    const std::string X = ", X = { N2 = 0.79, O2 = 0.21 }";
+    const std::string muscl = "[numerics]\nriemann_solver = \"HLLC\"\n[numerics.face_reconstruction]\ntype = \"MUSCL\"\n";
+    auto wall = [](const std::string & transpiration) {
+        return "type = \"wall_adiabatic\"\ntranspiration = { " + transpiration + " }\n";
+    };
+    const std::string mdot = "mdot = " + std::to_string(G * A);
+    const std::vector<std::tuple<std::string, std::string, double>> cases = {
+        {wall("mass_flux = 20.0, T = 400.0"), PERFECT_GAS_AIR, 1.0},
+        {wall(mdot + ", T = 400.0"), PERFECT_GAS_AIR, 1.0},
+        {wall("mass_flux = -20.0"), PERFECT_GAS_AIR, -1.0},
+        {wall("mdot = -" + std::to_string(G * A)), PERFECT_GAS_AIR, -1.0},
+        {wall("mass_flux = 20.0, T = 400.0" + X), mixture, 1.0},
+        {wall("mass_flux = -20.0"), mixture, -1.0}};
+    for (const auto & [left, gas, sign] : cases) {
+        const double s = sign;
+        const ClosedDuct r = closed_heated_duct(left, muscl, gas, [&](double t) { return s * G * A * t; });
+        EXPECT_NEAR(r.added, r.expected, tol(1e-11, 1e-4) * std::abs(r.expected)) << left << gas;
+    }
+    const ClosedDuct closed = closed_heated_duct("type = \"wall_adiabatic\"\n", muscl, PERFECT_GAS_AIR,
+                                                 [](double) { return 0.0; });
+    EXPECT_NEAR(closed.added, 0.0, tol(1e-12, 1e-6));
+}
+
+// N2 at rest in a duct whose left wall blows O2 in at G and whose right wall draws gas out at G: the
+// duct gains exactly G A t of O2 and loses exactly G A t of N2, the only gas next to the right wall.
+// Fails if the blown gas takes the interior's composition, or suction draws out any composition but
+// the interior's.
+TEST(TranspirationTest, BlownGasCarriesItsCompositionAndSuctionTheInteriors) {
+    const double A = N_DIM == 2 ? 0.1 : 0.01, G = 20.0;
+    const std::string common =
+        mesh_block("cartesian", 40, 2, 1.0, 0.1) +
+        "[numerics]\nriemann_solver = \"HLLC\"\n[numerics.face_reconstruction]\ntype = \"MUSCL\"\n"
+        "[output]\ncheck_interval = 1000000\n[physics]\ntype = \"euler\"\ngas = \"mixture\"\nmechanism = \"" +
+        H2O2 + "\"\n" +
+        duct_boundaries("type = \"wall_adiabatic\"\ntranspiration = { mass_flux = 20.0, T = 300.0, X = { O2 = 1.0 } }\n",
+                        "type = \"wall_adiabatic\"\ntranspiration = { mass_flux = -20.0 }\n") +
+        "[initialize]\ntype = \"constant\"\np = 1.0e5\nT = 300.0\nu = " + zero_velocity() + "\nX = { N2 = 1.0 }\n";
+    auto species_mass = [](const Solver & s, const std::string & name) {
+        const std::vector<std::string> names = s.get_species_names();
+        const auto k = static_cast<uint32_t>(std::find(names.begin(), names.end(), name) - names.begin());
+        double m = 0.0;
+        for (uint32_t c = 0; c < s.get_mesh()->n_owned(); c++) {
+            m += double(s.h_species(c, k)) * double(s.get_mesh()->h_cell_volume(c));
+        }
+        return m;
+    };
+    Solver start;
+    start.set_distributed(false);
+    start.init(parse_toml("[run]\nn_steps = 1\ncfl = 0.5\n" + common));
+    start.copy_device_to_host();
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml("[run]\nt_stop = 1.0e-3\ncfl = 0.5\n" + common));
+    solver.run();
+    solver.copy_device_to_host();
+    const double crossed = G * A * double(solver.get_time());
+    EXPECT_NEAR(species_mass(solver, "O2") - species_mass(start, "O2"), crossed, tol(1e-11, 1e-4) * crossed);
+    EXPECT_NEAR(species_mass(solver, "N2") - species_mass(start, "N2"), -crossed, tol(1e-9, 1e-3) * crossed);
+}
+
+// Gas blown in through an isothermal wall at the bottom of a channel and drawn out through the top at
+// the same G, at the walls' temperature, with the uniform velocity G / rho across: a uniform viscous
+// flow, so it stays uniform. Fails if the viscous terms hold the normal velocity at the walls to zero
+// (no-slip in every direction), which shears the cells next to them.
+TEST(TranspirationTest, UniformCrossFlowThroughViscousWallsStaysUniform) {
+    const double G = 2.0, T = 300.0, p = 1.0e5, R = 287.0, rho = p / (R * T), v = G / rho;
+    std::ostringstream input;
+    input << std::setprecision(17) << "[run]\nn_steps = 200\ncfl = 0.5\n[mesh]\ntype = \"cartesian\"\nNx = 4\nNy = 16\n"
+          << "Lx = 0.002\nLy = 0.01\n" << (N_DIM == 3 ? "Nz = 4\nLz = 0.002\n" : "")
+          << "[physics]\ntype = \"navier_stokes\"\ngamma = 1.4\np_ref = " << p << "\nT_ref = " << T
+          << "\nrho_ref = " << rho << "\nmu = 1.0e-3\n"
+          << "[numerics]\nriemann_solver = \"HLLC\"\n[numerics.face_reconstruction]\ntype = \"MUSCL\"\n"
+          << "[output]\ncheck_interval = 1000000\n"
+          << "[[boundaries]]\nname = \"bottom\"\ntype = \"wall_isothermal\"\nT = " << T
+          << "\ntranspiration = { mass_flux = " << G << ", T = " << T << " }\n"
+          << "[[boundaries]]\nname = \"top\"\ntype = \"wall_isothermal\"\nT = " << T
+          << "\ntranspiration = { mass_flux = " << -G << " }\n"
+          << periodic_sides(N_DIM == 2 ? "[\"x\"]" : "[\"x\", \"z\"]")
+          << "[initialize]\ntype = \"constant\"\np = " << p << "\nT = " << T << "\nu = "
+          << (N_DIM == 2 ? "[0.0, " : "[0.0, ") << v << (N_DIM == 2 ? "]" : ", 0.0]") << "\n";
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(input.str()));
+    solver.run();
+    solver.update_primitives();
+    solver.copy_device_to_host();
+    for (uint32_t c = 0; c < solver.get_mesh()->n_owned(); c++) {
+        EXPECT_NEAR(double(solver.h_primitives(c, 1)), v, tol(1e-6, 1e-3) * v) << c;
+        EXPECT_NEAR(double(solver.h_primitives(c, 0)), 0.0, tol(1e-8, 1e-4) * v) << c;
+        EXPECT_NEAR(double(solver.h_primitives(c, N_DIM + 1)), T, tol(1e-6, 1e-3) * T) << c;
+    }
 }
 
 // The outlet's ghost carries the target mass flux out with the interior's
