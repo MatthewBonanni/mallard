@@ -19,6 +19,7 @@
   "examples/cad_regions/input.toml",
   "examples/channel_inlet/input.toml",
   "examples/channel_inlet_data/input.toml",
+  "examples/droplet_breakup/input.toml",
   "examples/droplet_turbulence/input.toml",
   "examples/flame_outflow/input.toml",
   "examples/flash_boiling/input.toml",
