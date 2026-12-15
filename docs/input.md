@@ -630,6 +630,7 @@ and [docs/design/remap.md](design/remap.md).
 | `[[initialize.periodic]]` | The source mesh's periodic zone pairs, as `[[periodic]]` (default: the run's `[[periodic]]`) |
 | `degree` | Degree of the source cells' least-squares polynomials, 0 to 5 (default 2) |
 | `limiter` | `bounds` (default): each polynomial stays within the averages of its cell and vertex neighbors (one factor for the density and the species); `none` keeps the full order, for smooth fields |
+| `time` | `file` (default): the run continues from the file's step and time; `zero`: it starts at step 0 and t = 0, as a new run, with the file's state but not its averages, maxima or the clocks of its statistics, probes and triggers |
 
 ## `[[boundaries]]`
 

@@ -210,7 +210,7 @@ as without continuation to the digits printed: the steady state does not depend 
 ![The time steps each point took to its steady state, from the uniform inflow and continued from its nearest point](../images/tutorials/sampling_continuation-dark.svg#gh-dark-mode-only)
 
 Here continuation does not pay: every continued point takes more steps than the same point from the
-uniform inflow, 8,451 in all against 6,816 (+24%), and the points run in the order of the tree rather
+uniform inflow, 8,466 in all against 6,816 (+24%), and the points run in the order of the tree rather
 than two at a time. A supersonic flow forgets its initial state in about one pass through the domain: from
 the uniform inflow, the shock forms at the corner and is swept into place. A neighbor's state has a shock
 at the wrong angle and a state behind it at the wrong pressure (for a new γ, the remapped energy is a
@@ -221,10 +221,6 @@ Continuation is meant for transients that are long compared with the change betw
 cylinder wake that takes several shedding periods to settle (the [campaigns tutorial](campaigns.md)), a
 boundary layer or a recirculation that builds up slowly.
 Measure it as here, on a few points, before running a large design with it.
-
-A continued point also continues its source's simulated time: the remap starts at the source's last
-step and time. Along a chain of continued points the end time grows (to 0.09 s here), so `t_stop` must
-leave room for the whole chain; a point that starts at or past it runs no steps and has no values.
 
 ## 6. On a cluster
 
