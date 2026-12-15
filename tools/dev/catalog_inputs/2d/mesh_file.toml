@@ -70,6 +70,7 @@ level = 0.0
 [parallel]
 partitioner = "hilbert"
 halo_exchange = "mpi"
+particle_weight = 0.1
 
 [output]
 hash_mesh = false

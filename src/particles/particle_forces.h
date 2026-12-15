@@ -24,6 +24,7 @@
 
 #include "common.h"
 #include "physics.h"
+#include "rotating_frame.h"
 
 namespace particles {
 
@@ -201,6 +202,18 @@ struct Solid {
     rtype history_rate[BASSET_MODES] = {};    // lambda_k t_ref
     rtype history_weight[BASSET_MODES] = {};  // a_k sqrt(t_ref)
     Euler gas;
+    RotatingFrame frame;  // velocities are relative to it: Coriolis and centrifugal accelerations
+
+    /**
+     * @brief The apparent acceleration of a body at x moving at v in the frame, a_c(x) - 2 omega x v (zero
+     *        without a frame): it acts on the particle alone, as gravity does, and the gas does not receive it.
+     */
+    KOKKOS_INLINE_FUNCTION void apparent(const rtype * x, const rtype * v, rtype * b) const {
+        rtype f[N_DIM];
+        frame.centrifugal(x, b);
+        frame.coriolis(v, f);
+        FOR_I_DIM b[i] += f[i];
+    }
 
     /** @brief The values each particle keeps for the history force: z_k (N_DIM each), w at T_LAST, T_LAST, t_ref (0 before the first step). */
     enum History : uint32_t { Z = 0, W_LAST = N_DIM * BASSET_MODES, T_LAST = W_LAST + N_DIM, T_REF = T_LAST + 1 };
@@ -252,16 +265,24 @@ struct Solid {
      * @brief What a particle with block values y from its velocity on, and stage rates rate (of rates()),
      *        gives the gas per unit time: mass, momentum and total energy, out[0, N_CONSERVATIVE). The gas
      *        receives the opposite of the particle's change less gravity's: -m (dv/dt - g) and -m (de/dt - g . v),
-     *        e = c_p T_p + |v|^2 / 2 (energy_state; without heat transfer only the kinetic part).
+     *        e = c_p T_p + |v|^2 / 2 (energy_state; without heat transfer only the kinetic part). In a rotating
+     *        frame g includes the apparent acceleration of the particle at x (apparent()), whose Coriolis part
+     *        does no work.
      */
-    KOKKOS_INLINE_FUNCTION void exchange(const rtype * y, const rtype * rate, rtype * out) const {
+    KOKKOS_INLINE_FUNCTION void exchange(const rtype * x, const rtype * y, const rtype * rate, rtype * out) const {
         const rtype m = mass();
-        rtype work = 0.0_r, gravity_work = 0.0_r;
+        rtype work = 0.0_r, gravity_work = 0.0_r, g[N_DIM];
+        FOR_I_DIM g[i] = gravity[i];
+        if (frame.on) {
+            rtype b[N_DIM];
+            apparent(x, y, b);
+            FOR_I_DIM g[i] += b[i];
+        }
         out[0] = 0.0_r;
         FOR_I_DIM {
-            out[1 + i] = -m * (rate[N_DIM + i] - gravity[i]);
+            out[1 + i] = -m * (rate[N_DIM + i] - g[i]);
             work += y[i] * rate[N_DIM + i];
-            gravity_work += y[i] * gravity[i];
+            gravity_work += y[i] * g[i];
         }
         out[N_DIM + 1] = -m * ((heated() ? rate[2 * N_DIM] : work) - gravity_work);
     }
@@ -316,13 +337,13 @@ struct Solid {
     /**
      * @brief The response of a particle at velocity v and temperature Tp to
      *        the gas state W = [rho, u, p] with gradients G (G[k N_DIM + d] =
-     *        dW_k/dx_d), which only the forces of reads_gradients() read.
+     *        dW_k/dx_d), which only the forces of reads_gradients() read, at the position x.
      */
-    KOKKOS_INLINE_FUNCTION Response response(const rtype * W, const rtype * G, const rtype * v, const rtype Tp,
-                                             const rtype * basset = nullptr) const {
+    KOKKOS_INLINE_FUNCTION Response response(const rtype * W, const rtype * G, const rtype * x, const rtype * v,
+                                             const rtype Tp, const rtype * basset = nullptr) const {
         const rtype T_gas = W[N_DIM + 1] / (W[0] * gas.R);
         const rtype mu = gas.viscosity(T_gas);
-        Response r = motion(W, G, v, Tp, T_gas, mu, gas.conductivity(mu), gas.gamma, diameter, basset);
+        Response r = motion(W, G, x, v, Tp, T_gas, mu, gas.conductivity(mu), gas.gamma, diameter, basset);
         r.tau_T = 0.0_r;
         if (heated()) {
             const rtype Re = reynolds(W, v, mu, diameter);
@@ -341,13 +362,15 @@ struct Solid {
 
     /**
      * @brief The relaxation time of the velocity and the acceleration by the other forces (tau_T unset) of a
-     *        sphere of diameter d, at velocity v and temperature Tp, in gas W of temperature T_gas, viscosity
-     *        mu, conductivity k_gas, and heat capacity ratio gamma, with gradients G, and the history integral
-     *        basset (N_DIM) if any.
+     *        sphere of diameter d, at position x, velocity v and temperature Tp, in gas W of temperature T_gas,
+     *        viscosity mu, conductivity k_gas, and heat capacity ratio gamma, with gradients G, and the history
+     *        integral basset (N_DIM) if any. In a rotating frame the centrifugal acceleration acts as gravity does
+     *        (on the particle, its buoyancy and its added mass) and the Coriolis acceleration -2 omega x v on the
+     *        particle with its added mass.
      */
-    KOKKOS_INLINE_FUNCTION Response motion(const rtype * W, const rtype * G, const rtype * v, const rtype Tp,
-                                           const rtype T_gas, const rtype mu, const rtype k_gas, const rtype gamma,
-                                           const rtype d, const rtype * basset = nullptr) const {
+    KOKKOS_INLINE_FUNCTION Response motion(const rtype * W, const rtype * G, const rtype * x, const rtype * v,
+                                           const rtype Tp, const rtype T_gas, const rtype mu, const rtype k_gas,
+                                           const rtype gamma, const rtype d, const rtype * basset = nullptr) const {
         const rtype rho = W[0], p = W[N_DIM + 1];
         const rtype pi = Kokkos::numbers::pi_v<rtype>;
         rtype slip[N_DIM], slip2 = 0.0_r;
@@ -398,6 +421,12 @@ struct Solid {
             const rtype k = 9.0_r / d * Kokkos::sqrt(rho * mu / pi);
             FOR_I_DIM force[i] += k * basset[i];
         }
+        if (frame.on) {
+            rtype a_c[N_DIM];
+            frame.centrifugal(x, a_c);
+            const rtype weight = density + C_A * rho - (pressure_gradient ? 0.0_r : rho);
+            FOR_I_DIM force[i] += weight * a_c[i];
+        }
         if (thermophoresis) {
             // Talbot et al.: F / V_p = -36 mu nu C_s (K + C_t Kn_T) / ((1 + 3 C_m Kn_T)(1 + 2 K + 2 C_t Kn_T) d^2)
             // grad T / T, K = k_gas / k_p, Kn_T = 2 lambda / d, and grad T / T = grad p / p - grad rho / rho
@@ -408,6 +437,11 @@ struct Solid {
             FOR_I_DIM force[i] += coefficient * (G[(N_DIM + 1) * N_DIM + i] / p - G[i] / rho);
         }
         FOR_I_DIM r.a[i] = force[i] / mass;
+        if (frame.on) {
+            rtype coriolis[N_DIM];
+            frame.coriolis(v, coriolis);
+            FOR_I_DIM r.a[i] += coriolis[i];
+        }
         return r;
     }
 
@@ -418,19 +452,20 @@ struct Solid {
      *        y, in gas W with gradients G, for a step dt. The first stage of a
      *        step (its start) writes start (n_start() values), which every
      *        stage reads: the relaxation times there decide which relaxations
-     *        are exponential over the step. With the history force, history
-     *        is the particle's History and t the stage time; without one
-     *        (null), no history force.
+     *        are exponential over the step. x is the particle's position.
+     *        With the history force, history_values is the particle's
+     *        History and t the stage time; without one (null), no history
+     *        force.
      */
-    KOKKOS_INLINE_FUNCTION void rates(const rtype * W, const rtype * G, const rtype * y, const rtype dt, const bool first,
-                                      rtype * start, rtype * rate, rtype * history_values = nullptr,
+    KOKKOS_INLINE_FUNCTION void rates(const rtype * W, const rtype * G, const rtype * x, const rtype * y, const rtype dt,
+                                      const bool first, rtype * start, rtype * rate, rtype * history_values = nullptr,
                                       const rtype t = 0.0_r) const {
         const rtype T_gas = W[N_DIM + 1] / (W[0] * gas.R);
         const rtype Tp = heated() ? temperature(y) : T_gas;
         rtype basset[N_DIM];
         const bool with_history = history && history_values;
         if (with_history) history_integral(W, y, dt, first, t, history_values, basset);
-        const Response r = response(W, G, y, Tp, with_history ? basset : nullptr);
+        const Response r = response(W, G, x, y, Tp, with_history ? basset : nullptr);
         const rtype * u = W + 1;
         if (first) {
             FOR_I_DIM {

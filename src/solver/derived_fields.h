@@ -22,6 +22,7 @@
 #include "gradient.h"
 #include "input.h"
 #include "physics.h"
+#include "rotating_frame.h"
 #include "thermo.h"
 
 class MixtureModel;
@@ -225,13 +226,14 @@ struct Settings {
     rtype T_unburnt = 0.0, T_burnt = 1.0;
     bool mixture = false, viscous = false;
     bool tabulated = false;  // a flamelet gas: no species thermodynamics (ENTROPY) nor species (the mixture group)
+    RotatingFrame frame;     // U_ABS_* and ROTHALPY: the velocity of the frame
 
     /**
      * @brief From [output] reference, [output.mixture] and, for a perfect gas,
-     *        [physics] p_ref and T_ref; mixture is null for a perfect gas.
+     *        [physics] p_ref and T_ref; mixture is null for a perfect gas; frame is the case's [frame].
      */
     static Settings from_input(const Input & input, const Euler & physics, const MixtureModel * mixture,
-                               bool viscous);
+                               bool viscous, const RotatingFrame & frame = RotatingFrame());
 
     /** @brief Whether this case can compute field f. */
     bool available(Field f) const;
@@ -295,6 +297,7 @@ struct Inputs {
     flamelet::Gas<> flamelet{};                               ///< a flamelet gas: its table (Y holds Z, C)
     Kokkos::View<rtype *[3]> transport{};                     ///< viscous mixtures: (cell, [mu, lambda, -])
     Kokkos::View<rtype ***, Kokkos::LayoutRight> scalar_gradients{};  ///< Workspace::gradients
+    Kokkos::View<rtype *[N_DIM]> coords{};                    ///< with a [frame]: the cell centers
 };
 
 /**

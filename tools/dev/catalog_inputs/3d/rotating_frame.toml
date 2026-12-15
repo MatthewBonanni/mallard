@@ -33,6 +33,7 @@ type = "wall_adiabatic"
 [[boundaries]]
 name = "outer"
 type = "wall_adiabatic"
+frame = "absolute"
 
 [physics]
 type = "euler"
