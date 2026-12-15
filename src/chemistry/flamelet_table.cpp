@@ -104,9 +104,15 @@ bool has_axis(const std::vector<Table::Axis> & axes, const std::string & name) {
     return std::any_of(axes.begin(), axes.end(), [&](const Table::Axis & a) { return a.name == name; });
 }
 
-std::vector<AxisNeed> with_heat_loss(std::vector<AxisNeed> axes) {
-    axes.insert(axes.end() - 1, heat_loss_axis());
-    return axes;
+/** The axes with H_NORM before the last one. */
+std::vector<AxisNeed> with_heat_loss(const std::vector<AxisNeed> & axes) {
+    std::vector<AxisNeed> out;
+    out.reserve(axes.size() + 1);
+    for (size_t a = 0; a < axes.size(); a++) {
+        if (a + 1 == axes.size()) out.push_back(heat_loss_axis());
+        out.push_back(axes[a]);
+    }
+    return out;
 }
 
 /** The axes a model's map reads on a table: the model's, with H_NORM before the last if the table has it. */
