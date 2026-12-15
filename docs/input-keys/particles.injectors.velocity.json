@@ -2,7 +2,8 @@
  "description": "Velocity of the particles (`\"solid\"`; components are *expressions*), default the gas velocity where each enters",
  "dimension": "velocity (m s^-1)",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#particlesinjectors",
  "expression": {

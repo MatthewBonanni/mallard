@@ -4,6 +4,11 @@
   2
  ],
  "docs": "docs/input.md#regions",
+ "expression": {
+  "variables": [
+   "t"
+  ]
+ },
  "for_types": [
   "circle"
  ],
