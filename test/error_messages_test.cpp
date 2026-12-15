@@ -415,10 +415,8 @@ TEST(ErrorMessages, BoundaryKeysOfAnotherTypeNameTheTypeThatTakesThem) {
 TEST(ErrorMessages, BoundaryOptionsThatDontComposeNameBoth) {
     const std::string u = N_DIM == 3 ? "[1.0, 0.0, 0.0]" : "[1.0, 0.0]";
     auto error = [&](const std::string & left) { return run_error(replaced(box(), "type = \"symmetry\"", left)); };
-    expect_parts(error("type = \"inlet_state\"\nu = " + u + "\np = 1.0\nT = 1.0\n"
-                       "turbulence = { reynolds_stress = " + std::string(N_DIM == 3 ? "[0.01, 0.01, 0.01, 0, 0, 0]" : "[0.01, 0.01, 0]") +
-                       ", length_scale = 0.2 }\n"),
-                 {".turbulence: `turbulence` needs `nscbc` on `inlet_state`", "Add nscbc = { L = ... }"});
+    expect_parts(error("type = \"inlet_state\"\np = 1.0\nT = 1.0\nprecursor = { planes = \"planes\" }\n"),
+                 {".precursor: needs `nscbc` on `inlet_state`", "Add nscbc = { L = ... }"});
     expect_parts(error("type = \"inlet_state\"\nu = " + u + "\ndirection = " + u + "\np = 1.0\nT = 1.0\n"),
                  {"u is a vector, so it has a direction already"});
     expect_parts(error("type = \"wall_adiabatic\"\nu = 1.0\n"),

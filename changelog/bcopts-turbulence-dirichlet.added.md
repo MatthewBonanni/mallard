@@ -1,0 +1,1 @@
+- `turbulence` on `inlet_state` without `nscbc`: each face imposes the inlet's `p`, `T` and composition with the synthetic turbulence's velocity of that instant, for supersonic and other inlets that impose their full state; gas mixtures now take an `inlet_state`'s per-face states too ([#565](https://github.com/MatthewBonanni/mallard/issues/565)).

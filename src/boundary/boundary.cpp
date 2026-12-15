@@ -313,11 +313,7 @@ BoundaryCondition BoundaryCondition::from_input(const Input & input, const Euler
     if (bc.type == BoundaryType::OUTLET_PRESSURE && find_value_or<bool>(input, "average", false)) {
         bc.options = static_cast<uint8_t>(bc.options | AVERAGE);
     }
-    if (present("turbulence") && !bc.has(NSCBC)) {
-        fail(input, where, "turbulence", "`turbulence` needs `nscbc` on `inlet_state` (synthetic turbulence on "
-                                         "inlets without nscbc is " + PLANNED + ")",
-             "Add nscbc = { L = ... }", "synthetic-turbulence-turbulence");
-    }
+    if (present("turbulence") && !bc.has(NSCBC)) bc.options = static_cast<uint8_t>(bc.options | FACE_STATE);
     if (present("precursor") && !bc.has(NSCBC)) {
         fail(input, where, "precursor", "needs `nscbc` on `inlet_state`: the planes set the target velocity of the "
                                         "characteristic inlet",
@@ -775,7 +771,8 @@ BoundaryData make_boundary_data(const Mesh & mesh,
         h_face_state_index(f) = -1;
         h_face_char(f) = -1;
         FOR_I_DIM h_face_image_offset(f, i) = 0.0_r;
-        if (h_face_bc_vec[f] >= 0 && h_bcs_vec[static_cast<size_t>(h_face_bc_vec[f])].type == BoundaryType::DIRICHLET) {
+        if (h_face_bc_vec[f] >= 0 && (h_bcs_vec[static_cast<size_t>(h_face_bc_vec[f])].type == BoundaryType::DIRICHLET ||
+                                      h_bcs_vec[static_cast<size_t>(h_face_bc_vec[f])].has(BoundaryCondition::FACE_STATE))) {
             h_face_state_index(f) = n_dirichlet++;
         }
         if (h_face_bc_vec[f] < 0 || !h_bcs_vec[static_cast<size_t>(h_face_bc_vec[f])].is_transmissive()) continue;

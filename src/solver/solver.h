@@ -1162,6 +1162,8 @@ class Solver {
         void init_inlets(const std::vector<Input> & input_boundaries,
                          const std::vector<std::pair<size_t, std::vector<uint32_t>>> & inlets);
         void update_inflow(rtype t_eval, rtype c = 0.0_r);
+        /** @brief face_state of the faces of face_inflows: the condition's rho and p, and the generators' velocity. */
+        void fill_face_inflows(bool turbulence);
         /** @brief The faces' own conditions and dirichlet states that depend on t, on the device at the stage time. */
         void update_boundary_fields(rtype t_eval, rtype c);
         /** @brief The faces' own conditions and dirichlet states that depend on t, at the time in stage_time. */
@@ -1902,6 +1904,11 @@ class Solver {
         std::vector<std::unique_ptr<InflowGenerator>> inflows;
         // Velocities of inlet_state with nscbc depending on t
         TimedInletTargets timed_inlets;
+        // Synthetic turbulence of inlet_state without nscbc: velocities of the faces face_inflow_faces, written
+        // into their face_state each stage
+        std::vector<std::unique_ptr<InflowGenerator>> face_inflows;
+        Kokkos::View<rtype *[N_DIM]> face_inflow_target;
+        Kokkos::View<uint32_t *> face_inflow_faces;
         rtype t_inflow = -1.0;
 
         // Checks

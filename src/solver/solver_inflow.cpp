@@ -28,12 +28,40 @@
 void Solver::init_inlets(const std::vector<Input> & input_boundaries,
                          const std::vector<std::pair<size_t, std::vector<uint32_t>>> & inlets) {
     inflows.clear();
+    face_inflows.clear();
     timed_inlets = TimedInletTargets();
     t_inflow = -1.0;
     auto h_face_char = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), boundary_data.face_char);
     auto h_target = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), boundary_data.char_target);
     bool profiled = false;
+    // Without nscbc: every face of the inlet has a face state, and the generator writes into face_inflow_target
+    std::vector<uint32_t> state_faces;
     for (const auto & [i_bc, all_faces] : inlets) {
+        const BoundaryEntry & entry = boundary_entries[i_bc];
+        if (!entry.bc.has(BoundaryCondition::FACE_STATE)) continue;
+        std::vector<FacePoint> x(all_faces.size());
+        std::vector<int32_t> rows(all_faces.size());
+        for (size_t i = 0; i < all_faces.size(); i++) {
+            x[i] = boundary_point(all_faces[i]);
+            rows[i] = static_cast<int32_t>(state_faces.size());
+            state_faces.push_back(all_faces[i]);
+        }
+        face_inflows.push_back(
+            std::make_unique<SyntheticInflow>(*entry.turbulence, *entry.inlet, i_bc, *mesh, all_faces, x, rows));
+        for (CheckBoundary & b : boundary_summary) {
+            if (b.zone == entry.name) b.turbulence = face_inflows.back()->summary();
+        }
+    }
+    face_inflow_target = Kokkos::View<rtype *[N_DIM]>("face_inflow_target", state_faces.size());
+    face_inflow_faces = Kokkos::View<uint32_t *>("face_inflow_faces", state_faces.size());
+    {
+        auto h_faces = Kokkos::create_mirror_view(face_inflow_faces);
+        for (size_t i = 0; i < state_faces.size(); i++) h_faces(i) = state_faces[i];
+        Kokkos::deep_copy(face_inflow_faces, h_faces);
+    }
+    if (!face_inflows.empty()) fill_face_inflows(false);
+    for (const auto & [i_bc, all_faces] : inlets) {
+        if (boundary_entries[i_bc].bc.has(BoundaryCondition::FACE_STATE)) continue;
         // Faces of cells beyond Mesh::n_reconstructed have no face state, so no characteristic index
         std::vector<uint32_t> faces;
         for (uint32_t f : all_faces) {
@@ -208,7 +236,7 @@ std::vector<double> Solver::mass_flow_inlet_fluxes(const BoundaryEntry & entry, 
 }
 
 void Solver::update_inflow(rtype t_eval, rtype c) {
-    if ((inflows.empty() && timed_inlets.empty()) || t_eval == t_inflow) return;
+    if ((inflows.empty() && timed_inlets.empty() && face_inflows.empty()) || t_eval == t_inflow) return;
     // Timed means first: the fluctuations of their inlets are superposed on them
     set_stage_time(t_eval, c);
     timed_inlets.fill(stage_time, boundary_data.char_target);
@@ -216,6 +244,30 @@ void Solver::update_inflow(rtype t_eval, rtype c) {
         inflow->fill(stage_time, boundary_data.char_target);
         inflow->fill_thermo(stage_time, boundary_data.char_thermo);
     }
+    if (!face_inflows.empty()) fill_face_inflows(true);
     t_inflow = t_eval;
+}
+
+void Solver::fill_face_inflows(const bool turbulence) {
+    const Kokkos::View<uint32_t *> faces = face_inflow_faces;
+    const Kokkos::View<rtype *[N_DIM]> target = face_inflow_target;
+    const BoundaryData bd = boundary_data;
+    // The condition's velocity at this stage (timed fields have updated it): a mean of t, which the generators
+    // superpose their fluctuations on
+    gated::parallel_for("face_inflow_mean", faces.extent(0), KOKKOS_LAMBDA(const uint32_t k) {
+        const BoundaryCondition & bc = bd.bcs(bd.face_bc(faces(k)));
+        FOR_I_DIM target(k, i) = bc.data[1 + i];
+    });
+    if (turbulence) {
+        for (auto & inflow : face_inflows) inflow->fill(stage_time, target);
+    }
+    gated::parallel_for("face_inflow_state", faces.extent(0), KOKKOS_LAMBDA(const uint32_t k) {
+        const uint32_t f = faces(k);
+        const BoundaryCondition & bc = bd.bcs(bd.face_bc(f));
+        const int32_t s = bd.face_state_index(f);
+        bd.face_state(s, 0) = bc.data[0];
+        FOR_I_DIM bd.face_state(s, 1 + i) = target(k, i);
+        bd.face_state(s, N_DIM + 1) = bc.data[N_DIM + 1];
+    });
 }
 

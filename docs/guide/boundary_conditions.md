@@ -84,7 +84,7 @@ where = "x >= 1/6"
 | [`wall_adiabatic`](#wall_adiabatic) | wall | — | `wall_model`, `transpiration` | No-slip (`navier_stokes`) or slip (`euler`) wall without heat flux; `u` moves the wall |
 | [`wall_isothermal`](#wall_isothermal) | wall | `T` | `wall_model`, `transpiration` | Wall at temperature `T` |
 | [`wall_heat_flux`](#wall_heat_flux) | wall | `q` | `wall_model`, `transpiration` | Wall with heat flux `q` into the fluid |
-| [`inlet_state`](#inlet_state) | inlet | `u`, `p`, `T` | `nscbc`, `turbulence` or `precursor` (with `nscbc`), composition | The full inflow state: exact for supersonic inflow, over-specified for subsonic inflow unless `nscbc` |
+| [`inlet_state`](#inlet_state) | inlet | `u`, `p`, `T` | `nscbc`, `turbulence`, `precursor` (with `nscbc`), composition | The full inflow state: exact for supersonic inflow, over-specified for subsonic inflow unless `nscbc` |
 | [`inlet_stagnation`](#inlet_stagnation) | inlet | `p0`, `T0` | `nscbc`, composition | Subsonic inflow from a plenum: the mass flow follows from the flow |
 | [`inlet_mass_flow`](#inlet_mass_flow) | inlet | `mass_flux` or `mdot`, `T` | `nscbc`, composition | Subsonic inflow at a fixed mass flow, whatever the inlet density |
 | [`outlet_pressure`](#outlet_pressure) | outlet | `p` | `average`, `nscbc` (and `convective`), `backflow` | Subsonic outlet at pressure `p` |
@@ -113,7 +113,7 @@ may be an expression of x, y, z, t, as a vector or a speed along `direction`
 | `wall_adiabatic` | — | — | — | — | — | — | ✓ | ✓ | — | ✓ | `nscbc` on walls: [#565](https://github.com/MatthewBonanni/mallard/issues/565); `wall_model` with `transpiration` |
 | `wall_isothermal` | — | — | — | — | — | — | ✓ | ✓ | — | ✓ | as `wall_adiabatic` |
 | `wall_heat_flux` | — | — | — | — | — | — | ✓ | ✓ | — | ✓ | as `wall_adiabatic` |
-| `inlet_state` | ✓ | — | — | — | ✓ | ✓ | — | — | ✓ | ✓ | `turbulence` without `nscbc`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `inlet_state` | ✓ | — | — | — | ✓ | ✓ | — | — | ✓ | ✓ | `precursor` without `nscbc` |
 | `inlet_stagnation` | ✓ | — | — | — | — | — | — | — | ✓ | — | `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
 | `inlet_mass_flow` | ✓ | — | — | — | — | — | — | — | ✓ | — | `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
 | `outlet_pressure` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | |
@@ -890,7 +890,7 @@ sees the Riemann flux against the prescribed state; it is not an outlet.
 | `p`, `T` | required | Pressure and temperature |
 | `X` / `Y`, `balance` | required for mixtures | Composition |
 | `nscbc` | none | [Non-reflecting treatment](#nscbc-characteristic-boundaries) |
-| `turbulence` | none | [Synthetic turbulence](#synthetic-turbulence-turbulence), with `nscbc` |
+| `turbulence` | none | [Synthetic turbulence](#synthetic-turbulence-turbulence) |
 | `precursor` | none | [A precursor's planes](#precursor-inflow-precursor) as the velocity, with `nscbc` |
 
 **Use** for supersonic inflow, and subsonic inflow where reflections do not
@@ -902,9 +902,6 @@ use `inlet_stagnation` (reservoir-fed) or `inlet_mass_flow` (given mass flow).
 release raises the pressure, the inlet keeps its velocity and lets mass
 through at the prescribed density. `inlet_mass_flow` holds the mass flow
 ([figure below](#inlet_mass_flow)).
-
-**Not supported (yet):** `turbulence` without `nscbc`, planned in
-[#565](https://github.com/MatthewBonanni/mallard/issues/565).
 
 Design notes: [inlets](../design/inlets.md); theory:
 [weak imposition](../theory/boundaries_sources.md#weak-imposition).
@@ -1583,10 +1580,14 @@ length_scale = 0.25
 [`turbulent_inflow_duct`](https://matthewbonanni.github.io/mallard/docs/examples/#turbulent-inflow-duct),
 [`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body).
 
-An `inlet_state` with `nscbc` and a `[boundaries.turbulence]` table adds
-turbulence to its target velocity: the digital filter of Klein, Sadiki &
-Janicka (2003), with given Reynolds stresses and integral length scales,
-bitwise the same on any number of ranks and across restarts.
+An `inlet_state` with a `[boundaries.turbulence]` table adds turbulence to
+its velocity: the digital filter of Klein, Sadiki & Janicka (2003), with given
+Reynolds stresses and integral length scales, bitwise the same on any number
+of ranks and across restarts. With `nscbc` the turbulence is the target the
+characteristic inlet relaxes toward, and acoustic waves leave through it;
+without, each face imposes its own state (`p`, `T` and the velocity at that
+instant), exact for supersonic inflow and reflecting for subsonic inflow, as
+`inlet_state` always is. Gas mixtures take the inlet's composition either way.
 
 ![A duct with a turbulent characteristic inlet, a characteristic outlet, periodic in y and z](../images/guide/domain_turbulent_inflow_duct-light.svg#gh-light-mode-only)
 ![A duct with a turbulent characteristic inlet, a characteristic outlet, periodic in y and z](../images/guide/domain_turbulent_inflow_duct-dark.svg#gh-dark-mode-only)
@@ -1684,8 +1685,7 @@ The inlet must be planar and normal to a coordinate axis. Examples:
 periodic channel via `profile`), `volvo_bluff_body`
 ([benchmark](https://matthewbonanni.github.io/mallard/validation/#synthetic-inflow)).
 
-**Not supported (yet):** turbulence on inlets without `nscbc`, and recycling
-inflow, planned in
+**Not supported (yet):** recycling inflow, planned in
 [#565](https://github.com/MatthewBonanni/mallard/issues/565). A precursor's
 own turbulence enters through [`precursor`](#precursor-inflow-precursor).
 
