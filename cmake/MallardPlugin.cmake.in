@@ -1,0 +1,22 @@
+# Mallard::plugin@Mallard_DIM@d: what a plugin of mallard@Mallard_DIM@d (include/mallard/plugin.h) compiles with:
+# Kokkos's compile options without its library, since the plugin's Kokkos symbols resolve to the solver's when it
+# loads (docs/design/plugins.md)
+if(NOT TARGET Mallard::plugin@Mallard_DIM@d)
+    if(CMAKE_VERSION VERSION_LESS 3.27)
+        set(Mallard_plugin@Mallard_DIM@d_FOUND FALSE)
+        set(Mallard_NOT_FOUND_MESSAGE "Mallard::plugin@Mallard_DIM@d needs CMake 3.27 or newer ($<COMPILE_ONLY>)")
+        return()
+    endif()
+    include(CMakeFindDependencyMacro)
+    find_dependency(Kokkos CONFIG HINTS "@mallard_kokkos_hint@" "${PACKAGE_PREFIX_DIR}")
+    add_library(Mallard::plugin@Mallard_DIM@d INTERFACE IMPORTED)
+    set_target_properties(Mallard::plugin@Mallard_DIM@d PROPERTIES
+        INTERFACE_INCLUDE_DIRECTORIES "${PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_INCLUDEDIR@"
+        INTERFACE_COMPILE_DEFINITIONS "MALLARD_PLUGIN_DIM=@Mallard_DIM@;MALLARD_PLUGIN_REAL=@mallard_plugin_real@"
+        INTERFACE_COMPILE_FEATURES cxx_std_20
+        INTERFACE_LINK_LIBRARIES "$<COMPILE_ONLY:Kokkos::kokkos>")
+    if(APPLE)
+        set_property(TARGET Mallard::plugin@Mallard_DIM@d PROPERTY INTERFACE_LINK_OPTIONS "LINKER:-undefined,dynamic_lookup")
+    endif()
+endif()
+set(Mallard_plugin@Mallard_DIM@d_FOUND TRUE)

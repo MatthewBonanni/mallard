@@ -68,6 +68,23 @@ an error. Under `mpirun -n N` it checks the run on N ranks.
 
 Its options: [`mallard check`](guide/cli.md#mallard-check). The report, with an example: [Checking an input](guide/input_files.md#checking-an-input).
 
+## Top-level keys
+
+Keys outside every table, at the top of the input.
+
+| Key | Description |
+|---|---|
+| `plugins` | Paths of [plugin](guide/plugins.md) libraries that add source, boundary, SGS model and output types to the input, relative to the working directory, e.g. `["build/libheat_blob.so"]`. Each is built against this install of Mallard, which checks it at load. Default: `[]` |
+
+```toml
+plugins = ["build/libheat_blob.so"]
+
+[[sources]]
+type = "heat_blob"  # a source type of the plugin; its other keys are the plugin's
+rate = "2 MW/m^3"
+center = [0.5, 0.5]
+```
+
 ## `[check]`
 
 What the [resolution report](guide/input_files.md#resolution) of `mallard check`
@@ -451,10 +468,10 @@ the [LES guide](guide/les.md) ([design notes](design/les.md)).
 
 | Key | Description |
 |---|---|
-| `model` | `sigma` (default in 3D), `wale` (default in 2D), `vreman` or `smagorinsky`; see below |
-| `C` | Model constant; defaults 1.35 (Sigma), 0.5 (WALE), 0.07 (Vreman's `c`), 0.17 (Smagorinsky) |
+| `model` | `sigma` (default in 3D), `wale` (default in 2D), `vreman` or `smagorinsky`; see below. Or an SGS model of a [plugin](guide/plugins.md#sgs-models) the input loads (`plugins`), whose keys are in this table too |
+| `C` | Model constant; defaults 1.35 (Sigma), 0.5 (WALE), 0.07 (Vreman's `c`), 0.17 (Smagorinsky), 1 (a plugin's model) |
 | `Pr_t` | Turbulent Prandtl number, default 0.9 |
-| `Sc_t` | (`gas = "mixture"`, `"flamelet"`) Turbulent Schmidt number, default 0.9 |
+| `Sc_t` | (`gas = "mixture"`, `"flamelet"`, or particles with `subgrid_dispersion`) Turbulent Schmidt number, default 0.9 |
 | `filter_width` | `scotti` (default in 3D): `V^(1/3) f(a_1, a_2)`, Scotti, Meneveau & Lilly's correction for anisotropic cells, `f = cosh(sqrt(4/27 ((ln a_1)^2 - ln a_1 ln a_2 + (ln a_2)^2)))` of the ratios `a_1 = h_1 / h_3`, `a_2 = h_2 / h_3` of the cell's extents (`V` over the eigenvalues of its projected-area tensor `1/2 sum_f A_f A_f^T / |A_f|`; 1.2 for an aspect ratio of 5, 1.4 for 10; 1 on cubes and regular cells); `volume` (the 2D default): `Delta = V^(1/d)`. For the eddy viscosity and the flamelet gas's subgrid variance only (`[les.combustion]` keeps `V^(1/3)`). Channel at `Re_tau = 395` and 590: `Re_tau` within 0.7% and 1.6% of MKM with `scotti`, 2.6% and 4.1% with `volume` |
 | `gradients` | The models' velocity gradients: `least_squares` (the least-squares gradients on the face neighbors, as the viscous fluxes'), or `reconstruction` (`TENO` only): in the cells TENO finds smooth (`TENO_SIGMA` below `troubled_threshold`), the gradient at the centroid of the central polynomial, which the reconstruction computes with it; troubled cells keep the least-squares gradients. Decaying isotropic turbulence with TENO5 and HLLC at $32^3$: spectral error 0.091 / 0.094 against 0.112 / 0.113 with `least_squares` at $32^3$, but 0.120 / 0.156 against 0.117 / 0.140 at $64^3$: experimental, for under-resolved meshes. With `[numerics] viscous_gradients = "reconstruction"` the models always take `reconstruction` (wall fits in wall cells, also for the dynamic procedure and the thickened flame's vorticity), and `least_squares` is an error. See the [LES guide](guide/les.md#gradients-of-the-reconstruction). Default `least_squares`, `reconstruction` with `viscous_gradients = "reconstruction"` |
 | `dynamic` | `true`: the constant from the global dynamic procedure (Germano et al. 1991; Lilly 1992), once per step from the state: `C^2 = <L^d : M> / <M : M>` (Vreman's `c` without the square) summed over the domain, `L = (rho u u)^ - (rho u)^ (rho u)^ / rho^`, `M = 2 ((rho Delta^2 D(g) S^d)^ - rho^ Delta_hat^2 D(g^) S^d(g^))`, with `^` the volume-weighted average over a cell and its vertex neighbors, of width `Delta_hat^2 = Delta^2 + 12 / d tr(cov)` from the covariance of the neighbors' centroids (`3 Delta` on uniform hexahedra), and filtered gradients for the gradients of the filtered field. Clipped at zero; `C` is the value until the first step. The sums are exact (fixed point), so the constant is independent of the rank count. `integrals.csv` gets the column `LES_C`. Default `false` |
@@ -664,7 +681,7 @@ of the case's types, and the key catalog says which types take each key
 | Key | Description |
 |---|---|
 | `name` | The boundary zone of the mesh the entry applies to (required) |
-| `type` | The condition, one of the types above (required) |
+| `type` | The condition, one of the types above or a boundary type of a [plugin](guide/plugins.md#boundary-conditions) the input loads (`plugins`), whose keys are the plugin's (required) |
 | `where` | An expression of `x`, `y`, `z`: the entry takes the faces of the zone whose centers satisfy it, so that several entries share a zone. Not of `t`, the local coordinates or the data |
 | `u` | Velocity [m/s]: the inflow (`inlet_state`), free-stream (`farfield`), exterior (`dirichlet`) or wall velocity, a vector or (walls, `inlet_state`) a speed along `direction` |
 | `p` | Pressure [Pa]: of the inflow (`inlet_state`), free stream (`farfield`), exterior (`dirichlet`), or imposed at an outlet (`outlet_pressure`) |
@@ -897,11 +914,12 @@ the [guide](guide/boundary_conditions.md#synthetic-turbulence-turbulence).
 |---|---|
 | `reynolds_stress` | `[R_xx, R_yy, R_zz, R_xy, R_xz, R_yz]` (2D: `[R_xx, R_yy, R_xy]`), numbers or expressions in `x`, `y`, `z` (not `t`, even when `u` depends on `t`), positive semidefinite |
 | `profile` | Instead of `u` and `reynolds_stress`: the statistics of a precursor run, the columns `MEAN_U_X`, `MEAN_U_Y`(, `MEAN_U_Z`) and `COV_U_X_U_X`, ... (missing off-diagonal covariances are zero) of the entry's [`[[boundaries.data]]`](#boundariesdata) of this name, read at the faces in any coordinates; or a CSV file of plane averages as `mallard post average --homogeneous` writes them, read as such an entry with its defaults (the coordinates and units of its metadata, which `post average` writes; else its first column the coordinate: `x`, `y`, `z`, `X`, `Y`, `Z` or a local coordinate such as `n_m`; linear) |
-| `length_scale` | Integral length scales: a number, `[L_x, L_y, L_z]` (along each direction, for all components), or one such list per velocity component. The one along the inlet normal sets the integral time scale `L / U_c` |
+| `length_scale` | Integral length scales: a number, `[L_x, L_y, L_z]` (along each direction, for all components), or one such list per velocity component (not with `solenoidal`). The one along the inlet normal sets the integral time scale `L / U_c`. With `solenoidal`, those of the potential: the longitudinal integral scale of each velocity component along its own direction |
 | `convection_velocity` | `U_c` of Taylor's hypothesis (default the area-averaged mean inflow speed); with a `u` of `t`, that of `t = 0`, so set it when the mean starts at rest or varies widely |
 | `seed` | Random seed, a non-negative integer (default 1); inlets also differ by their position in `[[boundaries]]` |
 | `zero_net_flux` | `true` (default) removes the area mean of the normal fluctuation over the inlet at every instant, which would otherwise drive a plane acoustic wave; it also removes about `4 L_y L_z / A` of the normal Reynolds stress for an inlet of area `A` |
 | `points_per_length` | Resolution of the generator's grid on the inlet: points per smallest integral length (default 6, at least 2) |
+| `solenoidal` | `true`: the fluctuations are the curl of a filtered vector potential (a stream function in 2D), with the streamwise derivative from Taylor's hypothesis, so they are divergence-free and enter the flow in full instead of shedding their dilatational part as pressure next to the inlet (half the energy of isotropic turbulence in 2D, a third in 3D). Exactly divergence-free for a uniform isotropic `reynolds_stress` and one `length_scale`; otherwise Lund's rescaling leaves a divergence of the order of the anisotropy. Default `false` |
 
 ```toml
 [[boundaries]]
@@ -1733,7 +1751,8 @@ it); a file without particles seeds them from these keys.
 | `deposition_width` | Standard deviation of the Gaussian that the coupling sources and dispersed-phase fields spread over (`"solid"`, `"droplet"`), default 0 (each particle's own cell) |
 | `points` | Seed points, `[[x, y], ...]` (`[[x, y, z], ...]` in 3D), default none |
 | `capacity` | Particles each rank can hold, default the number seeded (or restored from the restart file) plus those the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`) |
-| `seed` | Seed of the injectors' random numbers, default 0 |
+| `seed` | Seed of the injectors' and the subgrid dispersion's random numbers, default 0 |
+| `subgrid_dispersion` | `true`: the seeds (and the injectors, by default) move with a Langevin subgrid velocity of the eddy viscosity of `[les]` besides the resolved one (`"tracer"`; [Subgrid dispersion](guide/particles.md#subgrid-dispersion)), default `false` |
 | `sort_interval` | Steps between sorts of each rank's particles by the cell holding them, which keeps the particles of a cell, and of the cells near it, together in memory ([Performance](guide/particles.md#performance)); 0 never sorts. Results are bitwise the same with any value. Default 10 |
 
 ### `[particles.liquid]`
@@ -1796,6 +1815,7 @@ when it enters ([Settings that vary](guide/particles.md#injectors)).
 | `diameter` | A diameter (*expression*), or a size distribution `{distribution, basis, ...}` (`"solid"`), default `[particles] diameter` |
 | `weight` | Particles per parcel (`"solid"`; *expression*), default `[particles] weight` |
 | `temperature` | Temperature of the particles (`"solid"` with `specific_heat`; *expression*), default `[particles] temperature`, else the gas temperature where each enters |
+| `subgrid_dispersion` | `true`: its particles have [subgrid dispersion](guide/particles.md#subgrid-dispersion) (`"tracer"`), default `[particles] subgrid_dispersion` |
 
 A size distribution is a table of (its parameters `size`, `spread`, `median`, `sigma`,
 `exponent`, `min` and `max` are *expressions*, but not those of `"table"`):
@@ -1972,6 +1992,7 @@ graphs; domain averages add an exact global sum per stage, on the device).
 | Key | Default | Description |
 |---|---|---|
 | `name` | `sources[i]` | Name in the terminal output |
+| `type` | none | A source type of a [plugin](guide/plugins.md) the input loads (`plugins`): the entry's other keys are the plugin's, and `region`, `total` and the expressions do not apply. None: a source of the expressions below |
 | `region` | everywhere | A [region](#regions), or the name of one in [`[regions]`](#named-regions-regions): the values are multiplied by each cell's volume fraction of it. It must fill space (a volume; an area in 2D) |
 | `total` | `false` | `true`: the values are integrated rates over the region (kg/s, N, W; per unit depth in 2D, per radian in axisymmetric runs), spread over it in proportion to the volume fraction, so that their integral is exact on any mesh (for a moving region, at each stage); they may then depend on `t` and `copy` only |
 | `rho`, `rhou`, `rhoE` | none | Mass, momentum (one per component) and energy sources: numbers, quantities with units (`rhoE = "5 MW/m^3"`, with `total`: `"50 W"`) or expressions (in SI units) |
@@ -2053,7 +2074,7 @@ units (`radius = "5 mm"`) and angles are in degrees unless given a unit;
 | `torus` | `center`, `axis` (default z in 2D), `major_radius`, `minor_radius` | filled |
 | `half_space` | `point` (default origin), `normal` | filled: the side `(x - point) . normal < 0` |
 | `implicit` | `f`, an expression in `x`, `y`, `z` | filled: `f < 0`. Smooth edges are in units of `f` (exact when `f` is a distance, e.g. `"sqrt(x^2 + y^2) - 1"`) |
-| `stl`, `obj` | `file`: an STL (binary or ASCII) or OBJ file, its path relative to the directory the run starts in (required); `units`: the unit of length of its coordinates, `"m"`, `"mm"`, `"in"`, ... (required: the files do not state it) | filled: inside the file's closed surface, which must be watertight and manifold; cavities and separate bodies allowed, not crossing each other; in 2D its section by z = 0 ([Regions from CAD surfaces](guide/geometry.md#regions-from-cad-surfaces)). With `filled = false`, the surface itself; an open one (edges of one triangle only) is a surface (2D: curve) only, facing as its first triangle by the right-hand rule ([Open surfaces from CAD](guide/geometry.md#open-surfaces-from-cad)) |
+| `stl`, `obj` | `file`: an STL (binary or ASCII) or OBJ file, its path relative to the directory the run starts in (required); `units`: the unit of length of its coordinates, `"m"`, `"mm"`, `"in"`, ... (required unless the file states it: `units = mm` or `units: mm` in a binary STL header, an ASCII STL `solid` line or an OBJ file's leading comments; a `units` that disagrees with the file is an error) | filled: inside the file's closed surface, which must be watertight and manifold; cavities and separate bodies allowed, not crossing each other; in 2D its section by z = 0 ([Regions from CAD surfaces](guide/geometry.md#regions-from-cad-surfaces)). With `filled = false`, the surface itself; an open one (edges of one triangle only) is a surface (2D: curve) only, facing as its first triangle by the right-hand rule ([Open surfaces from CAD](guide/geometry.md#open-surfaces-from-cad)) |
 | `where` | `condition`: comparisons (`<`, `<=`, `>`, `>=`) of expressions in `x`, `y`, `z`, `t` and the solution's `RHO`, `U_X`, `U_Y`, `U_Z` (3D), `P`, `T`, `Y_<species>`, `MACH`, `H`, `X_<species>`, `VORTICITY` (3D: `VORTICITY_X`, `_Y`, `_Z`) and `Q_CRITERION` (SI units), joined by `and`, `or`, `not` and parentheses, e.g. `"T > 1500 and Y_OH > 1e-3"` | filled: where the condition holds on the solution ([Regions defined by the solution](guide/geometry.md#regions-defined-by-the-solution)) |
 | `isosurface` | `field`: one of the variables of `where`; `value`, in the field's units (`"1500 K"`) | surface (2D: curve) where `field` equals `value`, facing toward increasing `field` (`flip = true`: decreasing): the boundary of `{type = "where", condition = "<field> < <value>"}` |
 | `union`, `intersection` | `regions` = `[{...}, ...]` | of regions of one dimension; an `intersection` of one surface or curve with filled regions clips it |
@@ -2119,9 +2140,10 @@ Centers, `point`, `base`, sizes (`radius`, `inner_radius`, `length`, `size`,
 `base_radius`, `top_radius`, `major_radius`, `minor_radius`), `translate`,
 `rotate` angles, `scale` and an implicit `f` may be expressions of `t` (time,
 s): the region moves, placed where it is at each stage
-([Moving regions](guide/geometry.md#moving-regions)). Filled regions alone
-move, in `[[sources]]`, `[[sponges]]`, `[[probes]]` and `[[write_data]]`;
-elsewhere, and for surfaces, curves and points, a moving region is an error. On a mesh with
+([Moving regions](guide/geometry.md#moving-regions)). Filled regions move in
+`[[sources]]`, `[[sponges]]`, `[[probes]]` and `[[write_data]]`, and surfaces,
+curves and points in `[[probes]]` and `[[write_data]]`, extracted where they
+are at each write; elsewhere a moving region is an error. On a mesh with
 `[[periodic]]` boundaries, a region that crosses one wraps into the domain
 ([Periodic boundaries](guide/geometry.md#periodic-boundaries)).
 
@@ -2272,6 +2294,7 @@ Used when Mallard runs on several MPI ranks (`mpirun -n N mallard -i input.toml`
 | Key | Description |
 |---|---|
 | `partitioner` | `multijagged` (default: cells split into equal slabs along x, each slab along y, and in 3D along z, with the number of pieces per axis that leaves the least area between the blocks of the mesh's bounding box; a box of cuboid cells gets cuboid parts), `hilbert` (cells split along a Hilbert curve of their centroids) or `graph` (dKaMinPar on the cell connectivity, minimizing the faces between ranks; needs a build with `Mallard_ENABLE_KAMINPAR`). Results are the same bit for bit |
+| `particle_weight` | The cost of a particle relative to a cell in the partition of a run that restarts from a file with particles (default `0.1`, measured on CPUs: a particle's drag, walk and migration cost a tenth of a cell's step): each particle adds this many cells' weight to its cell, up to 1/32 of the average rank's weight, so that a dense spray spreads over the ranks; `0` weighs cells alone. Results are the same bit for bit ([details](guide/parallel.md#particles)) |
 | `halo_exchange` | `nccl` (NCCL operations on the GPU's stream: no host synchronization per exchange; default when built with `Mallard_ENABLE_NCCL`) or `mpi` (nonblocking MPI; the default otherwise). Results are the same bit for bit |
 
 ## `[output]`
@@ -2392,6 +2415,16 @@ systems; on one node's local disk, which serializes writes to a file, VTU
 pieces write faster beyond a few ranks (2.1M hexahedra, 16 ranks: 115 ms per
 HDF5 snapshot against 72 ms, 1 rank: 140 ms against 1.1 s). VTU output remains
 the simpler choice for small runs. The [Python package](guide/python.md) reads the files (`mallard.open`).
+
+## `[[plugin_outputs]]`
+
+Outputs of [plugins](guide/plugins.md#outputs) the input loads (`plugins`):
+host code called on every rank when due, at the start and at the run's end.
+
+| Key | Description |
+|---|---|
+| `type` | An output type of a plugin the input loads (required); the entry's other keys are the plugin's |
+| `interval` / `time_interval` | Call it every this many steps / this much simulation time (exactly one). With `time_interval` the time step is shortened to land on each call's time |
 
 ## `mallard reactor`
 

@@ -1,0 +1,11 @@
+{
+ "description": "Call it every this many steps / this much simulation time (exactly one). With `time_interval` the time step is shortened to land on each call's time",
+ "dimension": "time (s)",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#plugin_outputs",
+ "set_in": [],
+ "type": "number"
+}

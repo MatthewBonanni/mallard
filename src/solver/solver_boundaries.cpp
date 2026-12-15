@@ -15,6 +15,7 @@
 #include "boundary_coordinates.h"
 #include "boundary_profiles.h"
 #include "gated.h"
+#include "plugins.h"
 
 #include "diagnostic_code.h"
 #include "input.h"
@@ -145,6 +146,7 @@ void Solver::read_boundaries() {
             if (!bound.contains("type")) {
                 std::vector<std::string> types;
                 for (const auto & entry_type : BOUNDARY_TYPES) types.push_back(entry_type.first);
+                for (const std::string & plugin_type : plugins::boundary_types(input)) types.push_back(plugin_type);
                 std::sort(types.begin(), types.end());
                 Diagnostic d = missing_key(bound, where_name + ".type").diagnostic;
                 d.valid = types;
@@ -153,8 +155,37 @@ void Solver::read_boundaries() {
                 throw InputError(d);
             }
             e.profiles = std::make_shared<const BoundaryProfiles>(bound, where_name);
-            e.bc = BoundaryCondition::from_input(bound, physics);
-            if (bound.contains("wall_model")) {
+            const std::string type = find_value<std::string>(bound, "type");
+            const plugins::BoundaryKind * kind =
+                BOUNDARY_TYPES.contains(type) ? nullptr : plugins::boundary_type(input, type);
+            if (!kind && !BOUNDARY_TYPES.contains(type) && !plugins::boundary_types(input).empty()) {
+                std::vector<std::string> types = plugins::boundary_types(input);
+                for (const auto & entry_type : BOUNDARY_TYPES) types.push_back(entry_type.first);
+                std::sort(types.begin(), types.end());
+                throw InputError({.key = where_name + ".type", .line = line_of(bound, "type"),
+                                  .message = "\"" + type + "\" is no boundary type of Mallard's or of the plugins "
+                                             "this input loads",
+                                  .valid = types, .suggestion = suggest_value(type, types),
+                                  .fix = "Use one of these, or load the plugin that defines it",
+                                  .docs = "docs/guide/boundary_conditions.md#available-boundary-conditions"});
+            }
+            if (kind) {
+                if (is_mixture() && mixture_model->tabulated()) {
+                    throw InputError({.key = where_name + ".type", .line = line_of(bound, "type"),
+                                      .message = "a plugin's boundary condition sets the exterior state and species "
+                                                 "mass fractions; flamelet gases are not supported",
+                                      .fix = "Use a built-in type (inlet_state, outlet_pressure, a wall_* type, ...) "
+                                             "for this zone, or gas = \"mixture\"",
+                                      .docs = "docs/guide/plugins.md#boundary-conditions"});
+                }
+                e.bc.type = BoundaryType::DIRICHLET;
+                e.bc.set_dispatch();
+                e.plugin = plugins::make(*kind, bound, where_name, species_names);
+                e.plugin_type = type;
+            } else {
+                e.bc = BoundaryCondition::from_input(bound, physics);
+            }
+            if (!kind && bound.contains("wall_model")) {
                 e.wall_model = WallModelSpec::from_input(bound.at("wall_model"), e.bc, where_name + ".wall_model");
                 e.bc.modeled = true;
             }
@@ -163,7 +194,7 @@ void Solver::read_boundaries() {
                 e.where = std::make_shared<const Expression>(where_name + ".where", line_of(bound, "where"),
                                                              find_value<std::string>(bound, "where"));
             }
-            if (e.bc.type == BoundaryType::DIRICHLET) {
+            if (e.bc.type == BoundaryType::DIRICHLET && !kind) {
                 for (const char * key : {"rho", "u", "p"}) {
                     if (!bound.contains(key)) throw missing_key(bound, where_name + "." + key);
                 }
@@ -242,7 +273,7 @@ void Solver::read_boundaries() {
             }
             read_patch_points(bound, where_name);  // read again with the faces, in local_coordinates
             e.mass_flow = read_mass_flow(bound, e.bc, where_name);
-            if (is_mixture()) read_mixture_boundary(bound, e);
+            if (is_mixture() && !e.plugin) read_mixture_boundary(bound, e);
             if (e.bc.type == BoundaryType::INLET_STATE && e.bc.is_characteristic()) {
                 e.inlet = std::make_shared<const InletProfile>(bound, where_name);
                 if (InletProfile::turbulent(bound)) e.turbulence = SyntheticInflow::read(bound, where_name);
@@ -355,13 +386,16 @@ void Solver::init_boundaries() {
         const Expression * where = e.where.get();
         DirichletBoundary dirichlet;
         dirichlet.W = e.dirichlet;
+        dirichlet.plugin = e.plugin;
         const std::shared_ptr<BoundaryFields> & fields = e.fields;
         boundary_fields[i_bc] = fields;
-        const bool composition = is_mixture() && bcs.back().prescribes_composition() &&
+        const bool composition = is_mixture() && !e.plugin && bcs.back().prescribes_composition() &&
                                  MixtureModel::composition_varies(bound);
         // The target of an average-pressure outlet is one number, of t at most: one entry of timed_fields
         const bool average = bcs.back().has(BoundaryCondition::AVERAGE);
-        const bool profiled = composition || (!average && (fields->varies() || fields->per_face()));
+        // Plugin boundaries of mixtures set a composition per face
+        const bool profiled = composition || (!average && (fields->varies() || fields->per_face())) ||
+                              (e.plugin && is_mixture());
         rtype direction[N_DIM];
         FOR_I_DIM direction[i] = bcs.back().data[1 + i];
         const bool directed = (bcs.back().type == BoundaryType::INLET_STAGNATION ||
@@ -535,7 +569,8 @@ void Solver::init_boundaries() {
         if (bcs.back().modeled) detail(e.wall_model.summary());
         if (!coordinates.empty()) detail("local coordinates: " + coordinates);
         if (!data_summary.empty()) detail(data_summary);
-        boundary_summary.push_back({name, BOUNDARY_NAMES.at(bcs.back().type), n_owned_selected, details, ""});
+        boundary_summary.push_back({name, e.plugin ? e.plugin_type : BOUNDARY_NAMES.at(bcs.back().type),
+                                    n_owned_selected, details, ""});
     }
     stop_if_failed();
     on_every_rank([&] {
@@ -643,7 +678,43 @@ void Solver::init_boundaries() {
     if (!timed_fields.empty()) timed_fields.finish();
     dirichlet_states = DirichletStates();
     const auto h_state_index = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), boundary_data.face_state_index);
+    plugin_boundaries.clear();
     for (const DirichletBoundary & d : dirichlet_boundaries) {
+        if (d.plugin) {
+            const auto n = d.faces.size();
+            PluginBoundary b{d.plugin,
+                             Kokkos::View<int32_t *>("plugin_boundary_rows", n),
+                             Kokkos::View<double *[N_DIM]>("plugin_boundary_x", n),
+                             Kokkos::View<double *[N_DIM]>("plugin_boundary_normal", n),
+                             Kokkos::View<int32_t *>("plugin_boundary_cells", n),
+                             Kokkos::View<int32_t *>("plugin_boundary_conditions", is_mixture() ? n : 0),
+                             Kokkos::View<rtype *[N_DIM + 2]>("plugin_boundary_interior", n),
+                             Kokkos::View<rtype **, Kokkos::LayoutRight>("plugin_boundary_interior_Y",
+                                                                         is_mixture() ? n : 0, mixture.n_species)};
+            auto rows = Kokkos::create_mirror_view(b.rows);
+            auto x = Kokkos::create_mirror_view(b.x);
+            auto normal = Kokkos::create_mirror_view(b.normal);
+            auto cells = Kokkos::create_mirror_view(b.cells);
+            auto conditions = Kokkos::create_mirror_view(b.conditions);
+            for (size_t k = 0; k < n; k++) {
+                const uint32_t f = d.faces[k];
+                rows(k) = h_state_index(f);
+                cells(k) = mesh->h_cells_of_face(f, 0);
+                if (is_mixture()) conditions(k) = face_bc[f];
+                const double area = static_cast<double>(mesh->h_face_area(f));
+                FOR_I_DIM {
+                    x(k, i) = static_cast<double>(mesh->h_face_coords(f, i));
+                    normal(k, i) = static_cast<double>(mesh->h_face_normals(f, i)) / area;
+                }
+            }
+            Kokkos::deep_copy(b.rows, rows);
+            Kokkos::deep_copy(b.x, x);
+            Kokkos::deep_copy(b.normal, normal);
+            Kokkos::deep_copy(b.cells, cells);
+            Kokkos::deep_copy(b.conditions, conditions);
+            plugin_boundaries.push_back(std::move(b));
+            continue;
+        }
         std::vector<int32_t> states;
         std::vector<FacePoint> x(d.faces.size());
         for (size_t k = 0; k < d.faces.size(); k++) {
@@ -726,13 +797,15 @@ void Solver::copy_boundary_gas() {
 }
 
 void Solver::update_boundary_fields(const rtype t_eval, const rtype c) {
-    if (timed_fields.empty() && !dirichlet_states.depends_on_time()) return;
+    if (timed_fields.empty() && !dirichlet_states.depends_on_time() && plugin_boundaries.empty()) return;
     set_stage_time(t_eval, c);
     apply_boundary_fields();
 }
 
 void Solver::apply_boundary_fields() {
     dirichlet_states.apply(stage_time, boundary_data.face_state);
+    // Mixtures' read W_cells, after update_cell_states
+    if (!is_mixture()) apply_plugin_boundaries(state());
     if (timed_fields.empty()) return;
     TimedBoundaryFields::Gas gas;
     gas.R = double(physics.R);
@@ -744,6 +817,71 @@ void Solver::apply_boundary_fields() {
         gas.transport = bc_transport_values;
     }
     timed_fields.apply(stage_time, boundary_data.bcs, gas);
+}
+
+void Solver::apply_plugin_boundaries(const State & s) {
+    constexpr uint8_t E = N_DIM + 1;
+    const auto & face_state = boundary_data.face_state;
+    const uint32_t n_species = is_mixture() ? mixture.n_species : 0;
+    TimedBoundaryFields::Gas gas;
+    if (is_mixture()) {
+        gas.mixture = true;
+        gas.gas = boundary_data.mixture_gas;
+        gas.bc_Y = boundary_data.bc_Y;
+        gas.bc_thermo = boundary_data.bc_thermo;
+        gas.transport = bc_transport_values;
+    }
+    for (const PluginBoundary & b : plugin_boundaries) {
+        const uint32_t n = static_cast<uint32_t>(b.rows.extent(0));
+        const Kokkos::View<int32_t *> cells = b.cells;
+        const Kokkos::View<rtype *[N_DIM + 2]> interior = b.interior;
+        if (is_mixture()) {
+            const Kokkos::View<rtype *[N_CONSERVATIVE]> W = W_cells;
+            const ScalarView scalars = cell_scalars;
+            const Kokkos::View<rtype **, Kokkos::LayoutRight> Y = b.interior_Y;
+            gated::parallel_for("plugin_boundary_interior", n, KOKKOS_LAMBDA(const uint32_t k) {
+                const int32_t c = cells(k);
+                for (uint8_t i = 0; i < N_DIM + 2; i++) interior(k, i) = W(c, i);
+                for (uint32_t j = 0; j < n_species; j++) Y(k, j) = scalars(c, j);
+            });
+        } else {
+            const StateView U = s.flow;
+            const Euler phys = physics;
+            gated::parallel_for("plugin_boundary_interior", n, KOKKOS_LAMBDA(const uint32_t k) {
+                rtype U_c[N_CONSERVATIVE], W_c[N_CONSERVATIVE];
+                FOR_I_CONSERVATIVE U_c[i] = U(cells(k), i);
+                phys.compute_W_from_conservatives(W_c, U_c);
+                for (uint8_t i = 0; i < N_DIM + 2; i++) interior(k, i) = W_c[i];
+            });
+        }
+        mallard::plugin::BoundaryLaunch l;
+        l.n_faces = n;
+        l.gate = gated::flag();
+        l.time = stage_time.data();
+        l.x = {b.x.data(), b.x.stride(0), b.x.stride(1)};
+        l.normal = {b.normal.data(), b.normal.stride(0), b.normal.stride(1)};
+        l.row = b.rows.data();
+        l.R = static_cast<double>(physics.R);
+        l.gamma = static_cast<double>(physics.gamma);
+        l.interior = {interior.data(), interior.stride(0), interior.stride(1)};
+        l.exterior = {face_state.data(), face_state.stride(0), face_state.stride(1)};
+        if (is_mixture()) {
+            l.n_species = n_species;
+            l.interior_Y = {b.interior_Y.data(), b.interior_Y.stride(0), b.interior_Y.stride(1)};
+            l.composition_row = b.conditions.data();
+            l.exterior_Y = {gas.bc_Y.data(), gas.bc_Y.stride(0), gas.bc_Y.stride(1)};
+        }
+        b.boundary->apply(l);
+        if (!is_mixture()) continue;
+        // The gas of each face's exterior state, at its temperature
+        const Kokkos::View<int32_t *> rows = b.rows, conditions = b.conditions;
+        gated::parallel_for("plugin_boundary_gas", n, KOKKOS_LAMBDA(const uint32_t k) {
+            const int32_t r = rows(k);
+            const uint32_t i_bc = static_cast<uint32_t>(conditions(k));
+            const double R = gas.gas.gas_constant(BoundaryComposition{gas.bc_Y, static_cast<int32_t>(i_bc)});
+            gas.set_thermo(i_bc, double(face_state(r, E)) / (double(face_state(r, 0)) * R), R);
+        });
+    }
 }
 
 void Solver::update_boundary_states(const rtype t_eval, const rtype c) {

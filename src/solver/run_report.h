@@ -56,6 +56,9 @@ struct MeshSetup {
         uint64_t owned_min = 0, owned_max = 0, halo_max = 0;
         uint64_t cut_faces = 0;  // faces between ranks
         uint64_t layer1_max = 0, layer1_all = 0, received_max = 0, received_all = 0;
+        uint64_t particles = 0, particles_min = 0, particles_max = 0;  // a restart file's, by the rank they start on
+        double particle_weight = 0.0;  // cells' worth per particle of the work below
+        double work_imbalance = 0.0;   // largest over mean of owned cells plus particle_weight per particle
     };
     std::optional<Partition> partition{};
 };

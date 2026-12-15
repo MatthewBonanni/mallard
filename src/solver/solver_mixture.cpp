@@ -508,6 +508,7 @@ void Solver::update_cell_states(const State & solution, const bool update_seed) 
                                cell_molar_mass, cells_frozen ? frozen_thermo : Kokkos::View<rtype *[2]>(),
                                update_seed, {}, cell_epsilon, cell_entropy};
     gated::parallel_for("mixture_cells", mesh->n_cells, functor);
+    if (!plugin_boundaries.empty()) apply_plugin_boundaries(solution);
 }
 
 void Solver::update_cell_states_and_primitives() {
@@ -520,6 +521,7 @@ void Solver::update_cell_states_and_primitives() {
     MixtureCellFunctor functor{mixture, conservatives, species, T_seed, W_cells, cell_scalars, cell_molar_mass,
                                Kokkos::View<rtype *[2]>(), false, primitives, {}, {}};
     gated::parallel_for("mixture_cells", mesh->n_cells, functor);
+    if (!plugin_boundaries.empty()) apply_plugin_boundaries(state());
 }
 
 void Solver::update_transport() {

@@ -1,0 +1,1 @@
+- Plugins: outputs (`registry.output<F>(...)`, `[[plugin_outputs]] type = "..."` with `interval` or `time_interval`). Host code called on every rank at the start, when due and at the run's end, with the step, time, this rank's state and geometry in device memory and the run's communicator. Example: `energy_log` in `examples/plugin`.
