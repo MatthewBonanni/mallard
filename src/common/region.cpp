@@ -397,6 +397,7 @@ std::vector<double> shape_fractions(const Mesh & mesh, const Region & region, co
             cells = std::move(both);
         }
     }
+    mesh.require_no_polyhedra("A region of cells");
     std::vector<double> fractions(mesh.n_cells, 0.0);
     using HostSpace = Kokkos::DefaultHostExecutionSpace;
     gated::parallel_for("region_cell_fractions",
