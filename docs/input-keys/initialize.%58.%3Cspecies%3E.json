@@ -10,6 +10,7 @@
   "examples/droplet_breakup/input.toml",
   "examples/droplet_turbulence/input.toml",
   "examples/flash_boiling/input.toml",
+  "examples/moving_heat_source/input.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/mixture_sponges.toml",
   "tools/dev/catalog_inputs/2d/named_liquid.toml"
