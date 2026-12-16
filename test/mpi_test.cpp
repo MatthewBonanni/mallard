@@ -938,6 +938,30 @@ TEST(MPITest, InitialRegionsAndDataMatchSerial) {
                           "region = {type = \"disk\", center = [0.7, 0.15], radius = 0.1, edge = 0.02}\n");
 }
 
+TEST(MPITest, InitialDataRangesAtTheCellsMatchSerial) {
+    // Each rank counts its owned cells beyond the table; the log and the error are the whole mesh's
+    const std::string table = write_temp("coverage.csv", "r,T\n0,3\n0.25,1.2\n0.6,1\n");
+    const std::string data = "[[initialize.regions]]\nregion = {type = \"disk\", center = [0.4, 0.4], radius = 0.3}\n"
+                             "T = \"flame_T\"\n"
+                             "[[initialize.data]]\nname = \"flame\"\nfile = \"" + table + "\"\n"
+                             "at = [\"hypot(x - 0.4, y - 0.4)\"]\n";
+    const std::string input = box_input("cartesian_tri", "type = \"MUSCL\"\n", EULER,
+                                        bcs("type = \"symmetry\"\n", "type = \"symmetry\"\n", "type = \"symmetry\"\n",
+                                            "type = \"symmetry\"\n"),
+                                        1) +
+                              data;
+    Solver distributed;
+    distributed.init(parse_toml(input));
+    Solver serial;
+    serial.set_distributed(false);
+    serial.init(parse_toml(input));
+    EXPECT_NE(serial.get_initial_state().find("cells beyond the column's 0 to 0.6 take its end values"),
+              std::string::npos)
+        << serial.get_initial_state();
+    EXPECT_EQ(distributed.get_initial_state(), serial.get_initial_state());
+    EXPECT_THROW(Solver().init(parse_toml(input + "outside = \"error\"\n")), InputError);
+}
+
 TEST(MPITest, SyntheticTurbulenceMatchesSerial) {
     // The default period is the mesh's bounding box, reduced over the ranks;
     // the modes come from the seed alone
@@ -1154,6 +1178,81 @@ TEST(MPITest, ParticleWeightedPartitionSpreadsADenseSprayAndChangesNoBit) {
         Solver unweighted;
         unweighted.init(parse_toml(spray_case(40, from, "[parallel]\nparticle_weight = 0.0\n")));
         EXPECT_GT(work_imbalance(unweighted, file), 1.3);
+        EXPECT_LT(balanced, 1.1);
+    }
+    comm::barrier();
+}
+
+namespace {
+
+/**
+ * @brief The spray case's flow and box, with 64 tracers in each of the 8 x 8 cells of its corner, on a lattice of
+ *        spacing an eighth of a cell that keeps them off the faces.
+ */
+std::string seeded_case(uint32_t n_steps, const std::string & extra) {
+    std::string input = spray_case(n_steps, SPRAY_FLOW, "");
+    input = input.substr(0, input.find("[[particles.injectors]]"));
+    const double h = 1.0 / 32.0;
+    std::ostringstream s;
+    s.precision(17);
+    s << "[particles.lattice]\nlo = [" << h / 16 << ", " << h / 16 << "]\nhi = [" << 8 * h - h / 16 << ", "
+      << 8 * h - h / 16 << "]\nn = [64, 64]\n";
+    return input + s.str() + extra;
+}
+
+/** @brief Largest over mean work, owned cells plus a tenth of a cell per tracer, from where seeded_case puts them. */
+double seeded_imbalance(const Solver & solver) {
+    const Mesh & mesh = *solver.get_mesh();
+    uint64_t tracers = 0;
+    for (uint32_t c = 0; c < mesh.n_owned(); c++) {
+        std::array<double, N_DIM> x{};
+        const uint32_t n = mesh.h_n_nodes_of_cell(c);
+        for (uint32_t k = 0; k < n; k++) FOR_I_DIM x[i] += double(mesh.h_node_coords(mesh.h_node_of_cell(c, k), i)) / n;
+        if (x[0] < 0.25 && x[1] < 0.25) tracers += 64;
+    }
+    const double work = double(mesh.n_owned()) + 0.1 * double(tracers);
+    return comm::allreduce(work, comm::Op::MAX) * comm::size() / (1024.0 + 0.1 * 4096.0);
+}
+
+} // namespace
+
+/**
+ * @brief Seeds weigh the partition as a restart file's particles do: the corner's tracers spread over the ranks, the
+ *        run report's work imbalance is that of where they are, and the run matches a serial one bit for bit.
+ */
+TEST(MPITest, SeededParticlesWeighThePartitionAndChangeNoBit) {
+    Solver reference;
+    reference.set_distributed(false);
+    reference.init(parse_toml(seeded_case(10, "")));
+    reference.run();
+    const auto U_ref = gather(reference);
+    const std::vector<particles::Record> expected = reference.get_particles()->gather();
+    ASSERT_EQ(expected.size(), 4096u);
+
+    Solver weighted;
+    weighted.init(parse_toml(seeded_case(10, "")));
+    const double balanced = seeded_imbalance(weighted);
+    if (comm::size() > 1) {
+        const MeshSetup::Partition & p = *weighted.get_mesh_setup().partition;
+        EXPECT_EQ(p.particles, 4096u);
+        EXPECT_DOUBLE_EQ(p.work_imbalance, balanced);
+        EXPECT_NE(p.partitioner.find("weighted by particles"), std::string::npos) << p.partitioner;
+    }
+    weighted.run();
+    EXPECT_EQ(max_rel_diff(gather(weighted), U_ref), 0.0);
+    const std::vector<particles::Record> records = weighted.get_particles()->gather();
+    ASSERT_EQ(records.size(), expected.size());
+    for (size_t k = 0; k < records.size(); k++) {
+        ASSERT_EQ(records[k].id, expected[k].id);
+        for (size_t d = 0; d < N_DIM; d++) EXPECT_EQ(records[k].x[d], expected[k].x[d]) << "particle " << k;
+    }
+
+    if (comm::size() > 1) {
+        Solver unweighted;
+        unweighted.init(parse_toml(seeded_case(10, "[parallel]\nparticle_weight = 0.0\n")));
+        const double skewed = seeded_imbalance(unweighted);
+        EXPECT_DOUBLE_EQ(unweighted.get_mesh_setup().partition->work_imbalance, skewed);
+        EXPECT_GT(skewed, 1.25);
         EXPECT_LT(balanced, 1.1);
     }
     comm::barrier();
@@ -1430,6 +1529,55 @@ TEST(MPITest, PointProbesAndReductionsDoNotDependOnTheRankCount) {
             EXPECT_FALSE(a.empty()) << file;
             EXPECT_EQ(without_run_metadata(read(dir + "/ranks/" + file)), a) << file;
         }
+    }
+    comm::barrier();
+}
+
+TEST(MPITest, MovingProbesDoNotDependOnTheRankCount) {
+    // Points and a line that move across the ranks' cells and out of the domain, located anew at each write: the
+    // samples (NaN outside), their cells' point values and the reductions match bitwise
+    const std::string dir = io_dir() + "_moving_probes";
+    if (comm::is_root()) std::filesystem::remove_all(dir);
+    comm::barrier();
+    auto probes = [&](const std::string & sub) {
+        const std::string at = "file = \"" + dir + "/" + sub;
+        return "[[probes]]\nname = \"points\"\n" + at + "/points.csv\"\nfields = [\"RHO\", \"P\"]\nsampling = \"point\"\n"
+               "type = \"points\"\npoints = [[0.13, 0.41], [0.52, 0.77], [0.86, 0.2]]\ntranslate = [\"5 * t\", \"-2 * t\"]\n"
+               "reductions = [\"mean\", \"min\"]\nreductions_" + at + "/points_red.csv\"\ninterval = 4\n"
+               "[[probes]]\nname = \"line\"\n" + at + "/line.csv\"\nfields = [\"RHO\", \"U\"]\nstart = [0.1, 0.4]\n"
+               "end = [0.9, 0.45]\nn_points = 23\nrotate = \"300 * t\"\npivot = [0.6, 0.4]\ntranslate = [\"3 * t\", 0]\n"
+               "reductions = [\"integral\", \"max\"]\nreductions_" + at + "/line_red.csv\"\ninterval = 4\n";
+    };
+    auto input = [&](const std::string & sub) {
+        return box_input("cartesian_tri", "type = \"TENO\"\norder = 3\n", EULER,
+                         bcs("type = \"outlet_extrapolation\"\n", "type = \"symmetry\"\n", "type = \"wall_adiabatic\"\n",
+                             "type = \"outlet_extrapolation\"\n"),
+                         20) +
+               probes(sub);
+    };
+    Solver reference;
+    reference.set_distributed(false);
+    reference.init(parse_toml(input(serial_name("serial"))));
+    reference.run();
+    Solver distributed;
+    distributed.init(parse_toml(input("ranks")));
+    distributed.run();
+    comm::barrier();
+    if (comm::is_root()) {
+        auto read = [](const std::string & path) {
+            std::ifstream in(path);
+            std::stringstream ss;
+            ss << in.rdbuf();
+            return ss.str();
+        };
+        for (const char * file : {"points.csv", "points_red.csv", "line.csv", "line_red.csv"}) {
+            const std::string a = without_run_metadata(read(dir + "/serial/" + file));
+            EXPECT_FALSE(a.empty()) << file;
+            EXPECT_EQ(without_run_metadata(read(dir + "/ranks/" + file)), a) << file;
+        }
+        // The samples moved, and some left the domain
+        const std::string line = read(dir + "/ranks/line.csv");
+        EXPECT_NE(line.find("nan"), std::string::npos);
     }
     comm::barrier();
 }

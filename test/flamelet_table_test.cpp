@@ -103,6 +103,7 @@ void expect_refused(const std::function<void()> & action, const std::string & re
 #ifdef Mallard_HAS_HDF5
 const std::string FIXTURE_F32 = source_dir() + "/test/data/flamelet/fixture_fpv_f32.h5";
 const std::string FIXTURE_FPI = source_dir() + "/test/data/flamelet/fixture_fpi.h5";
+const std::string FIXTURE_HEAT_LOSS = source_dir() + "/test/data/flamelet/fixture_fpv_heat_loss.h5";
 
 // The fixture's full-rank fields, as the writer in test/data/flamelet/fixture_fpv.h5 (/provenance/input) computes
 // them: multilinear in (Z, SZ, LAMBDA), so multilinear lookups reproduce them anywhere in the table; the bounds of
@@ -129,6 +130,28 @@ double fixture(const size_t f, const double Z, const double Sz, const double Lam
 }
 double fixture_C_max(const double Z, const double Sz) { return (0.1 + 0.2 * Z) * (1.0 - 0.5 * Sz); }
 
+// The heat-loss fixture's fields, as the writer in fixture_fpv_heat_loss.h5 (/provenance/input) computes them:
+// multilinear in (Z, SZ, H_NORM, LAMBDA); H_NORM between H_MIN and H_MAX on (Z, SZ), LAMBDA between C_MIN and C_MAX
+// on (Z, SZ, H_NORM), and C = Y_H2O = C_MIN + LAMBDA (C_MAX - C_MIN).
+const std::vector<std::string> HEAT_LOSS_FIELDS = {"OMEGA_C", "RHO0", "T0", "E0", "GAMMA0", "MU", "Y_H2O"};
+double heat_loss_H_max(const double Z) { return -1.0e5 + 2.0e5 * Z; }
+double heat_loss_H_min(const double Z, const double Sz) { return heat_loss_H_max(Z) - 3.0e5 * (1.0 - 0.5 * Sz); }
+double heat_loss_C_min(const double H) { return 0.01 * H; }
+double heat_loss_C_max(const double Z, const double Sz, const double H) {
+    return (0.1 + 0.2 * Z) * (1.0 - 0.5 * Sz) * (0.5 + 0.5 * H);
+}
+double heat_loss_fixture(const size_t f, const double Z, const double Sz, const double H, const double L) {
+    switch (f) {
+        case 0: return 40.0 * L * (1.0 + Z) * (1.0 - Sz) * (0.2 + 0.8 * H);
+        case 1: return 1.2 - 0.8 * L + 0.1 * Z + 0.05 * (1.0 - H);
+        case 2: return 300.0 + 1500.0 * L * (1.0 - 0.5 * Sz) * (0.6 + 0.4 * H) + 20.0 * Z;
+        case 3: return -2.0e5 + 1.2e6 * L - 1.0e5 * Z - 2.0e5 * (1.0 - H);
+        case 4: return 1.4 - 0.1 * L - 0.05 * Z + 0.01 * (1.0 - H);
+        case 5: return 1.8e-5 * (1.0 + L * H) * (1.0 + 0.1 * Z);
+        default: return heat_loss_C_min(H) + L * (heat_loss_C_max(Z, Sz, H) - heat_loss_C_min(H));
+    }
+}
+
 /** @brief Fields at the FPV points (Z, Zvar, C), looked up in a device kernel. */
 template <typename Value>
 std::vector<double> fpv_device(const flamelet::FPV<Value> & fpv, const std::vector<std::array<double, 3>> & q,
@@ -153,6 +176,38 @@ std::vector<double> fpv_device(const flamelet::FPV<Value> & fpv, const std::vect
     std::vector<double> out(static_cast<size_t>(n) * nf);
     for (uint32_t i = 0; i < n; i++) {
         for (uint32_t k = 0; k < nf; k++) out[i * nf + k] = h_out(i, k);
+    }
+    return out;
+}
+
+/**
+ * @brief At each point q[i] = (Z, Zvar, H, C), field 0 of the heat-loss map's record and the point's H_NORM (from
+ *        the axis' nodes H_nodes), looked up in a device kernel: out[2 i], out[2 i + 1].
+ */
+std::vector<double> heat_loss_device(const flamelet::HeatLoss<> & map, const std::vector<double> & H_nodes,
+                                     const std::vector<std::array<double, 4>> & q) {
+    const uint32_t n = static_cast<uint32_t>(q.size());
+    Kokkos::View<double *[4]> d_q("q", n);
+    Kokkos::View<double *[2]> d_out("out", n);
+    Kokkos::View<double *> d_H_nodes("H_nodes", H_nodes.size());
+    auto h_q = Kokkos::create_mirror_view(d_q);
+    auto h_H_nodes = Kokkos::create_mirror_view(d_H_nodes);
+    for (uint32_t i = 0; i < n; i++) {
+        for (uint32_t a = 0; a < 4; a++) h_q(i, a) = q[i][a];
+    }
+    for (size_t k = 0; k < H_nodes.size(); k++) h_H_nodes(k) = H_nodes[k];
+    Kokkos::deep_copy(d_q, h_q);
+    Kokkos::deep_copy(d_H_nodes, h_H_nodes);
+    Kokkos::parallel_for("heat_loss", n, KOKKOS_LAMBDA(const uint32_t i) {
+        const flamelet::Point<4> p = map.locate(d_q(i, 0), d_q(i, 1), d_q(i, 2), d_q(i, 3));
+        d_out(i, 0) = map.table(p, 0);
+        d_out(i, 1) = d_H_nodes(p.lo[2]) + p.t[2] * (d_H_nodes(p.lo[2] + 1) - d_H_nodes(p.lo[2]));
+    });
+    auto h_out = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), d_out);
+    std::vector<double> out(2 * static_cast<size_t>(n));
+    for (uint32_t i = 0; i < n; i++) {
+        out[2 * i] = h_out(i, 0);
+        out[2 * i + 1] = h_out(i, 1);
     }
     return out;
 }
@@ -275,6 +330,77 @@ std::vector<std::vector<double>> fixture_points(const uint32_t seed) {
 }
 
 } // namespace
+
+// The heat-loss fixture (axes Z, SZ, H_NORM, LAMBDA, its writer in its /provenance/input) reads with its axes and
+// bounds, and every field looks up in a device kernel as the writer computed it, the enthalpy bounds on (Z, SZ) and
+// those of C on (Z, SZ, H_NORM): catches the fourth axis dropped, misplaced or read with another's strides.
+TEST(FlameletTableTest, ReadsTheHeatLossFixture) {
+    const Table t = Table::read(FIXTURE_HEAT_LOSS);
+    EXPECT_EQ(t.model(), "fpv");
+    EXPECT_TRUE(t.heat_loss());
+    EXPECT_FALSE(Table::read(FIXTURE).heat_loss());
+    ASSERT_EQ(t.axes().size(), 4u);
+    EXPECT_EQ(t.axes()[2].name, "H_NORM");
+    EXPECT_EQ(t.axes()[2].quantity, "H");
+    EXPECT_EQ(t.axes()[2].transform, "bounds");
+    EXPECT_EQ(t.field("H_MIN")->axes, (std::vector<std::string>{"Z", "SZ"}));
+    EXPECT_EQ(t.field("C_MAX")->axes, (std::vector<std::string>{"Z", "SZ", "H_NORM"}));
+    EXPECT_EQ(t.field("H_MAX")->units, "J kg-1");
+    std::mt19937 rng(1659);
+    std::uniform_real_distribution<double> u(0.0, 1.0);
+    std::vector<std::vector<double>> q;
+    for (int i = 0; i < 200; i++) q.push_back({u(rng), u(rng), u(rng), u(rng)});
+    const size_t nf = HEAT_LOSS_FIELDS.size();
+    const auto out = lookup_device(flamelet::on_device(t.pack<4>(HEAT_LOSS_FIELDS)), q, first_fields(nf));
+    std::vector<std::vector<double>> zs, zsh;
+    for (const auto & x : q) {
+        zs.push_back({x[0], x[1]});
+        zsh.push_back({x[0], x[1], x[2]});
+    }
+    const auto H = lookup_device(flamelet::on_device(t.pack<2>({"H_MIN", "H_MAX"})), zs, {0, 1});
+    const auto C = lookup_device(flamelet::on_device(t.pack<3>({"C_MIN", "C_MAX"})), zsh, {0, 1});
+    for (size_t i = 0; i < q.size(); i++) {
+        const double Z = q[i][0], Sz = q[i][1], Hn = q[i][2];
+        for (size_t k = 0; k < nf; k++) {
+            const double expected = heat_loss_fixture(k, Z, Sz, Hn, q[i][3]);
+            EXPECT_NEAR(out[i * nf + k], expected, 1e-12 * (1.0 + std::abs(expected))) << HEAT_LOSS_FIELDS[k] << " at " << i;
+        }
+        EXPECT_NEAR(H[2 * i], heat_loss_H_min(Z, Sz), 1e-9) << i;
+        EXPECT_NEAR(H[2 * i + 1], heat_loss_H_max(Z), 1e-9) << i;
+        EXPECT_NEAR(C[2 * i], heat_loss_C_min(Hn), 1e-15) << i;
+        EXPECT_NEAR(C[2 * i + 1], heat_loss_C_max(Z, Sz, Hn), 1e-15) << i;
+    }
+}
+
+// The heat-loss map locates H_NORM from the enthalpy H between H_MIN and H_MAX at (Z, SZ), then LAMBDA from C
+// between the bounds of C at that H_NORM, each clamped to its axis: the lookup of Y_H2O = C returns C itself between
+// its bounds, and the point's H_NORM is the normalized H. Catches LAMBDA normalized with the bounds of another
+// H_NORM (or of H_NORM = 0 or 1), the enthalpy normalized against the bounds of C, and an unclamped H_NORM.
+TEST(FlameletTableTest, HeatLossMapLocatesTheEnthalpyThenTheProgressVariable) {
+    const Table t = Table::read(FIXTURE_HEAT_LOSS);
+    const std::vector<double> & H_nodes = t.axes()[2].nodes;
+    std::mt19937 rng(631);
+    std::uniform_real_distribution<double> u(0.0, 1.0);
+    const uint32_t n = 300;
+    std::vector<std::array<double, 4>> q(n);
+    std::vector<double> expected_C(n), expected_H(n);
+    for (uint32_t i = 0; i < n; i++) {
+        const double Z = u(rng), Sz = u(rng) * u(rng), Hn = -0.2 + 1.4 * u(rng);
+        const double H_min = heat_loss_H_min(Z, Sz), H_max = heat_loss_H_max(Z);
+        expected_H[i] = std::clamp(Hn, 0.0, 1.0);
+        const double lo = heat_loss_C_min(expected_H[i]), hi = heat_loss_C_max(Z, Sz, expected_H[i]);
+        const double C = lo + (-0.2 + 1.4 * u(rng)) * (hi - lo);
+        expected_C[i] = std::clamp(C, lo, hi);
+        q[i] = {Z, Sz * Z * (1.0 - Z), H_min + Hn * (H_max - H_min), C};
+    }
+    const auto out = heat_loss_device(t.heat_loss_map({"Y_H2O"}), H_nodes, q);
+    for (uint32_t i = 0; i < n; i++) {
+        EXPECT_NEAR(out[2 * i], expected_C[i], 1e-12) << i;
+        EXPECT_NEAR(out[2 * i + 1], expected_H[i], 1e-12) << i;
+    }
+    expect_refused([&] { t.fpv({"Y_H2O"}); }, "it has the heat-loss axis H_NORM, where this map of (Z, Zvar, C)");
+    expect_refused([&] { Table::read(FIXTURE).heat_loss_map({"Y_H2O"}); }, "it has no heat-loss axis H_NORM");
+}
 
 // The FPV map returns the transported C itself wherever C lies between its bounds C_MIN and C_MAX at
 // (Z, SZ), and the bounds outside, in float64 tables and to float32 rounding in float32 tables: with
@@ -584,6 +710,25 @@ TEST(FlameletTableTest, RefusesMalformedTables) {
             "the field \"SL\" is in \"cm s-1\", where Mallard reads \"m s-1\"", FIXTURE_FPI);
     refused("fpi_speed_axes.h5", put_field("SL", {"Z", "SZ", "LAMBDA"}, {5, 3, 4}, false, "m s-1"),
             "the field \"SL\" is on the axes (Z, SZ, LAMBDA), where Mallard reads it on (Z, SZ)", FIXTURE_FPI);
+    refused("retired_tag.h5", [&](hid_t h5) { set_text(h5, "model", "fpv-h"); },
+            "its model \"fpv-h\" is the retired tag of heat-loss tables, which are \"fpv\" tables with the axis H_NORM",
+            FIXTURE_HEAT_LOSS);
+    refused("heat_loss_quantity.h5", on("axes/H_NORM", [&](hid_t d) { set_text(d, "transform", "identity"); }),
+            "the axis \"H_NORM\" maps \"H\" by \"identity\", where Mallard's map for model \"fpv\" takes \"H\" by "
+            "\"bounds\"", FIXTURE_HEAT_LOSS);
+    refused("heat_loss_units.h5", on("fields/H_MIN", [&](hid_t d) { set_text(d, "units", "J mol-1"); }),
+            "the field \"H_MIN\" is in \"J mol-1\", where Mallard reads \"J kg-1\"", FIXTURE_HEAT_LOSS);
+    refused("heat_loss_bounds.h5", move("fields/H_MAX", "fields/H_TOP"),
+            "it has no field \"H_MAX\", a bound of \"H\" for the axis \"H_NORM\"", FIXTURE_HEAT_LOSS);
+    refused("heat_loss_crossed.h5", set_value("fields/H_MAX", 4, -1.0e6), "H_MAX is below H_MIN at node 4 of (Z, SZ)",
+            FIXTURE_HEAT_LOSS);
+    refused("heat_loss_progress_axes.h5",
+            [&](hid_t h5) {
+                put_field("C_MIN", {"Z", "SZ"}, {5, 3}, false, "1", 0.0)(h5);
+                put_field("C_MAX", {"Z", "SZ"}, {5, 3}, false, "1", 0.1)(h5);
+            },
+            "the field \"C_MIN\" is on the axes (Z, SZ), where the bounds of the axis \"LAMBDA\" are on the axes "
+            "before it (Z, SZ, H_NORM)", FIXTURE_HEAT_LOSS);
 
     // A species source is OMEGA_Y_<species>, the species part in the mechanism's spelling; OMEGA_<species> of a
     // species that is no name is not a field name, so that OMEGA_C stays the source of C whatever the species
@@ -606,6 +751,24 @@ TEST(FlameletTableTest, RefusesMalformedTables) {
     }
     EXPECT_EQ(Table::read(sources).species().back(), "CH2(S)");
 
+    // fpi takes the heat-loss axis as fpv does, its SL and DELTA_L still on (Z, SZ)
+    const std::string premixed = (rank_scratch_dir() / "heat_loss_fpi.h5").string();
+    std::filesystem::copy_file(FIXTURE_HEAT_LOSS, premixed, std::filesystem::copy_options::overwrite_existing);
+    {
+        const std::lock_guard<std::mutex> lock(h5::mutex());
+        const h5::Handle h5(H5Fopen(premixed.c_str(), H5F_ACC_RDWR, H5P_DEFAULT), H5Fclose, "opening " + premixed);
+        set_text(h5, "model", "fpi");
+        on("model_data", [&](hid_t g) {
+            set_text(g, "flame", "free");
+            h5::write_array_attribute(g, "flammability", std::vector<double>{0.05, 0.8});
+        })(h5);
+        put_field("SL", {"Z", "SZ"}, {5, 3}, false, "m s-1", 1.0)(h5);
+        put_field("DELTA_L", {"Z", "SZ"}, {5, 3}, false, "m", 1e-4)(h5);
+    }
+    const Table premixed_table = Table::read(premixed);
+    EXPECT_EQ(premixed_table.model(), "fpi");
+    EXPECT_TRUE(premixed_table.heat_loss());
+
     const Table fixture_table = Table::read(FIXTURE);
     const size_t n_Z = fixture_table.axes()[0].nodes.size(), n_Lambda = fixture_table.axes()[2].nodes.size();
     std::vector<Table::Field> fields;
@@ -615,7 +778,9 @@ TEST(FlameletTableTest, RefusesMalformedTables) {
         fields.push_back(f);
     }
     const Table two_axes("fpv", "saghafian2015", {fixture_table.axes()[0], fixture_table.axes()[2]}, fields, "two axes");
-    expect_refused([&] { two_axes.fpv({"RHO0"}); }, "a table of model \"fpv\" has 3 axes");
+    expect_refused([&] { two_axes.fpv({"RHO0"}); },
+                   "a table of model \"fpv\" has 3 axes (Z, SZ, LAMBDA), or with heat loss 4 (Z, SZ, H_NORM, LAMBDA), "
+                   "where this one has 2");
 }
 
 #else

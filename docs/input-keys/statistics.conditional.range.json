@@ -1,6 +1,6 @@
 {
  "default": "[0.0, 1.0]",
- "description": "`[low, high]` of the variable (`[[low, high], [low, high]]` for two), in its units; default `[0.0, 1.0]` for `MIXTURE_FRACTION`, `PROGRESS_VARIABLE` and `C_NORM`, required for other variables. The upper end falls in the last bin",
+ "description": "`[low, high]` of the variable (`[[low, high], [low, high]]` for two), in its units. The upper end falls in the last bin",
  "dims": [
   2,
   3

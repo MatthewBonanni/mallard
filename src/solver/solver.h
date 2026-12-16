@@ -985,7 +985,11 @@ class Solver {
         /** @brief Steps rejected by the error controller in this run. */
         uint64_t get_rejected_steps() const { return n_rejected; }
         const Euler & get_physics() const { return physics; }
+        /** @brief The initial state as the run log describes it. */
+        const std::string & get_initial_state() const { return initial_state; }
         std::shared_ptr<Mesh> get_mesh() const { return mesh; }
+        /** @brief What the run report's Mesh section shows. */
+        const MeshSetup & get_mesh_setup() const { return mesh_setup; }
         const FaceReconstruction & get_face_reconstruction() const { return *face_reconstruction; }
         /** @brief The input after its numerics preset, if any, filled the keys it leaves unset. */
         const Input & resolved_input() const { return input; }
@@ -1067,8 +1071,13 @@ class Solver {
         /** @brief Mixtures: the temperature and composition of an entry, or an error for an unsupported type. */
         void read_mixture_boundary(const Input & bound, BoundaryEntry & entry) const;
         void init_mesh();
-        /** @brief The cells (global ids) of the particles of the restart file the run starts from, if any. */
-        std::vector<double> restart_particle_cells() const;
+        /**
+         * @brief The cells (global ids) of the particles the run starts with: a restart file's, those of a remap's
+         *        file or the seeds at the block cell with the nearest vertex average (collective).
+         */
+        std::vector<double> initial_particle_cells(const DistributedMesh & setup) const;
+        /** @brief Distributed runs: the run report's particles per rank and work imbalance at the start (collective). */
+        void describe_particle_balance();
         /**
          * @brief Curved meshes: halo cells take their owners' centroids, volumes and (axisymmetric) measures and
          *        covariances. A curved cell's rule sums over its faces as the local mesh orients them, which
@@ -1184,6 +1193,10 @@ class Solver {
         void init_inlets(const std::vector<Input> & input_boundaries,
                          const std::vector<std::pair<size_t, std::vector<uint32_t>>> & inlets);
         void update_inflow(rtype t_eval, rtype c = 0.0_r);
+        /** @brief Before the host's stage at t_eval of the step from t: what the inflows read, on the device. */
+        void prepare_inflows(rtype t_eval);
+        /** @brief Before steps the device decides: the same from t on, and the time after which the host must refill. */
+        double prepare_inflows_ahead();
         /** @brief The faces' own conditions and dirichlet states that depend on t, on the device at the stage time. */
         void update_boundary_fields(rtype t_eval, rtype c);
         /** @brief The faces' own conditions and dirichlet states that depend on t, at the time in stage_time. */
@@ -1455,8 +1468,8 @@ class Solver {
         std::string partitioner;
         /** @brief The cost of a particle's step in cells' steps, measured on CPUs. */
         static constexpr double DEFAULT_PARTICLE_WEIGHT = 0.1;
-        double particle_weight = DEFAULT_PARTICLE_WEIGHT;  // [parallel]: partition weight of a restart file's particle
-        std::vector<uint64_t> particles_per_rank;  // a restart file's, as the partition places them
+        double particle_weight = DEFAULT_PARTICLE_WEIGHT;  // [parallel]: partition weight of a starting particle
+        bool partition_weighted = false;  // by the particles the run starts with
         bool nccl_exchange = false;  // [parallel] halo_exchange = "nccl"
         Distribution distribution;
         HaloExchange halo;
