@@ -550,10 +550,12 @@ void read_vtk_metadata(Contents & c, const VtkXml & x, const char * data_section
     if (const auto a = inline_array(field_data, "MALLARD_FIELD_NAMES")) names = vtk_strings(*a);
     if (const auto a = inline_array(field_data, "MALLARD_FIELD_UNITS")) units = vtk_strings(*a);
     if (const auto a = inline_array(field_data, "MALLARD_FIELD_LONG_NAMES")) long_names = vtk_strings(*a);
-    // A snapshot's PointData: the nodes of its high-order view
-    const bool nodes_too = x.type == "UnstructuredGrid";
+    // A snapshot's PointData: the nodes of its high-order view; a C0 surface's: the values at its points, but for
+    // the NORMAL its CellData has too
+    const bool nodes_too = x.type == "UnstructuredGrid" || x.type == "PolyData";
     for (const auto & a : x.arrays) {
         if (a.section != data_section && !(nodes_too && a.section == "PointData")) continue;
+        if (x.type == "PolyData" && a.section != data_section && c.field(a.name)) continue;
         Field f;
         f.name = a.name;
         f.components = a.components;
