@@ -409,8 +409,9 @@ TEST(ErrorMessages, BoundaryKeysOfAnotherTypeNameTheTypeThatTakesThem) {
                                     "Use `inlet_state`, `inlet_stagnation`, `inlet_mass_flow` or `outlet_pressure`"});
 }
 
-// Options that do not compose (yet) are errors naming both, and a vector is
-// given one way only. Fails if one of them is accepted and silently dropped.
+// Options that do not compose (yet) are errors naming both, a vector is
+// given one way only, and an option's table needs its keys. Fails if one of
+// them is accepted and silently dropped.
 TEST(ErrorMessages, BoundaryOptionsThatDontComposeNameBoth) {
     const std::string u = N_DIM == 3 ? "[1.0, 0.0, 0.0]" : "[1.0, 0.0]";
     auto error = [&](const std::string & left) { return run_error(replaced(box(), "type = \"symmetry\"", left)); };
@@ -428,6 +429,12 @@ TEST(ErrorMessages, BoundaryOptionsThatDontComposeNameBoth) {
                  {".p: with average = true is one area-averaged pressure: it may depend on t, not on x, y, z or the local coordinates"});
     expect_parts(error("type = \"outlet_pressure\"\np = 1.0\nnscbc = { L = 1.0, sigma_T = 1.0 }\n"),
                  {".nscbc.sigma_T: doesn't apply to an outlet's nscbc"});
+    expect_parts(error("type = \"outlet_pressure\"\np = 1.0\nbackflow = 300.0\n"),
+                 {".backflow: must be a table", "backflow = { T = ... }"});
+    expect_parts(error("type = \"outlet_pressure\"\np = 1.0\nbackflow = { }\n"),
+                 {".backflow.T: missing; backflow needs T", "#backflow-re-entering-flow"});
+    expect_parts(error("type = \"outlet_extrapolation\"\nbackflow = { T = 1.0 }\n"),
+                 {"`backflow` doesn't apply to `outlet_extrapolation`", "Use `outlet_pressure`"});
 }
 
 TEST(ErrorMessages, InitialRegionsAndDataNameTheEntryAndTheColumns) {

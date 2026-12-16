@@ -421,6 +421,41 @@ TEST(FlameletSolverTest, MassFlowInletSetsTheMassFlux) {
     expect_uniform(solver, T, G / rho, p, Z, 0.2, tol(1e-4, 1e-3));
 }
 
+// An outlet at p with backflow of the table's burnt state at Z = 0.3 and 600 K, between which and the
+// interior (Z = 0, C = 0, 300 K) the flow runs both ways: drawn in at 50 m/s, the cells next to the
+// outlet take the backflow's Z, its burnt C and its temperature; flowing out, no Z or C enters at all
+// (inert: no source moves C). Catches a backflow that keeps the interior's scalars, reads C = "burnt" as fresh, or lets the
+// backflow's scalars into outflow.
+TEST(FlameletSolverTest, BackflowReentersWithItsZAndCAndLeavesWithTheInteriors) {
+    const double p = 1.0e5;
+    auto run_with = [&](const std::string & u, Solver & solver) {
+        std::ostringstream input;
+        input << "[run]\nt_stop = 0.012\ncfl = 0.5\n"
+              << strip_between(20, 1.0, "type = \"outlet_extrapolation\"\n",
+                               "type = \"outlet_pressure\"\np = 1.0e5\n"
+                               "backflow = { T = 600.0, Z = 0.3, C = \"burnt\" }\n")
+              << "[initialize]\np = " << p << "\nT = 300.0\nu = [" << u << (N_DIM == 2 ? ", 0.0]" : ", 0.0, 0.0]")
+              << "\nZ = 0.0\nC = 0.0\n[chemistry]\nenabled = false\n" << flamelet_physics("solver_reactor.h5", "euler");
+        run(solver, input.str());
+    };
+    Solver in;
+    run_with("-50.0", in);
+    const auto Z = column(in, 0, 0), C = column(in, 0, 1), T = column(in, N_DIM + 1);
+    uint32_t near = 0;
+    for (size_t i = 0; i < Z.size(); i++) {
+        if (Z[i].first < 0.85) continue;
+        near++;
+        EXPECT_NEAR(Z[i].second, 0.3, 3e-3) << Z[i].first;
+        EXPECT_NEAR(C[i].second, 0.2, 2e-3) << C[i].first;
+        EXPECT_NEAR(T[i].second, 600.0, 5.0) << T[i].first;
+    }
+    EXPECT_GT(near, 0u);
+    Solver out;
+    run_with("50.0", out);
+    for (const auto & [x, Z_c] : column(out, 0, 0)) EXPECT_EQ(Z_c, 0.0) << x;
+    for (const auto & [x, C_c] : column(out, 0, 1)) EXPECT_EQ(C_c, 0.0) << x;
+}
+
 // A supersonic inlet_state prescribes the whole state, so after a few flow-through times every cell
 // holds the inlet's: Z of y and of t (evaluated on the device each stage) with C = "0.2", or Z of y
 // with C = "burnt" (evaluated once on the host), T = 400. Catches Z and C normalized as mass

@@ -1,0 +1,16 @@
+{
+ "description": "Stagnation temperature [K] of the flow that re-enters (required)",
+ "dimension": "temperature (K)",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#re-entering-flow-backflow",
+ "required": true,
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/mixture_backflow.toml",
+  "tools/dev/catalog_inputs/2d/outlet_backflow.toml",
+  "tools/dev/catalog_inputs/3d/outlet_backflow.toml"
+ ],
+ "type": "number"
+}

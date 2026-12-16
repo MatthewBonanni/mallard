@@ -756,6 +756,16 @@ void Solver::read_mixture_boundary(const Input & bound, BoundaryEntry & entry) c
         case BoundaryType::WALL_HEAT_FLUX:
         case BoundaryType::OUTLET_PRESSURE:
             if (entry.bc.has(BoundaryCondition::AVERAGE)) unsupported("average = true");
+            if (entry.bc.has(BoundaryCondition::BACKFLOW)) {
+                // The temperature and composition of flow that re-enters
+                const Input & backflow = bound.at("backflow");
+                if (MixtureModel::composition_varies(backflow)) {
+                    throw InputError(where + ".backflow: the composition of flow that re-enters is one composition; "
+                                     "give X or Y as constants, without expressions or a balance species.");
+                }
+                entry.T = static_cast<double>(find_real(backflow, "T", dim::temperature));
+                entry.Y = mixture_model->mass_fractions(backflow, where + ".backflow");
+            }
             return;
         case BoundaryType::INLET_STATE:
         case BoundaryType::INLET_STAGNATION:
@@ -801,7 +811,7 @@ void Solver::init_mixture_boundaries(const std::vector<std::array<uint32_t, 2>> 
         const BoundaryEntry & entry = boundary_entries[i_bc];
         const BoundaryType type = bcs[i_bc].type;
         if (type != BoundaryType::INLET_STATE && type != BoundaryType::INLET_STAGNATION &&
-            type != BoundaryType::INLET_MASS_FLOW) {
+            type != BoundaryType::INLET_MASS_FLOW && !bcs[i_bc].has(BoundaryCondition::BACKFLOW)) {
             continue;
         }
         const BoundaryFields * fields = boundary_fields[i_bc].get();
