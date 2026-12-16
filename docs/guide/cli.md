@@ -1699,6 +1699,7 @@ Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-
 Usage: mallard post extract FILE... [-i input.toml] [--probe NAMES] [-o DIR]
        mallard post extract FILE... --region REGION [--fields LIST] [--reductions LIST]
        mallard post extract FILE... --snapshot vtkhdf|vtu [--fields LIST] [--region REGION]
+       mallard post extract FILE... --snapshot vtu --region SURFACE [--triangles N] [-o DIR|-]
 
 Sets up the case of a restart file, snapshot or series and writes probes of its
 stored state, without rerunning: the input's [[probes]] (points, curves, cut
@@ -1722,6 +1723,10 @@ run's files are never overwritten. The report lists each file with its times and
 fields, and every reduction of the last snapshot with its units. Under mpirun -n
 N the probes are evaluated on N ranks.
 
+For viewing far from the data, --triangles decimates a surface or slice to a
+triangle budget, and -o - writes it to standard output instead of a file, to
+stream over ssh.
+
 Options:
   -i FILE                   The input file of the case: its mesh, physics,
                             numerics, [regions] and [[probes]]. Default: the
@@ -1738,8 +1743,13 @@ Options:
                             or cell zone), or an inline TOML table, a region
                             ('{type = "rectangle", center = [0.5, 0.5], size =
                             [0.4, 0.2]}') or a probe type ('{type = "line",
-                            start = [0, 0], end = [1, 0], n_points = 50}').
-                            Default: none.
+                            start = [0, 0], end = [1, 0], n_points = 50}'). A
+                            boundary zone of the input's [[boundaries]] is a
+                            boundary probe (boundary = ZONE): one sample per
+                            face, its face values as the run's boundary probes
+                            write them, with x, y(, z), s (2D), the normal and
+                            AREA, and the face quantities (CP, CF, Y_PLUS,
+                            TAU_W, Q_W, ...). Default: none.
   --name NAME               The name of the --region probe and of --snapshot:
                             probe_NAME.csv, probe_NAME_reductions.csv,
                             NAME.vtkhdf. Default: extract.
@@ -1747,15 +1757,24 @@ Options:
                             commas, as [[probes]] and [[write_data]] take them
                             (RHO,U,P,T,MASS_FLUX). Default: RHO,U,P,T.
   --reductions LIST         The reductions of --region, separated by commas:
-                            integral, mean, favre, rms, min, max. Default:
-                            integral, mean, min and max of a region; none of a
-                            probe type.
+                            integral, mean, favre, rms, min, max, and of a
+                            boundary zone moment. Default: integral, mean, min
+                            and max of a region; none of a probe type.
   --sampling cell|point     Whether --region samples cell averages or the
                             reconstruction's point values. Default: cell.
   --snapshot vtkhdf|vtu     Also write a snapshot of --fields (of --region, if
                             given) at each step extracted, as [[write_data]]
                             writes it: OUTPUT/NAME.vtkhdf, or .vtu files with a
                             .pvd index. Default: none.
+  --triangles N             Decimate the --snapshot vtu of a surface --region to
+                            at most N triangles, for viewing over slow links:
+                            OUTPUT/NAME_<step>.vtp and NAME.pvd. The points kept
+                            are points of the snapshot, with their exact values;
+                            each triangle's cell values are the AREA-weighted
+                            means of the faces it stands for, its AREA their
+                            sum, so integrals over it are those of the snapshot
+                            (docs/guide/output.md#decimated-surfaces). Default:
+                            none, every face.
   --high-order on|off       With a TENO input, also write NAME_high_order: the
                             reconstruction's polynomials at the nodes of VTK
                             Lagrange cells, as [[write_data]] high_order does
@@ -1779,7 +1798,10 @@ Options:
   --latest                  Extract only the last snapshot selected.
   -o, --output DIR          The directory the files go to, under the names the
                             input gives them (a probe's file and
-                            reductions_file). Default: extract.
+                            reductions_file); -: the one snapshot of a surface
+                            --snapshot vtu --region, as VTP, to standard output
+                            and no file (ssh host mallard post extract ... -o -
+                            > wall.vtp). Default: extract.
   --format text|json        text: sections and tables, with the units of every
                             quantity; json: the same as one JSON object, for
                             scripts. Default: text.
@@ -1795,6 +1817,8 @@ Examples:
   $ mallard post extract solut/flow.xmf --times 0.1:0.5 --fields MASS_FLUX --reductions integral \
         --region '{type = "cut_plane", point = [0.5, 0, 0], normal = [1, 0, 0]}'
   $ mallard post extract solut/flow.vtkhdf --latest --snapshot vtkhdf --fields P,T
+  $ ssh hpc mallard post extract run/solut/flow.vtkhdf --latest --snapshot vtu --region wall \
+        --fields P,T --triangles 200000 -o - > wall.vtp
 
 Exit status:
   0  every snapshot was extracted
@@ -1858,6 +1882,15 @@ Options:
                             without HDF5.
   --name NAME               The name of the snapshots: NAME.vtkhdf. Default:
                             derived.
+  --triangles N             Decimate the --snapshot vtu of a surface --region to
+                            at most N triangles, for viewing over slow links:
+                            OUTPUT/NAME_<step>.vtp and NAME.pvd. The points kept
+                            are points of the snapshot, with their exact values;
+                            each triangle's cell values are the AREA-weighted
+                            means of the faces it stands for, its AREA their
+                            sum, so integrals over it are those of the snapshot
+                            (docs/guide/output.md#decimated-surfaces). Default:
+                            none, every face.
   --high-order on|off       With a TENO input, also write NAME_high_order: the
                             reconstruction's polynomials at the nodes of VTK
                             Lagrange cells, as [[write_data]] high_order does
