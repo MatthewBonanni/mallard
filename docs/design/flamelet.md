@@ -785,9 +785,14 @@ Each must fail under a plausible bug (CONTRIBUTING.md).
 6. **Heat loss, pressure and slow chemistry**: the generator side exists for
    the axes: chemtab writes the heat-loss axis `H_NORM` (`source.heat_loss`,
    `heat_loss_method`) and the pressure axis `P` as optional axes of its models
-   (#1659, #1660). Mallard's part is solver work only: read the extra axes,
-   transport enthalpy and map it to `H_NORM` between the table's bounds, look
-   up on `P`, then radiation. Unsteady flamelets (radiating flamelets,
+   (#1659, #1660). Mallard reads, checks and looks up the heat-loss axis
+   ([table_format.md §5.4](table_format.md#54-heat-loss-the-optional-axis-h_norm)):
+   `Table::heat_loss_map` locates `H_NORM` from the enthalpy, then `LAMBDA` at
+   that level. Still to come in the solver: the enthalpy of each cell mapped
+   to `H_NORM` (from the energy equation, `h = e + p / rho`, whose `p` depends
+   on the table's `T(e)` at that level, so a fixed point per lookup, or a
+   transported enthalpy), its boundary values, the lookup on `P`, then
+   radiation. Until then a run refuses a heat-loss table. Unsteady flamelets (radiating flamelets,
    chemtab#50; `Y_NO` with tabulated production and consumption, chemtab#60,
    #280) are open in the generator too.
 

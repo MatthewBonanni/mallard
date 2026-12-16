@@ -1,6 +1,6 @@
 {
  "default": "0.0",
- "description": "Sampling, default those of `[statistics]`",
+ "description": "Sampling",
  "dimension": "time (s)",
  "dims": [
   2

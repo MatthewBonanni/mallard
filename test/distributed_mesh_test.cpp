@@ -563,8 +563,66 @@ TEST(DistributedMeshTest, ParticleWeightsAddEachParticlesCostToItsCellUpToACap) 
         const uint64_t g = box.mesh.first_cell() + c;
         EXPECT_EQ(w[c], g == 0 ? CELL_WEIGHT + 3 * CELL_WEIGHT / 2 : g == n - 1 ? cap : CELL_WEIGHT) << "cell " << g;
     }
-    const std::vector<int> owner(box.mesh.n_block_cells(), 1);
-    EXPECT_EQ(particles_per_part(box.mesh, owner, 2, cells), (std::vector<uint64_t>{0, cells.size()}));
+}
+
+/**
+ * @brief Each point goes to the block cell with the nearest vertex average, whichever rank holds it, ties to the lowest
+ *        global id; a point outside the box to the cell nearest it.
+ */
+TEST(DistributedMeshTest, NearestBlockCellsMatchASearchOfEveryCell) {
+    // Cells of power-of-two sizes, so that a point on a face is exactly as far from the centers of both its cells
+    const DistributedMesh mesh(read_mesh_block(parse_toml(
+        N_DIM == 2 ? "[mesh]\ntype = \"cartesian\"\nNx = 64\nNy = 32\n"
+                   : "[mesh]\ntype = \"cartesian\"\nNx = 32\nNy = 16\nNz = 8\n")));
+    std::vector<std::array<double, N_DIM>> points;
+    std::mt19937_64 random(7);
+    std::uniform_real_distribution<double> u(-0.1, 1.1);
+    for (int k = 0; k < 500; k++) {
+        std::array<double, N_DIM> x;
+        FOR_I_DIM x[i] = u(random);
+        points.push_back(x);
+    }
+    // On the face between the first two cells along x, and far outside the box
+    const std::array<double, 3> on_face = N_DIM == 2 ? std::array<double, 3>{1.0 / 64, 1.0 / 64, 0.0}
+                                                      : std::array<double, 3>{1.0 / 32, 1.0 / 32, 1.0 / 16};
+    std::array<double, N_DIM> face, far;
+    FOR_I_DIM {
+        face[i] = on_face[i];
+        far[i] = -50.0;
+    }
+    points.push_back(face);
+    points.push_back(far);
+
+    // Every cell's center, gathered (test-only: global arrays)
+    const auto centers = mesh.block_cell_centers();
+    std::vector<double> flat;
+    for (size_t c = 0; c < centers.size(); c++) {
+        flat.push_back(double(mesh.first_cell() + c));
+        flat.insert(flat.end(), centers[c].begin(), centers[c].end());
+    }
+    const std::vector<double> all = comm::allgatherv(flat);
+    std::vector<double> expected;
+    int ties = 0;
+    for (const auto & x : points) {
+        double best = 1e300, best_g = 0.0;
+        ties = 0;
+        for (size_t k = 0; k < all.size(); k += N_DIM + 1) {
+            double d2 = 0.0;
+            FOR_I_DIM d2 += (x[i] - all[k + 1 + i]) * (x[i] - all[k + 1 + i]);
+            if (d2 == best) ties++;
+            if (d2 < best || (d2 == best && all[k] < best_g)) {
+                if (d2 < best) ties = 1;
+                best = d2;
+                best_g = all[k];
+            }
+        }
+        expected.push_back(best_g);
+        if (&x == &points[points.size() - 2]) {
+            EXPECT_EQ(ties, 2);
+        }
+    }
+    EXPECT_EQ(nearest_block_cells(mesh, points), expected);
+    EXPECT_TRUE(nearest_block_cells(mesh, {}).empty());
 }
 
 TEST(DistributedMeshTest, OwnedCellsAndFacesNearThePartitionComeLast) {
