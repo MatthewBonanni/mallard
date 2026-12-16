@@ -371,6 +371,94 @@ turbulence and the drag crisis. The code evaluates $C_D Re_p / 24$ directly
 Knudsen number grows as $M / Re_p$, so at low $Re_p$ rarefaction lowers the
 drag below Stokes', and above Mach 1 the shock raises it.*
 
+#### Drag among neighbors
+
+The laws above are those of an isolated sphere. In a suspension at the
+particle volume fraction $\phi$ the neighbors confine the gas around each
+sphere, and the drag at the same slip grows severalfold: about 3 to 5 times
+at $\phi = 0.2$ and moderate $Re_p$. Three laws give it from $\phi$, the
+deposited `PARTICLE_VOLUME_FRACTION` of the particle's cell, of the stage
+([Deposition](#deposition)); a deposit above random close packing (nothing
+keeps particles apart) is read as $\phi = 0.64$. Each is written as $f$ in
+eq. $\eqref{eq:drag}$, the drag over Stokes drag at the slip $\mathbf{u} -
+\mathbf{v}$ between the gas's own (intrinsic) velocity and the particle's,
+with $Re_p$ at that slip; the correlations are published on other bases,
+converted below. Each is the drag alone: the force of the mean pressure
+gradient on the sphere's volume is the `"pressure_gradient"` force, which
+dense suspensions should include (`volume_filtered` implies it).
+
+- **`tenneti`**: the correlation of
+    [Tenneti, Garg & Subramaniam 2011](../references.md#tenneti-garg-subramaniam-2011),
+    Eq. 43, fitted to particle-resolved simulations of random fixed arrays,
+
+    $$
+    \begin{equation}
+    F = \frac{F_{isol}(Re_m)}{(1 - \phi)^3} + \frac{5.81\,\phi}{(1 - \phi)^3} + \frac{0.48\,\phi^{1/3}}{(1 - \phi)^4}
+    + \phi^3 Re_m\left(0.95 + \frac{0.61\,\phi^3}{(1 - \phi)^2}\right),
+    \qquad Re_m = (1 - \phi)\,Re_p,
+    \label{eq:tenneti}
+    \end{equation}
+    $$
+
+    with $F_{isol}$ Schiller-Naumann's eq. $\eqref{eq:schiller-naumann}$. $F$
+    is the mean force on a sphere, the mean pressure gradient's included,
+    over Stokes drag at the superficial slip $(1 - \phi)\lvert\mathbf{u} -
+    \mathbf{v}\rvert$ (their Eqs. 33 and 35). In steady flow the mean
+    pressure gradient balances the drag of the spheres over the gas's
+    fraction of the volume, $-\nabla p = n F_D / (1 - \phi)$, so its force on
+    the sphere's volume is $\phi / (1 - \phi)$ of the drag and the drag is
+    $(1 - \phi)$ of the total: $f = (1 - \phi)^2 F$. It is
+    Schiller-Naumann's at $\phi = 0$. Fitted for $0.1 \le \phi \le 0.5$ and
+    $0.01 \le Re_m \le 300$, with an average deviation of 2.5%.
+- **`gidaspow`**: [Gidaspow 1994](../references.md#gidaspow-1994)'s
+    combination of [Ergun 1952](../references.md#ergun-1952) in dense beds
+    and [Wen & Yu 1966](../references.md#wen-yu-1966) above a gas fraction of
+    0.8. Its interphase exchange coefficient $\beta$ multiplies the slip of
+    the particles' volume fraction $\phi$, so $f = \beta d^2 / (18 \mu \phi)$:
+
+    $$
+    \begin{equation}
+    f = \begin{cases}
+    \dfrac{150}{18}\,\dfrac{\phi}{1 - \phi} + \dfrac{1.75}{18}\,Re_p, & 1 - \phi < 0.8, \\[1ex]
+    f_{SN}\big((1 - \phi) Re_p\big)\,(1 - \phi)^{-2.65}, & 1 - \phi \ge 0.8,
+    \end{cases}
+    \label{eq:gidaspow}
+    \end{equation}
+    $$
+
+    $f_{SN}$ eq. $\eqref{eq:schiller-naumann}$. Ergun's branch gives
+    Ergun's pressure drop through a fixed bed exactly; Wen and Yu's is
+    Schiller-Naumann's at $\phi = 0$. The two branches do not meet at
+    $1 - \phi = 0.8$, as published: the drag jumps there.
+- **`khalloufi_capecelatro`**: the compressible law of
+    [Khalloufi & Capecelatro 2023](../references.md#khalloufi-capecelatro-2023),
+    fitted to particle-resolved simulations of compressible flow through
+    random arrays from $M = 0.1$ to 1.2 and $\phi = 0.02$ to 0.4 at
+    $Re_m = 300$: Singh et al.'s drag times the factor
+    $(1 + 2\phi) / (1 - \phi)^2$ of
+    [Sangani, Zhang & Prosperetti 1991](../references.md#sangani-zhang-prosperetti-1991),
+    on the drag over Stokes drag at the superficial slip, at the effective
+    Mach number at which neighbors bring the critical Mach number down,
+
+    $$
+    \begin{equation}
+    f = \frac{1 + 2\phi}{1 - \phi}\,f_{S}(Re_p, M^*, Kn, T_p / T), \qquad
+    M^* = M\left(1 + 0.33\left(1 - e^{-34\phi}\right)\right),
+    \label{eq:khalloufi-capecelatro}
+    \end{equation}
+    $$
+
+    $f_S$ Singh et al.'s eq. $\eqref{eq:singh}$ ($C_D Re_p / 24$). They used
+    its continuum part; here the rarefaction terms are kept, at the gas's
+    own $Kn$, so that $\phi = 0$ is `"singh"` exactly. At $\phi = 0.4$,
+    $M = 0.1$ and $Re_m = 300$ it gives 57.7 times the superficial Stokes
+    drag against about 60 in their simulations. It is the law for
+    shock-driven dense suspensions.
+
+All three meet their isolated-sphere law at $\phi = 0$ bit for bit, so a
+particle that leaves the suspension has the dilute drag.
+
+
 ### Gravity, buoyancy and the pressure-gradient force
 
 Gravity acts on the particle's mass, $\rho_p\,\mathbf{g}$ per volume. The gas
@@ -613,6 +701,26 @@ around a sphere; the second term is the convection of the boundary layer of
 a sphere in laminar flow, measured on evaporating drops for $Re_p$ up to
 about 200. The ratio of the thermal to the momentum relaxation time is, for
 Stokes drag without added mass, $\tau_T / \tau = 3\,(c_p / c_{p,g})\,Pr / Nu$.
+
+Among neighbors (`nusselt = "gunn"`) the Nusselt number is that of
+[Gunn 1978](../references.md#gunn-1978) for fixed and fluidized beds, at the
+gas fraction $\epsilon = 1 - \phi$ deposited around the particle (as for the
+drag, [Drag among neighbors](#drag-among-neighbors)),
+
+$$
+\begin{equation}
+Nu = \left(7 - 10\epsilon + 5\epsilon^2\right)\left(1 + 0.7\,Re_m^{0.2}\,Pr^{1/3}\right)
++ \left(1.33 - 2.4\epsilon + 1.2\epsilon^2\right)Re_m^{0.7}\,Pr^{1/3},
+\qquad Re_m = \epsilon\,Re_p,
+\label{eq:gunn}
+\end{equation}
+$$
+
+for $0.35 \le \epsilon \le 1$ and $Re_m \le 10^5$, $Re_m$ at the superficial
+slip. At rest it gives $7 - 10\epsilon + 5\epsilon^2$, 2 for a single sphere
+and 2.8 at $\phi = 0.4$; at $\phi = 0$ it is Gunn's own single sphere,
+$2 + 1.4\,Re_p^{0.2} Pr^{1/3} + 0.13\,Re_p^{0.7} Pr^{1/3}$, which is not
+Ranz and Marshall's: from $Re_p = 10$ to 100 it is 24% to 10% above it.
 
 The temperature is a state of the particle only: it enters the drag through
 $T_p / T$ of Singh et al.'s law, and the gas temperature at the particle drives

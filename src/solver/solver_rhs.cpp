@@ -202,7 +202,9 @@ void Solver::calc_rhs(State state, State rhs_state, rtype t_stage, rtype c) {
     if (reconstruction_started && !started) discard_reconstruction();
     halo_current = false;
     const bool filtered = particles && particles->volume_filtered();
-    if (filtered) particles->deposit_gas_fraction(state.particles, [this](const State & s) { halo.exchange(s); });
+    if (particles && particles->reads_gas_fraction()) {
+        particles->deposit_gas_fraction(state.particles, [this](const State & s) { halo.exchange(s); });
+    }
     update_boundary_states(t_stage, c);
     if (!average_pressure_outlets.empty()) {
         update_average_pressure_outlets(solution);

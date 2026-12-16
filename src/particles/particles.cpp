@@ -123,13 +123,17 @@ rtype positive(const Input & table, const std::string & key, const Dimension & d
 
 /** @brief The drag, gravity (from [source] unless [particles] gives it) and further forces of [particles]. */
 void read_motion(const Input & input, const Input & table, particles::Solid & solid) {
-    const std::vector<std::string> drags = {"schiller_naumann", "singh", "stokes"};
+    const std::vector<std::string> drags = {"gidaspow", "khalloufi_capecelatro", "schiller_naumann", "singh", "stokes",
+                                            "tenneti"};
     record_options("particles.drag", drags);
     const std::string drag = find_value_or<std::string>(table, "drag", "schiller_naumann");
     if (std::find(drags.begin(), drags.end(), drag) == drags.end()) throw not_accepted(table, "particles.drag", drag, drags);
-    solid.drag = drag == "stokes" ? particles::Drag::STOKES
-                 : drag == "singh" ? particles::Drag::SINGH
-                                   : particles::Drag::SCHILLER_NAUMANN;
+    solid.drag = drag == "stokes"                  ? particles::Drag::STOKES
+                 : drag == "singh"                 ? particles::Drag::SINGH
+                 : drag == "tenneti"               ? particles::Drag::TENNETI
+                 : drag == "gidaspow"              ? particles::Drag::GIDASPOW
+                 : drag == "khalloufi_capecelatro" ? particles::Drag::KHALLOUFI_CAPECELATRO
+                                                   : particles::Drag::SCHILLER_NAUMANN;
     if (input.contains("source") && contains_optional(input.at("source"), "gravity")) {
         // [source] reports a gravity of the wrong size
         const std::vector<rtype> g = find_real_vector(input, "source", "gravity", dim::acceleration);
@@ -193,6 +197,19 @@ particles::Solid read_solid(const Input & input, const Input & table, const Eule
         solid.conductivity = positive(table, "conductivity", dim::of(1, 1, -3, -1));
     }
     if (contains_optional(table, "specific_heat")) solid.specific_heat = positive(table, "specific_heat", dim::specific_heat);
+    record_options("particles.nusselt", {"gunn", "ranz_marshall"});
+    if (contains_optional(table, "nusselt") && !solid.heated()) {
+        throw InputError(Diagnostic{.key = "particles.nusselt",
+                                    .line = line_of(table, "nusselt"),
+                                    .message = "is the Nusselt number of particles with heat transfer",
+                                    .fix = "Give specific_heat, or remove nusselt",
+                                    .docs = SOLID_DOCS});
+    }
+    const std::string nusselt = find_value_or<std::string>(table, "nusselt", "ranz_marshall");
+    if (nusselt != "gunn" && nusselt != "ranz_marshall") {
+        throw not_accepted(table, "particles.nusselt", nusselt, {"gunn", "ranz_marshall"});
+    }
+    solid.nusselt = nusselt == "gunn" ? particles::Nusselt::GUNN : particles::Nusselt::RANZ_MARSHALL;
     return solid;
 }
 
@@ -414,6 +431,15 @@ particles::Droplet read_droplet(const Input & input, const Input & table, const 
     motion.density = static_cast<rtype>(l.density);
     motion.diameter = positive(table, "diameter", dim::length);
     read_motion(input, table, motion);
+    if (motion.dense()) {
+        throw InputError(Diagnostic{.key = "particles.drag",
+                                    .line = line_of(table, "drag"),
+                                    .message = "\"" + find_value<std::string>(table, "drag") +
+                                               "\" reads the particles' volume fraction, which is not deposited for "
+                                               "droplets yet",
+                                    .fix = "Choose \"schiller_naumann\", \"singh\" or \"stokes\"",
+                                    .docs = DROPLET_DOCS});
+    }
     if (motion.history) {
         throw InputError(Diagnostic{.key = "particles.forces",
                                     .line = line_of(table, "forces"),
@@ -1084,12 +1110,12 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
         const uint32_t n_start = is_droplet ? particles::Droplet::n_start() : solid.n_start();
         step_start = Kokkos::View<rtype **, Kokkos::LayoutRight>("particle_step_start", capacity, n_start);
         deposition.init(*mesh, walker, global_cell, capacity, 0, N_CONSERVATIVE, deposition_width, distributed);
-        if (filtered_gas) {
+        if (reads_gas_fraction()) {
             volume_deposit.init(*mesh, walker, global_cell, capacity, 0, 1, deposition_width, distributed);
             gas_fractions = State("particle_gas_fraction", mesh->n_cells, 0);
             gated::fill(gas_fractions.flow, 1.0_r);
-            held_fractions = Kokkos::View<rtype *>("particle_held_gas_fraction", n_owned);
         }
+        if (filtered_gas) held_fractions = Kokkos::View<rtype *>("particle_held_gas_fraction", n_owned);
     }
     if (is_droplet) work = Kokkos::View<double **, Kokkos::LayoutRight>("particle_work", capacity, droplet.gas.n_species);
     if (breakup.model == particles::BreakupModel::KH_RT) {
@@ -1262,6 +1288,8 @@ void Particles::velocity(const ParticleView & x_stage, const ParticleView & dxdt
     const auto draws = dispersion_draws;
     const auto mu_t = sgs_coefficients;
     const auto sgs_delta = sgs_width;
+    const StateView alpha = gas_fractions.flow;
+    const bool dense = this->dense();
     gated::parallel_for("particle_rhs", capacity, KOKKOS_LAMBDA(const uint32_t s) {
         rtype * rate = dxdt.data() + size_t(w) * s;
         if (ids(s) == EMPTY) {
@@ -1294,6 +1322,7 @@ void Particles::velocity(const ParticleView & x_stage, const ParticleView & dxdt
                 d = drop.diameter_of(static_cast<double>(values[N_DIM + particles::Droplet::MASS]), Tp);
                 if (two) drop.exchange(values, values + N_DIM, rate, out);
             } else {
+                if (dense) sphere.set_gas_fraction(alpha(pc(s), 0));
                 sphere.rates(Ws, G, values, values + N_DIM, step_dt, first_stage, start.data() + size_t(n_start) * s,
                              rate, history ? a.data() + size_t(n_aux) * s + n_quantity_aux : nullptr,
                              history ? time() : 0.0_r);
@@ -1621,6 +1650,9 @@ void Particles::fields(Kokkos::View<rtype *[N_CONSERVATIVE]> W, FaceReconstructi
     if (!coupled) return;
     // What they give the gas at their present state, from the rates of a step of zero length (explicit)
     sample(W, reconstruction, gradient, gradients);
+    const bool dense = this->dense();
+    if (dense) deposit_gas_fraction(xs, exchange);
+    const StateView alpha = gas_fractions.flow;
     const auto Wp = W_point;
     const auto pc = point_cell;
     const auto Gp = G_point;
@@ -1653,6 +1685,7 @@ void Particles::fields(Kokkos::View<rtype *[N_CONSERVATIVE]> W, FaceReconstructi
             rtype h[particles::Solid::T_REF + 1];
             const bool started = history && a(s, history_at + particles::Solid::T_REF) > 0.0_r;
             if (started) for (uint32_t j = 0; j <= particles::Solid::T_REF; j++) h[j] = a(s, history_at + j);
+            if (dense) sphere.set_gas_fraction(alpha(pc(s), 0));
             sphere.rates(Ws, G, position, y, 0.0_r, true, start, rate, started ? h : nullptr,
                          started ? h[particles::Solid::T_LAST] : 0.0_r);
             sphere.exchange(position, y, rate, o, G);
@@ -2432,9 +2465,12 @@ std::vector<std::pair<std::string, std::string>> Particles::settings() const {
     if (is_solid) {
         std::string g;
         FOR_I_DIM g += (i ? ", " : "") + logging::real(static_cast<double>(solid.gravity[i]));
-        const char * drag = solid.drag == particles::Drag::STOKES ? "Stokes"
-                            : solid.drag == particles::Drag::SINGH ? "Singh et al."
-                                                                   : "Schiller-Naumann";
+        const char * drag = solid.drag == particles::Drag::STOKES                  ? "Stokes"
+                            : solid.drag == particles::Drag::SINGH                 ? "Singh et al."
+                            : solid.drag == particles::Drag::TENNETI               ? "Tenneti et al. dense-suspension"
+                            : solid.drag == particles::Drag::GIDASPOW              ? "Gidaspow dense-suspension"
+                            : solid.drag == particles::Drag::KHALLOUFI_CAPECELATRO ? "Khalloufi-Capecelatro dense-suspension"
+                                                                                   : "Schiller-Naumann";
         std::string solid_text = (solid.diameter > 0.0_r ? "diameter " + logging::real(static_cast<double>(solid.diameter))
                                                           : std::string("diameters of the injectors")) + ", density " +
                            logging::real(static_cast<double>(solid.density)) + ", " + drag + " drag, gravity (" + g + ")";
@@ -2445,7 +2481,7 @@ std::vector<std::pair<std::string, std::string>> Particles::settings() const {
         if (solid.thermophoresis) {
             solid_text += ", thermophoresis (conductivity " + logging::real(static_cast<double>(solid.conductivity)) + ")";
         }
-        if (heated) solid_text += ", Ranz-Marshall heat transfer (specific heat " + logging::real(static_cast<double>(solid.specific_heat)) + ")";
+        if (heated) solid_text += std::string(solid.nusselt == particles::Nusselt::GUNN ? ", Gunn" : ", Ranz-Marshall") + " heat transfer (specific heat " + logging::real(static_cast<double>(solid.specific_heat)) + ")";
         if (is_droplet) {
             const particles::Liquid & l = droplet.liquid;
             const char * saturation = l.pressure_curve.given() ? "tabulated" : l.antoine ? "Antoine" : "Clausius-Clapeyron";

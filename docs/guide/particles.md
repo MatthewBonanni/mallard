@@ -437,7 +437,10 @@ $T_p$, which convection relaxes toward the gas temperature at the rate of the
 $$\frac{dT_p}{dt} = \frac{T - T_p}{\tau_T}, \qquad \tau_T = \frac{\rho_p c_p d^2}{6 k Nu},
 \qquad Nu = 2 + 0.6 Re_p^{1/2} Pr^{1/3},$$
 
-with `k` the gas conductivity. The particle is isothermal (its Biot number is
+with `k` the gas conductivity. Among neighbors, `nusselt = "gunn"` takes
+[Gunn (1978)](../references.md#gunn-1978)'s Nusselt number of fixed and
+fluidized beds at the deposited volume fraction instead
+([dense suspensions](#drag-and-heat-transfer-among-neighbors)). The particle is isothermal (its Biot number is
 small) and, unless coupled two-way, does not heat the gas. Particle expressions read it as `T_P`,
 [snapshots](#particle-snapshots) write it as `T_P`, and restart files carry it.
 
@@ -446,11 +449,12 @@ small) and, unless coupled two-way, does not heat the gas. Particle expressions 
 | `type` | required | `"solid"` |
 | `diameter` | required | Sphere diameter |
 | `density` | required | Material density `rho_p` |
-| `drag` | `"schiller_naumann"` | `"stokes"`, `"schiller_naumann"` or `"singh"` |
+| `drag` | `"schiller_naumann"` | `"stokes"`, `"schiller_naumann"` or `"singh"`; among neighbors `"tenneti"`, `"gidaspow"` or `"khalloufi_capecelatro"` ([drag laws](#drag-laws)) |
 | `gravity` | `[source] gravity`, else none | Gravity on the particles |
 | `forces` | `[]` | Further forces: `"pressure_gradient"`, `"added_mass"`, `"saffman_lift"`, `"basset_history"`, `"thermophoresis"` |
 | `conductivity` | required with `"thermophoresis"` | Particle thermal conductivity `k_p` |
 | `specific_heat` | none (no heat transfer) | Particle specific heat `c_p`: tracks the particle temperature |
+| `nusselt` | `"ranz_marshall"` | With `specific_heat`: `"ranz_marshall"` (an isolated sphere) or `"gunn"` (among neighbors, at the deposited volume fraction) |
 | `velocity` | the gas velocity at each seed | Velocity of every seeded particle |
 | `temperature` | the gas temperature at each seed | Temperature of every seeded particle (with `specific_heat`) |
 
@@ -475,7 +479,7 @@ simpler and the same to within the hydrostatic variation of the gas density.
 ```toml
 [particles]
 type = "solid"
-drag = "singh"   # "stokes", "schiller_naumann" (default) or "singh"
+drag = "singh"   # "stokes", "schiller_naumann" (default), "singh"; dense: "tenneti", "gidaspow", "khalloufi_capecelatro"
 ```
 
 | `drag` | `f` | Reads |
@@ -483,6 +487,9 @@ drag = "singh"   # "stokes", "schiller_naumann" (default) or "singh"
 | `"stokes"` | 1 | nothing |
 | `"schiller_naumann"` (default) | `1 + 0.15 Re_p^0.687` below `Re_p = 1000`, then `0.44 Re_p / 24` (`C_D = 0.44`) | `Re_p` |
 | `"singh"` | the correlation of [Singh et al. (2022)](../references.md#singh-2022), Appendix C ([theory](../theory/particles.md#drag-laws)) | `Re_p`, the slip Mach number `M = abs(u - v) / c`, the Knudsen number `Kn` and `T_p / T` |
+| `"tenneti"` | [Tenneti, Garg & Subramaniam (2011)](../references.md#tenneti-garg-subramaniam-2011) among neighbors; Schiller-Naumann at `phi = 0` ([theory](../theory/particles.md#drag-among-neighbors)) | `Re_p` and the volume fraction `phi` |
+| `"gidaspow"` | [Gidaspow (1994)](../references.md#gidaspow-1994): Ergun below a gas fraction `1 - phi` of 0.8, Wen and Yu above; Schiller-Naumann at `phi = 0` | `Re_p` and `phi` |
+| `"khalloufi_capecelatro"` | [Khalloufi & Capecelatro (2023)](../references.md#khalloufi-capecelatro-2023): Singh et al.'s times `(1 + 2 phi) / (1 - phi)` at an effective Mach number; `"singh"` at `phi = 0` | as `"singh"`, and `phi` |
 
 The gas's `mu` (at its temperature), `gamma` and `R` come from `[physics]`.
 For `"singh"` the Knudsen number is the gas's mean free path over the
@@ -499,9 +506,10 @@ is wrong by more than the error given.
 | `"schiller_naumann"` | $\lesssim 800$ within 5% of the standard drag curve; `C_D = 0.44` from 1000 to the drag crisis near $2 \times 10^5$ | $\lesssim 0.3$ | $\lesssim 0.01$ | compressibility and shocks, slip at the surface and rarefaction, the drag crisis | [Schiller & Naumann (1933)](../references.md#schiller-naumann-1933), [Clift, Grace & Weber (1978)](../references.md#clift-grace-weber-1978) |
 | `"singh"` | creeping flow to $\approx 10^4$ (laminar boundary layer) | 0 to 10 (fitted from 0.1); above 5 a calorically perfect gas | 0 (continuum) to free-molecular flow | real-gas effects behind strong shocks, boundary-layer turbulence and the drag crisis; least accurate in the transition regime, $0.1 \lesssim Kn \lesssim 10$ | [Singh et al. (2022)](../references.md#singh-2022): 7.6% relative L2 error against experiments and DSMC |
 
-All three are the drag of an isolated, smooth, rigid, non-rotating sphere in
+The first three are the drag of an isolated, smooth, rigid, non-rotating sphere in
 steady, uniform flow: none accounts for neighbors, turbulence of the gas at
-the particle's scale, rotation or non-spherical shapes.
+the particle's scale, rotation or non-spherical shapes. The last three
+account for neighbors ([below](#drag-and-heat-transfer-among-neighbors)).
 
 **Choosing.**
 
@@ -510,6 +518,8 @@ the particle's scale, rotation or non-spherical shapes.
   microns in air at 1 bar.
 - `"stokes"` where $Re_p$ stays well below 1, or to compare with analytic
   solutions; it is never more accurate than Schiller-Naumann.
+- `"tenneti"`, `"gidaspow"` or `"khalloufi_capecelatro"` where the particles
+  fill more than a few percent of the volume ([dense suspensions](#drag-and-heat-transfer-among-neighbors)).
 - `"singh"` where the particle is not much larger than the mean free path
   ($Kn > 0.01$: below about 7 µm in air at 1 bar, larger in a low-pressure
   gas) or its slip is compressible ($M > 0.3$: shocks, nozzles, high-speed
@@ -792,9 +802,50 @@ fixed `deposition_width`.
 - Collisions (four-way coupling) are not modeled: nothing stops particles
   from packing beyond the random close packing of 64%. `mallard check` still
   warns above 1% (`W-PARTICLE-VOLUME-FRACTION`).
-- Drag and heat transfer use the single-particle laws; their corrections for
-  the neighbors' blockage are not applied yet.
+- The drag and heat transfer are the single-particle laws unless `drag` and
+  `nusselt` choose the [laws among neighbors](#drag-and-heat-transfer-among-neighbors).
 - Droplets are not volume filtered yet.
+
+### Drag and heat transfer among neighbors
+
+```toml
+[particles]
+type = "solid"
+drag = "khalloufi_capecelatro"   # or "tenneti", "gidaspow"
+forces = ["pressure_gradient"]   # implied by volume_filtered
+specific_heat = 800.0
+nusselt = "gunn"
+deposition_width = 1e-3          # m, a few cells
+```
+
+In a suspension the neighbors confine the gas around each particle: at a
+volume fraction of 20% the drag at the same slip is about 3 to 5 times a
+single sphere's at moderate $Re_p$, and the heat transfer higher too. These
+laws read the volume fraction `phi` of the particles around each one, the
+`PARTICLE_VOLUME_FRACTION` deposited at every stage as the coupling sources
+are ([theory](../theory/particles.md#drag-among-neighbors)); each reduces to
+its isolated-sphere law at `phi = 0` bit for bit. They are the drag alone, without
+the mean pressure gradient on the particles' volume: add
+`"pressure_gradient"` to `forces` (`volume_filtered` implies it). They work
+with or without `volume_filtered` and coupled one way or two; a positive
+`deposition_width` of a few cells keeps `phi` smooth, where 0 takes each
+particle's own cell. A deposit above random close packing reads as 0.64.
+
+| Law | Volume fraction $\phi$ | $Re_p$ | Slip Mach number $M$ | Neglects | Sources |
+|---|---|---|---|---|---|
+| `drag = "tenneti"` | 0.1 to 0.5 (fitted) | $Re_m = (1 - \phi) Re_p$ from 0.01 to 300 | $\lesssim 0.3$ | compressibility, the particles' motion (fixed arrays), clustering; Schiller-Naumann's limits at $\phi \to 0$ | [Tenneti et al. (2011)](../references.md#tenneti-garg-subramaniam-2011): 2.5% mean deviation from particle-resolved simulations of random arrays |
+| `drag = "gidaspow"` | 0 to about 0.6 | Ergun's packed beds, laminar to turbulent; Wen and Yu's as Schiller-Naumann's at $Re_m$ | $\lesssim 0.3$ | compressibility; the drag jumps at the switch, `phi = 0.2` | [Gidaspow (1994)](../references.md#gidaspow-1994), [Ergun (1952)](../references.md#ergun-1952), [Wen & Yu (1966)](../references.md#wen-yu-1966): packed-bed and fluidization measurements |
+| `drag = "khalloufi_capecelatro"` | 0.02 to 0.4 (fitted) | fitted at $Re_m = 300$ only; Singh et al.'s dependence elsewhere | 0.1 to 1.2 (fitted); Singh et al.'s above | the $Re_p$ dependence of the corrections, the particles' motion, clustering | [Khalloufi & Capecelatro (2023)](../references.md#khalloufi-capecelatro-2023): particle-resolved simulations of compressible flow through random arrays |
+| `nusselt = "gunn"` | 0 to 0.65 | $Re_m$ up to $10^5$ | $\lesssim 0.3$ | compressibility, the Biot number | [Gunn (1978)](../references.md#gunn-1978): fixed and fluidized beds |
+
+**Choosing.** For shock-driven suspensions, such as a particle curtain in a
+shock tube (about 20% by volume), `"khalloufi_capecelatro"` is the only one
+of the three with the slip Mach number; for incompressible slip
+`"tenneti"` is the best fitted at moderate `phi` and `"gidaspow"` the
+classic for fluidized beds. Check `phi` with the
+[`PARTICLE_VOLUME_FRACTION` field](#dispersed-phase-fields), and $Re_p$ and
+$M$ with `max` [quantities](#per-particle-quantities). Droplets refuse
+these laws: their volume is not deposited yet.
 
 ## Evaporating droplets
 
