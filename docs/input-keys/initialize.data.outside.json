@@ -1,0 +1,16 @@
+{
+ "default": "\"hold\"",
+ "description": "(tables) Cells read beyond a coordinate column's range, checked at their vertices: `hold` (default), the column's end values; `error`, an input error saying how many. The run log shows each coordinate's range at the cells and the cells beyond",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#initializedata",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/profile_files.toml"
+ ],
+ "type": "string",
+ "values": [
+  "error",
+  "hold"
+ ]
+}

@@ -23,8 +23,10 @@
 #include <limits>
 #include <memory>
 #include <set>
+#include <sstream>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "test_fixtures.h"
@@ -1497,3 +1499,97 @@ INSTANTIATE_TEST_SUITE_P(Triangles, TENOLattice,
                                            LatticeCase{"cartesian_tri", 5, -1.0, 1e-7}, LatticeCase{"crossed_squares", 3, -1.0, 1e-7},
                                            LatticeCase{"crossed_squares", 4, -1.0, 1e-7},
                                            LatticeCase{"crossed_squares", 5, -1.0, 1e-7}));
+
+namespace {
+
+const std::string EULER_AT_UNIT_SCALES =
+    "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n[output]\ncheck_interval = 1000000\n";
+
+/** @brief The [mesh] table of a box of #975's small reproducer: stretched along x by stretching = [2, 0]. */
+std::string stretched_box(const uint32_t nx, const uint32_t ny) {
+    return "[mesh]\ntype = \"cartesian\"\nNx = " + std::to_string(nx) + "\nNy = " + std::to_string(ny) +
+           "\nLx = 1.0\nLy = 0.1\nstretching = [2.0, 0.0]\n";
+}
+
+/**
+ * @brief The largest speed, and the largest |rho - rho_0| over the cells,
+ *        after a run of the input.
+ */
+std::pair<double, double> speed_and_density_change(const std::string & input) {
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(input));
+    solver.copy_device_to_host();
+    std::vector<double> rho0(solver.get_mesh()->n_cells);
+    for (uint32_t c = 0; c < rho0.size(); c++) rho0[c] = double(solver.h_conservatives(c, 0));
+    solver.run();
+    solver.copy_device_to_host();
+    double speed = 0.0, change = 0.0;
+    for (uint32_t c = 0; c < rho0.size(); c++) {
+        const double rho = double(solver.h_conservatives(c, 0));
+        double m2 = 0.0;
+        FOR_I_DIM m2 += std::pow(double(solver.h_conservatives(c, 1 + i)), 2);
+        speed = std::max(speed, std::sqrt(m2) / rho);
+        change = std::max(change, std::abs(rho - rho0[c]));
+    }
+    return {speed, change};
+}
+
+} // namespace
+
+TEST(TENOBalancedReach, SoundAlongAStretchedBoxDoesNotGrowAtOrderFour) {
+    // Von Neumann analysis of #975's small reproducer: the Bloch symbol of the
+    // scheme linearized at rest on a column of 48 x 8 cells of aspect ratio
+    // 0.2 to 2.6, periodic in both directions (sound speeds over the mean
+    // spacing along x). Ranked by physical distance, the central stencils of
+    // the cells of aspect ratio 1.5 to 2.5 reached one layer along x on one
+    // side, and a sound wave along x grew at 0.055
+    if (sizeof(rtype) == sizeof(float)) {
+        GTEST_SKIP() << "finite differences of the right-hand side need double precision";
+    }
+    const uint32_t nx = 48, ny = 8;
+    LatticeJacobian jacobian = lattice_jacobian(stretched_box(nx, ny), {1.0, 0.1}, {1u, ny}, 4);
+    jacobian.h = 1.0 / double(nx);
+    const double rate = jacobian.rate({0.0, 0.0}, 1e6);
+    std::cout << "largest growth rate " << rate << " sound speeds over the mean spacing" << std::endl;
+    EXPECT_LT(rate, 1e-7);
+}
+
+TEST(TENOBalancedReach, OutgoingSoundOnAnOGridDecaysAtOrderFour) {
+    // #975: a pressure pulse in a gas at rest around a cylinder (an annulus of
+    // 64 x 20 quads, aspect ratio 2 at the wall, a far field at r = 2.5). The
+    // wall cells' stencils reached one layer outward, and a wall mode grew
+    // from round-off to a largest speed of 0.54 at t = 6; now the pulse leaves
+    std::ostringstream in;
+    in << "[run]\nt_stop = 6.0\ncfl = 0.8\n"
+       << "[mesh]\ntype = \"annulus\"\nNtheta = 64\nNr = 20\nr_inner = 0.5\nr_outer = 2.5\n"
+       << "[initialize]\ntype = \"analytical\"\nrho = \"1.0\"\nu = [\"0.0\", \"0.0\"]\n"
+       << "p = \"1 / 1.4 * (1 + 1e-3 * exp(-((x - 1.0)^2 + y^2) / 0.05))\"\n"
+       << "[[boundaries]]\nname = \"inner\"\ntype = \"symmetry\"\n"
+       << "[[boundaries]]\nname = \"outer\"\ntype = \"farfield\"\nu = [0.0, 0.0]\np = 0.7142857142857143\nT = 0.7142857142857143\n"
+       << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"SSPRK3\"\n"
+       << "[numerics.face_reconstruction]\ntype = \"TENO\"\norder = 4\n" << EULER_AT_UNIT_SCALES;
+    const double speed = speed_and_density_change(in.str()).first;
+    std::cout << "largest speed at t = 6: " << speed << std::endl;
+    EXPECT_LT(speed, 1e-5);
+}
+
+TEST(TENOBalancedReach, SolidBodyRotationStaysSteadyAtOrderFour) {
+    // #1913: a gas in solid-body rotation (Omega = 0.2) between symmetry walls
+    // on an annulus of 32 x 10 quads. A grid-scale mode of the inner wall cells
+    // grew at 4.5 per unit time from round-off, and by t = 30 the density had
+    // changed by 0.10 and the largest speed reached 0.52; now the density
+    // changes by 6e-4
+    std::ostringstream in;
+    in << "[run]\nn_steps = 1200\ndt = 0.025\n"
+       << "[mesh]\ntype = \"annulus\"\nNtheta = 32\nNr = 10\nr_inner = 0.2\nr_outer = 1.0\n"
+       << "[initialize]\ntype = \"analytical\"\nrho = \"1.0\"\nu = [\"-0.2 * y\", \"0.2 * x\"]\n"
+       << "p = \"1 / 1.4 + 0.02 * (x^2 + y^2)\"\n"
+       << "[[boundaries]]\nname = \"inner\"\ntype = \"symmetry\"\n[[boundaries]]\nname = \"outer\"\ntype = \"symmetry\"\n"
+       << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"RK4\"\n"
+       << "[numerics.face_reconstruction]\ntype = \"TENO\"\norder = 4\n" << EULER_AT_UNIT_SCALES;
+    const auto [speed, change] = speed_and_density_change(in.str());
+    std::cout << "largest speed " << speed << ", largest density change " << change << " at t = 30" << std::endl;
+    EXPECT_LT(change, 1e-2);
+    EXPECT_LT(speed, 0.2);
+}

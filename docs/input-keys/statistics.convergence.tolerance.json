@@ -1,5 +1,5 @@
 {
- "description": "Relative half width of every mean at which the run is converged (adds `CONVERGED`), default none",
+ "description": "Relative half width of every mean at which the run is converged (adds `CONVERGED`)",
  "dims": [
   2,
   3
