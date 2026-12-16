@@ -98,6 +98,7 @@ struct IntegralMonitor {
     std::string file;
     std::shared_ptr<std::ofstream> out;
     bool budget = false;  // also the kinetic-energy budget (Solver::kinetic_energy_budget)
+    bool entropy = false;  // also the entropy and its production (Solver::entropy_budget)
     MonitorValues last;
 };
 
@@ -110,6 +111,12 @@ struct KineticEnergyBudget {
     rtype viscous = 0.0;
     rtype sgs = 0.0;
     rtype pressure_work = 0.0;  // the convective rate of a scheme without numerical dissipation
+};
+
+/** @brief The integral of rho s and the rate at which the convective fluxes of interior faces produce it. */
+struct EntropyBudget {
+    rtype entropy = 0.0;
+    rtype production = 0.0;
 };
 
 /**
@@ -457,6 +464,8 @@ class Solver {
         void flag_timed_boundaries();
         /** @brief The budget pass's rates of this rank, into budget_rates on the device (calc_rhs). */
         void budget_rates_of_fluxes(int stage);
+        /** @brief This rank's entropy production and entropy (entropy_budget) into out[0] and out[1] on the device. */
+        void entropy_rates(rtype * out) const;
         /** @brief Inside a captured step: stage_time = t_n + c dt from the step's device scalars. */
         void record_stage_time(rtype c);
         /** @brief Inside a captured step: the step's dt on the device. */
@@ -880,6 +889,12 @@ class Solver {
          *        was (docs/design/les.md, section 4.2). Planar runs only.
          */
         KineticEnergyBudget kinetic_energy_budget();
+        /**
+         * @brief The entropy sum_c V rho s of the current state and its production by the convective
+         *        fluxes of interior faces, from the same evaluation as kinetic_energy_budget
+         *        (integrals.entropy, docs/input.md#integrals).
+         */
+        EntropyBudget entropy_budget();
         /** @brief LES: the model constant in use (the dynamic procedure's latest with les.dynamic). */
         rtype les_constant() const { return les_state.is_allocated() ? static_cast<rtype>(les_value(0)) : les.C; }
         /** @brief LES: <L:M> / <M:M> of the latest dynamic procedure, before clipping at zero. */
@@ -1757,7 +1772,7 @@ class Solver {
         Kokkos::View<rtype *>::host_mirror_type h_flamelet_variance;
         State flamelet_halo;                           // its halo exchange, with a distributed mesh
         bool progress_source = false;                  // gas = "flamelet" with chemistry enabled: the table's OMEGA_C
-        bool budget_pass = false;                      // calc_rhs evaluates kinetic_energy_budget
+        bool budget_pass = false;                      // calc_rhs evaluates kinetic_energy_budget (and entropy_budget)
         bool tfles_on = false;                         // [les.combustion]: thickened flame
         ThickenedFlame thickened_flame;
         Kokkos::View<rtype *[3]> tfles_fields;         // (cell, [F, E, Omega])
@@ -1782,8 +1797,10 @@ class Solver {
         Kokkos::View<double *> les_state;  // device: [C, <L:M> / <M:M>, TFLES beta] of the dynamic procedures
         /** @brief les_state(k), 0 without LES. */
         double les_value(int k) const;
-        Kokkos::View<rtype *> budget_rates;  // device: [convective, viscous, sgs, pressure work]
+        // device: [convective, viscous, sgs, pressure work, entropy production, entropy]
+        Kokkos::View<rtype *> budget_rates;
         static constexpr size_t N_BUDGET = 5;  // integrals' budget columns
+        static constexpr size_t N_ENTROPY = 2;  // integrals' entropy columns
         State budget_rhs;
         Kokkos::View<rtype *> budget_T_seed;
 
