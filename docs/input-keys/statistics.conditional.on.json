@@ -1,5 +1,5 @@
 {
- "description": "One variable (a PDF) or an array of two (a joint PDF): any of the `[statistics]` fields, and with `particles` the particle's own `D_P`, `T_P`, `M_P`, `MDOT_P`, `V_X`, `V_Y`, `V_Z`. Required",
+ "description": "One variable (a PDF) or an array of two (a joint PDF): any of the `[statistics]` fields, and with `particles` the particle's own `D_P`, `T_P`, `M_P`, `MDOT_P`, `V_X`, `V_Y`, `V_Z`",
  "dims": [
   2,
   3

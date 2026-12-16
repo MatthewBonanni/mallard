@@ -1,6 +1,6 @@
 {
  "default": "[\"x\", \"y\"]",
- "description": "Homogeneous directions, default all periodic directions of the mesh",
+ "description": "Homogeneous directions",
  "dims": [
   2
  ],

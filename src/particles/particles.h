@@ -248,6 +248,9 @@ class Particles {
         /** @brief Whether the input configures particles. */
         static bool configured(const Input & input) { return input.contains("particles"); }
 
+        /** @brief The seed points of [particles] (points, then the lattice), seeded when no restart file has particles. */
+        static std::vector<std::array<double, N_DIM>> seed_points(const Input & input);
+
         /**
          * @brief Read [particles] and seed the particles of this rank, or take
          *        them from a restart file's arrays (collective).
@@ -591,6 +594,9 @@ class Particles {
 
         /** @brief Live particles on all ranks (collective). */
         uint64_t count() const;
+
+        /** @brief Live particles on this rank. */
+        uint64_t local_count() const;
 
         /** @brief Particles that left the domain, that were lost, and that stuck to walls, on all ranks (collective). */
         std::array<uint64_t, 3> removed() const;
