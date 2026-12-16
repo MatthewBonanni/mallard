@@ -22,7 +22,9 @@
 #include <string>
 #include <vector>
 
+#include "check.h"
 #include "comm.h"
+#include "diagnostic_code.h"
 #include "mpi_compare.h"
 #include "particle_forces.h"
 #include "particles.h"
@@ -294,4 +296,20 @@ TEST(DenseSuspensionTest, InputErrors) {
     unheated.erase(unheated.find("specific_heat"), unheated.find("velocity") - unheated.find("specific_heat"));
     EXPECT_NE(error(unheated).find("particles.nusselt"), std::string::npos) << error(unheated);
     EXPECT_NE(error(suspension("nusselt = \"whitaker\"\n", 1)).find("particles.nusselt"), std::string::npos);
+}
+
+TEST(DenseSuspensionTest, CheckPointsDenseSuspensionsToTheLawsAmongNeighbors) {
+    const auto warning = [](const std::string & input) {
+        Solver solver;
+        const CheckReport r = solver.check(parse_toml(input), {});
+        for (const auto & diagnostic : r.diagnostics) {
+            if (diagnostic.code == diagnostic_code::PARTICLE_VOLUME_FRACTION) return diagnostic.message;
+        }
+        return std::string();
+    };
+    const std::string isolated = warning(suspension("", 1));
+    EXPECT_NE(isolated.find("drag = \"tenneti\""), std::string::npos) << isolated;
+    const std::string dense = warning(suspension("drag = \"tenneti\"\n", 1));
+    EXPECT_FALSE(dense.empty());
+    EXPECT_EQ(dense.find("tenneti"), std::string::npos) << dense;
 }
