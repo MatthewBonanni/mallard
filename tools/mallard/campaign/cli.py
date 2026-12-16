@@ -2,7 +2,7 @@
 the parsed arguments returning (exit status, text, JSON data)."""
 import os
 
-from . import points, qoi, refine, runner, spec
+from . import keys, points, qoi, refine, runner, spec
 
 
 def table(header, rows):
@@ -15,21 +15,29 @@ def _value(v):
     return f"{v:.6g}" if isinstance(v, float) else str(v)
 
 
-def _plan_options(p):
+def _force_option(p):
     p.add_argument("--force", action="store_true",
                    help="start afresh the points that already ran whose input the campaign changed "
                         "(their directories are moved aside)")
 
 
+def _plan_options(p):
+    _force_option(p)
+    p.add_argument("--dry-run", action="store_true",
+                   help="list the points, their solver keys and t_stop without writing anything")
+
+
 def _plan(args):
     c = spec.load(args.campaign)
-    pts = points.materialize(c, force=args.force)
+    pts = points.dry_run(c) if args.dry_run else points.materialize(c, force=args.force)
     axes = [a.name for a in c.axes]
-    text = table(["point"] + axes, [[p.name] + [_value(p.values[a]) for a in axes] for p in pts])
-    text += f"\n\n{len(pts)} points in {c.points_dir}\n"
+    text = table(["point"] + axes + ["t_stop"],
+                 [[p.name] + [_value(p.values[a]) for a in axes] + [_value(points.t_stop(p) or "")] for p in pts])
+    text += f"\n\n{len(pts)} points {'to write ' if args.dry_run else ''}in {c.points_dir}\n"
     data = {"schema": "mallard-campaign-plan", "version": 1, "campaign": c.path, "directory": c.points_dir,
-            "points": [{"name": p.name, "directory": p.directory, "values": p.values, "settings": p.settings}
-                       for p in pts]}
+            "dry_run": args.dry_run,
+            "points": [{"name": p.name, "directory": p.directory, "values": p.values, "settings": p.settings,
+                        "t_stop": points.t_stop(p), "continue_from": p.extra.get("continue_from")} for p in pts]}
     return 0, text, data
 
 
@@ -39,7 +47,7 @@ def _select_options(p):
 
 
 def _run_options(p):
-    _plan_options(p)
+    _force_option(p)
     _select_options(p)
     p.add_argument("--retry", action="store_true",
                    help="run again the points that failed every attempt in an earlier run of the campaign")
@@ -63,9 +71,14 @@ def _status_rows(c, pts):
 
 def _run(args):
     c = spec.load(args.campaign)
+    report = getattr(args, "report", None)
     with runner.Lock(c.points_dir):
         pts = points.select(points.materialize(c, force=args.force), args.only)
-        statuses = runner.run(c, pts, retry=args.retry, concurrency=args.concurrency, wait=not args.no_wait)
+        if report is not None:
+            report({"type": "start", "schema": EVENTS, "version": 1, "campaign": c.path,
+                    "points": [p.name for p in pts], "concurrency": args.concurrency or c.run.concurrency})
+        statuses = runner.run(c, pts, retry=args.retry, concurrency=args.concurrency, report=report,
+                              wait=not args.no_wait)
     rows, text = _status_rows(c, pts)
     data = {"schema": "mallard-campaign-status", "version": 1, "campaign": c.path, "points": rows}
     ok = (runner.DONE, runner.RUNNING, runner.PENDING) if args.no_wait else (runner.DONE,)
@@ -134,8 +147,36 @@ def _convergence(args):
     return status, "\n\n".join(parts) + "\n", data
 
 
+def _keys(args):
+    data = keys.catalog()
+    parts = []
+    for name, table_key in keys.SECTIONS.items():
+        rows = [[path, k["type"], _default(k), ", ".join(k.get("values", [])) or k.get("when", "")]
+                for path, k in data["keys"].items() if k["section"] == name and path not in keys.SECTIONS]
+        head = f"[[{name}]]" if table_key.form == "array" else f"[{name}]" if name else "top level"
+        parts.append(head + "\n" + table(["key", "type", "default", "values or when"], rows))
+    return 0, "\n\n".join(parts) + "\n", data
+
+
+def _default(k):
+    if k.get("required"):
+        return "required"
+    if "one_of" in k:
+        return "one of " + " or ".join(k["one_of"])
+    if "default" in k:
+        return k["default"]
+    if "default_by" in k:
+        return f"by {k['default_by']['key']}"
+    return k.get("unset", "")
+
+
+EVENTS = "mallard-campaign-events"
+FORMATS = {"run": ("text", "json", "jsonl")}  # every other command: text or json
+NO_FILE = ("keys",)  # commands that take no campaign file
+
 COMMANDS = {
-    "plan": ("Write every point's case directory and list the points, without running them", _plan_options, _plan),
+    "plan": ("Write every point's case directory and list the points, without running them (--dry-run: list "
+             "them, writing nothing)", _plan_options, _plan),
     "run": ("Run the points that are not done, at most [run] concurrency at a time, with retries; running it again "
             "resumes", _run_options, _run),
     "status": ("Each point's status, from its run log", _select_options, _status),
@@ -143,4 +184,6 @@ COMMANDS = {
                 _results_options, _results),
     "convergence": ("Observed order, extrapolated value and GCI of each QoI over the refinement axis, per group "
                     "of the other axes (mallard post convergence)", _convergence_options, _convergence),
+    "keys": ("Every key of a campaign file: its type, default, accepted values and where it applies",
+             lambda p: None, _keys),
 }

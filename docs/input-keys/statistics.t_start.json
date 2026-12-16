@@ -1,6 +1,6 @@
 {
  "default": "0.0",
- "description": "Start time, default 0; a [trigger](docs/input.md#triggers) with `\"start statistics\"` starts them instead",
+ "description": "Start time; a [trigger](docs/input.md#triggers) with `\"start statistics\"` starts them instead",
  "dimension": "time (s)",
  "dims": [
   2,

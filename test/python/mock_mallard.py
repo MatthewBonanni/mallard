@@ -8,8 +8,8 @@ and mallard.jsonl (start, progress, output and end records). A [[write_data]] en
 PREFIX_<step>.restart (JSON: t, step, mu, Nx) at its interval and at the end. A remap
 ([initialize] type = "remap") starts at its file's step and time, or with time = "zero" at 0. [mock], which only the
 mock reads, sets its behavior: fail_attempts (the first N runs in a directory fail, at step fail_at_step, default
-0), sleep (seconds per run, its start and end appended to mock_times.json) and diverge_above_mu (a run with a
-larger mu diverges).
+0), sleep (seconds per run, its start and end appended to mock_times.json), progress_sleep (seconds after each
+progress record) and diverge_above_mu (a run with a larger mu diverges).
 """
 import json
 import math
@@ -133,6 +133,7 @@ def run(argv):
                 record(log, type="output", step=step, t=t, kind="restart", path=name, complete=True)
         if step % 10 == 0 or step == n_total:
             record(log, type="progress", step=step, t=t, dt=dt, wall=0.001 * step)
+            time.sleep(float(mock.get("progress_sleep", 0.0)))
     for fh, _ in csvs.values():
         fh.close()
     record(log, type="end", outcome="finished", cause="t_stop", step=step, t=t, last_restart=last_restart,

@@ -379,6 +379,95 @@ TEST(ParticleInjectionTest, AZoneInjectorSpreadsByAreaAlongItsInwardNormal) {
 
 namespace {
 
+/** @brief Cells around the coarse annulus: faces of 60 degrees on its inner circle. */
+constexpr uint32_t AROUND = 6;
+
+/**
+ * @brief box()'s gas at rest in the annulus 1 <= r <= 2 of AROUND cells around (3D: 0 <= z <= 1), its inner circle
+ *        (3D: cylinder) curved or not, and n heavy spheres released at once from it at speed 1.
+ */
+std::string coarse_annulus(const bool curved, const uint32_t n, const std::string & run) {
+    std::string input = box(0.0, run, HEAVY + "[[particles.injectors]]\nname = \"ring\"\nregion = \"inner\"\ncount = " +
+                                          std::to_string(n) + "\nspeed = 1.0\n", "solid");
+    std::ostringstream mesh;
+    mesh << "[mesh]\ntype = \"annulus\"\nr_inner = 1.0\nr_outer = 2.0\nNtheta = " << AROUND << "\nNr = 2\n"
+         << (N_DIM == 3 ? "Nz = 2\nLz = 1.0\n" : "") << "curved_geometry = " << (curved ? "true" : "false") << "\n"
+         << "[[mesh.curved]]\nzone = \"inner\"\n"
+         << (N_DIM == 3 ? "type = \"cylinder\"\ncenter = [0.0, 0.0, 0.0]\naxis = [0.0, 0.0, 1.0]\nfilled = false\n"
+                        : "type = \"circle\"\ncenter = [0.0, 0.0]\n")
+         << "radius = 1.0\n";
+    for (const std::string zone : {"inner", "outer", "back", "front"}) {
+        if (N_DIM == 3 || zone == "inner" || zone == "outer") {
+            mesh << "[[boundaries]]\nname = \"" << zone << "\"\ntype = \"symmetry\"\n";
+        }
+    }
+    const size_t a = input.find("[mesh]"), b = input.find("[initialize]");
+    return input.replace(a, b - a, mesh.str());
+}
+
+} // namespace
+
+TEST(ParticleInjectionTest, AZoneInjectorOnACurvedBoundaryEntersOnTheCurveAlongItsNormal) {
+    // From the 60-degree faces of a coarse circle (3D: cylinder), released at the start and moved 1e-6 along their
+    // velocities: with curved geometry each particle starts on the circle, uniform in angle within its face, and moves
+    // radially; without it, on the straight face, uniform along it and along the face's normal
+    for (const bool curved : {true, false}) {
+        SCOPED_TRACE(curved ? "curved" : "straight");
+        Solver solver;
+        solver.init(parse_toml(coarse_annulus(curved, 20000, "n_steps = 1\ndt = 1e-6\n")));
+        solver.run();
+        const std::vector<particles::Record> records = solver.get_particles()->gather();
+        ASSERT_EQ(records.size(), 20000u);
+        const double face = 2.0 * PI / AROUND;
+        std::vector<double> within;
+        for (const auto & r : records) {
+            const double theta = std::atan2(r.x[1], r.x[0]) + (r.x[1] < 0.0 ? 2.0 * PI : 0.0);
+            const double k = std::floor(theta / face), mid = (k + 0.5) * face;
+            within.push_back(theta / face - k);
+            const double radius = std::hypot(r.x[0], r.x[1]), speed = std::hypot(r.v[0], r.v[1]);
+            if (N_DIM == 3) {
+                EXPECT_NEAR(r.v[N_DIM - 1], 0.0, ROUND_OFF * speed);
+            }
+            if (curved) {
+                EXPECT_NEAR((r.x[0] * r.v[1] - r.x[1] * r.v[0]) / (radius * speed), 0.0, ROUND_OFF);
+                EXPECT_GE(radius, 1.0 - ROUND_OFF);
+                EXPECT_LE(radius, 1.0 + 2e-6);
+            } else {
+                EXPECT_NEAR(r.v[0] / speed, std::cos(mid), ROUND_OFF);
+                EXPECT_NEAR(r.v[1] / speed, std::sin(mid), ROUND_OFF);
+                EXPECT_NEAR(r.x[0] * std::cos(mid) + r.x[1] * std::sin(mid), std::cos(face / 2.0), 2e-6);
+            }
+        }
+        // Uniform in angle on the circle; uniform along the chord on a straight face
+        const std::function<double(double)> uniform = [](double u) { return std::clamp(u, 0.0, 1.0); };
+        const std::function<double(double)> chord = [&](double u) {
+            return 0.5 + 0.5 * std::tan((std::clamp(u, 0.0, 1.0) - 0.5) * face) / std::tan(face / 2.0);
+        };
+        EXPECT_LT(ks_distance(within, curved ? uniform : chord), ks_critical(within.size()));
+        EXPECT_GT(ks_distance(within, curved ? chord : uniform), ks_critical(within.size()));
+    }
+}
+
+TEST(ParticleInjectionTest, InjectionFromACurvedBoundaryIsBitwiseIndependentOfRanksAndStepGraphs) {
+    const std::string input = coarse_annulus(true, 300, "n_steps = 3\ndt = 0.01\n");
+    std::vector<std::vector<particles::Record>> runs;
+    const auto keep = [&](const Solver & s) { runs.push_back(s.get_particles()->gather()); };
+    if (comm::size() == 1) {
+        expect_matches_serial_with_and_without_step_graphs(input, keep);
+    } else {
+        expect_matches_serial(input, keep);
+    }
+    Solver serial;
+    serial.set_distributed(false);
+    serial.init(parse_toml(input));
+    serial.run();
+    const std::vector<particles::Record> reference = serial.get_particles()->gather();
+    EXPECT_EQ(reference.size(), 300u);
+    for (const auto & run : runs) expect_same_particles(run, reference);
+}
+
+namespace {
+
 /**
  * @brief box() with the inlet's gas at u = 1 but the domain's starting at u_x = y - 0.25, which leaves through the
  *        inlet's faces below y = 0.25.
