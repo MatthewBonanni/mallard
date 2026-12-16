@@ -463,6 +463,12 @@ mallard_target_warnings(MallardApi)
 if(Mallard_ENABLE_LIBRARY)
     add_library(MallardLibrary SHARED io/reader_c_api.cpp)
     target_link_libraries(MallardLibrary PRIVATE MallardApi MallardCommands MallardCore)
+    # Kokkos's CUDA backend calls the driver API (libcuda.so.1). Where only the toolkit's stub stands in for it
+    # (machines without a GPU driver), a program links against the library only with the stub on its own link line.
+    if(Kokkos_ENABLE_CUDA)
+        find_package(CUDAToolkit REQUIRED)
+        target_link_libraries(MallardLibrary INTERFACE CUDA::cuda_driver)
+    endif()
     target_include_directories(MallardLibrary INTERFACE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
                                                         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
     target_compile_features(MallardLibrary INTERFACE cxx_std_17)
