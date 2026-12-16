@@ -507,6 +507,10 @@ class BoundariesData : public Table {
         /** @brief With `scale`: the scales of the data (default: the file's metadata). 2D.
          */
         BoundariesData & reference(const Value & v) { put("reference", v); return *this; }
+        /** @brief Turn the vector and tensor columns into the inlet's frame, as in [`[[initialize.data]]`](#initializedata)
+         *        (default none). 2D.
+         */
+        BoundariesData & rotate(const Value & v) { put("rotate", v); return *this; }
         /** @brief Rescale the data to these scales, as in [`[[initialize.data]]`](#initializedata) (default none). 2D.
          */
         BoundariesData & scale(const BoundariesDataScale & t) { put("scale", t); return *this; }
@@ -579,6 +583,11 @@ class BoundariesPrecursor : public Table {
         /** @brief The directory of the plane files: the plane probe's `file` (required). Required; 3D.
          */
         BoundariesPrecursor & planes(std::string_view v) { put("planes", v); return *this; }
+        /** @brief For records larger than device memory: the planes each device holds at once (at least 4), a window read
+         *        from the files ahead of the run's time; the run is bitwise the same as with the whole record. It must
+         *        hold the planes of a few time steps. Default: the whole record. 3D.
+         */
+        BoundariesPrecursor & resident_planes(const Value & v) { put("resident_planes", v); return *this; }
         /** @brief Turns the planes onto an inlet normal to no axis: the planes' point `q` lands at `R (q - pivot) + pivot +
          *        translate` and their velocity turns by `R`. 2D: an angle in degrees, counterclockwise; 3D: `{axis = [x,
          *        y, z], angle = degrees}` or `{axes = [[...], [...], [...]]}`. 3D.
@@ -710,6 +719,11 @@ class InitializeData : public Table {
         /** @brief (points) Nearest points weighted by inverse distance squared, 1 to 16 (default 1: the nearest). 2D.
          */
         InitializeData & neighbors(const Value & v) { put("neighbors", v); return *this; }
+        /** @brief (tables) Cells read beyond a coordinate column's range, checked at their vertices: `hold` (default), the
+         *        column's end values; `error`, an input error saying how many. The run log shows each coordinate's range
+         *        at the cells and the cells beyond. One of error, hold; 2D.
+         */
+        InitializeData & outside(std::string_view v) { put("outside", v); return *this; }
         /** @brief With `scale`: the scales of the data, e.g. `{length = 0.01, velocity = 30}` (default: the file's
          *        metadata). 2D.
          */
@@ -721,6 +735,12 @@ class InitializeData : public Table {
         InitializeData & region(const Region & t) { put("region", t); return *this; }
         /** @brief region as a value (the name of a region, an inline table). */
         InitializeData & region(const Value & v) { put("region", v); return *this; }
+        /** @brief Turn the vector and tensor columns, after `scale`: 2D an angle in degrees, counterclockwise; 3D `{axis =
+         *        [x, y, z], angle = degrees}` or `{axes = [[...], [...], [...]]}`. A column named with one token `X`, `Y`
+         *        or `Z` (`U_X`, `MEAN_U_Y`) is a vector component, with two (`COV_U_X_U_Y`) a tensor component; every
+         *        component a turned value combines must be read. Default none. 2D.
+         */
+        InitializeData & rotate(const Value & v) { put("rotate", v); return *this; }
         /** @brief Rescale the data to these scales: `length`, `velocity`, `density`, `temperature`, e.g. `{length = 0.02,
          *        velocity = 15}`; each column by its dimension (velocities by the velocity ratio, Reynolds stresses by its
          *        square, pressures as `rho U^2`), so every column needs a unit (`"1"` if dimensionless). Default none. 2D.
@@ -1371,7 +1391,8 @@ class ParticlesInjectors : public Table {
         /** @brief diameter as a value (a region's name, an inline table). */
         ParticlesInjectors & diameter(const Value & v) { put("diameter", v); return *this; }
         /** @brief Direction of their velocity with `speed` (components are *expressions*), default the inward normal on
-         *        boundary zones (required elsewhere).
+         *        boundary zones: the face's, or on curved boundaries the curve's or surface's where each particle enters,
+         *        on it (required elsewhere).
          */
         ParticlesInjectors & direction(const Value & v) { put("direction", v); return *this; }
         /** @brief Times it injects between, default 0 and for ever (`count` and `mass`: `start` only). Time (s), a number
@@ -1634,45 +1655,44 @@ class ParticlesWalls : public Table {
 class StatisticsConditional : public Table {
     public:
         StatisticsConditional() : Table("") {}
-        /** @brief Equal bins of each range: an integer for every variable, or an array of one per variable, 1 to 65536 and
-         *        at most 1048576 in all (default 50).
+        /** @brief `50`; Equal bins of each range: an integer for every variable, or an array of one per variable, 1 to
+         *        65536 and at most 1048576 in all.
          */
         StatisticsConditional & bins(const Value & v) { put("bins", v); return *this; }
-        /** @brief Variables whose conditional mean and variance to keep: any of the `[statistics]` fields, and with
-         *        `particles` the particle's own variables of `on` (default none: the PDF only).
+        /** @brief none (the PDF only); Variables whose conditional mean and variance to keep: any of the `[statistics]`
+         *        fields, and with `particles` the particle's own variables of `on`.
          */
         StatisticsConditional & fields(const Value & v) { put("fields", v); return *this; }
-        /** @brief Output CSV file, default `conditional_<on>.csv` (`conditional_<on>_<on>.csv` for two variables); entries
-         *        need files of their own.
+        /** @brief `conditional_<on>.csv` (`conditional_<on>_<on>.csv` for two variables); Output CSV file; entries need
+         *        files of their own.
          */
         StatisticsConditional & file(std::string_view v) { put("file", v); return *this; }
-        /** @brief Sampling, default those of `[statistics]`.
+        /** @brief those of `[statistics]`; Sampling.
          */
         StatisticsConditional & interval(std::int64_t v) { put("interval", v); return *this; }
-        /** @brief One variable (a PDF) or an array of two (a joint PDF): any of the `[statistics]` fields, and with
-         *        `particles` the particle's own `D_P`, `T_P`, `M_P`, `MDOT_P`, `V_X`, `V_Y`, `V_Z`. Required. Required.
+        /** @brief required; One variable (a PDF) or an array of two (a joint PDF): any of the `[statistics]` fields, and
+         *        with `particles` the particle's own `D_P`, `T_P`, `M_P`, `MDOT_P`, `V_X`, `V_Y`, `V_Z`. Required.
          */
         StatisticsConditional & on(std::string_view v) { put("on", v); return *this; }
-        /** @brief `true`: the samples are the particles, at the fields of their cells, instead of the cells (default
-         *        `false`).
+        /** @brief `false`; `true`: the samples are the particles, at the fields of their cells, instead of the cells.
          */
         StatisticsConditional & particles(bool v) { put("particles", v); return *this; }
-        /** @brief `[low, high]` of the variable (`[[low, high], [low, high]]` for two), in its units; default `[0.0, 1.0]`
-         *        for `MIXTURE_FRACTION`, `PROGRESS_VARIABLE` and `C_NORM`, required for other variables. The upper end
-         *        falls in the last bin.
+        /** @brief `[0.0, 1.0]` for `MIXTURE_FRACTION`, `PROGRESS_VARIABLE` and `C_NORM`, else required; `[low, high]` of
+         *        the variable (`[[low, high], [low, high]]` for two), in its units. The upper end falls in the last bin.
          */
         StatisticsConditional & range(const Value & v) { put("range", v); return *this; }
-        /** @brief A region of the mesh's dimension, its name, or a region of the mesh: each cell weighted by its fraction
-         *        in it (default the whole mesh).
+        /** @brief the whole mesh; A region of the mesh's dimension, its name, or a region of the mesh: each cell weighted
+         *        by its fraction in it.
          */
         StatisticsConditional & region(const Region & t) { put("region", t); return *this; }
         /** @brief region as a value (the name of a region, an inline table). */
         StatisticsConditional & region(const Value & v) { put("region", v); return *this; }
-        /** @brief Sampling, default those of `[statistics]`. Time (s), a number in SI units or a quantity with its unit.
+        /** @brief those of `[statistics]`; Sampling. Time (s), a number in SI units or a quantity with its unit.
          */
         StatisticsConditional & t_start(Quantity v) { put("t_start", v); return *this; }
-        /** @brief `"volume"` (default) or `"mass"`: density-weighted (Favre) PDFs and moments; with `particles`, `"number"`
-         *        (default: the particles of each parcel) or `"mass"` (their mass). One of mass, number, volume.
+        /** @brief `"volume"`; `"number"` with `particles`; `"volume"` or `"mass"`: density-weighted (Favre) PDFs and
+         *        moments; with `particles`, `"number"` (the particles of each parcel) or `"mass"` (their mass). One of
+         *        mass, number, volume.
          */
         StatisticsConditional & weight(std::string_view v) { put("weight", v); return *this; }
 };
@@ -1682,26 +1702,26 @@ class StatisticsConditional : public Table {
 class StatisticsConvergence : public Table {
     public:
         StatisticsConvergence() : Table("statistics.convergence") {}
-        /** @brief Batches of the batch means (at least 2), default 20.
+        /** @brief `20`; Batches of the batch means (at least 2).
          */
         StatisticsConvergence & batches(std::int64_t v) { put("batches", v); return *this; }
-        /** @brief Confidence of the intervals, default 0.95.
+        /** @brief `0.95`; Confidence of the intervals.
          */
         StatisticsConvergence & confidence(double v) { put("confidence", v); return *this; }
-        /** @brief Output CSV (`step, t` and the values, with units), default `convergence.csv`.
+        /** @brief `convergence.csv`; Output CSV (`step, t` and the values, with units).
          */
         StatisticsConvergence & file(std::string_view v) { put("file", v); return *this; }
-        /** @brief Samples of a signal before MSER-5 is tried (at least 10), default 100.
+        /** @brief `100`; Samples of a signal before MSER-5 is tried (at least 10).
          */
         StatisticsConvergence & min_samples(std::int64_t v) { put("min_samples", v); return *this; }
-        /** @brief Monitored values, named as in `[[triggers]]`: `integrals_<column>`, `forces_<zone>_<column>`,
-         *        `<probe>_<REDUCTION>_<variable>`, `<probe>_<variable>`. Required. Required.
+        /** @brief required; Monitored values, named as in `[[triggers]]`: `integrals_<column>`, `forces_<zone>_<column>`,
+         *        `<probe>_<REDUCTION>_<variable>`, `<probe>_<variable>`. Required.
          */
         StatisticsConvergence & signals(const Value & v) { put("signals", v); return *this; }
-        /** @brief Relative half width of every mean at which the run is converged (adds `CONVERGED`), default none.
+        /** @brief none; Relative half width of every mean at which the run is converged (adds `CONVERGED`).
          */
         StatisticsConvergence & tolerance(double v) { put("tolerance", v); return *this; }
-        /** @brief Also of every variance (needs `tolerance`), default none.
+        /** @brief none; Also of every variance (needs `tolerance`).
          */
         StatisticsConvergence & variance_tolerance(double v) { put("variance_tolerance", v); return *this; }
 };
@@ -1711,37 +1731,34 @@ class StatisticsConvergence : public Table {
 class StatisticsPhase : public Table {
     public:
         StatisticsPhase() : Table("statistics.phase") {}
-        /** @brief Number of phase bins (required). Required; 2D.
+        /** @brief required; Number of phase bins. Required; 2D.
          */
         StatisticsPhase & bins(std::int64_t v) { put("bins", v); return *this; }
-        /** @brief Variables to average: any of the `[statistics]` fields. 2D.
+        /** @brief none; Variables to average: any of the `[statistics]` fields. 2D.
          */
         StatisticsPhase & fields(const Value & v) { put("fields", v); return *this; }
-        /** @brief Sampling, default those of `[statistics]`. 2D.
+        /** @brief those of `[statistics]`; Sampling. 2D.
          */
         StatisticsPhase & interval(std::int64_t v) { put("interval", v); return *this; }
-        /** @brief The trigger point `[x, y(, z)]`, its variable and the level of its upward crossings (default 0). Velocity
-         *        (m s^-1), a number in SI units or a quantity with its unit; 2D.
+        /** @brief `0`; Level of those crossings. Velocity (m s^-1), a number in SI units or a quantity with its unit; 2D.
          */
         StatisticsPhase & level(Quantity v) { put("level", v); return *this; }
-        /** @brief A fixed period, phase 0 at `t_reference` (default 0), or. Time (s), a number in SI units or a quantity
-         *        with its unit; required; 2D.
+        /** @brief required without `probe`; A fixed period. Time (s), a number in SI units or a quantity with its unit;
+         *        required; 2D.
          */
         StatisticsPhase & period(Quantity v) { put("period", v); return *this; }
-        /** @brief The trigger point `[x, y(, z)]`, its variable and the level of its upward crossings (default 0). Length
-         *        (m), a number in SI units or a quantity with its unit; required; 2D.
+        /** @brief required without `period`; The trigger point `[x, y(, z)]`, located like a probe point. Length (m), a
+         *        number in SI units or a quantity with its unit; required; 2D.
          */
         StatisticsPhase & probe(const std::vector<Quantity> & v) { put("probe", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
-        /** @brief A fixed period, phase 0 at `t_reference` (default 0), or. Time (s), a number in SI units or a quantity
-         *        with its unit; 2D.
+        /** @brief `0`; Time of phase 0, with `period`. Time (s), a number in SI units or a quantity with its unit; 2D.
          */
         StatisticsPhase & t_reference(Quantity v) { put("t_reference", v); return *this; }
-        /** @brief Sampling, default those of `[statistics]`. Time (s), a number in SI units or a quantity with its unit;
-         *        2D.
+        /** @brief those of `[statistics]`; Sampling. Time (s), a number in SI units or a quantity with its unit; 2D.
          */
         StatisticsPhase & t_start(Quantity v) { put("t_start", v); return *this; }
-        /** @brief The trigger point `[x, y(, z)]`, its variable and the level of its upward crossings (default 0).
-         *        Required; 2D.
+        /** @brief required with `probe`; Variable at `probe` whose upward crossings of `level` start each cycle. Required;
+         *        2D.
          */
         StatisticsPhase & variable(std::string_view v) { put("variable", v); return *this; }
 };
@@ -1751,28 +1768,27 @@ class StatisticsPhase : public Table {
 class StatisticsSpectra : public Table {
     public:
         StatisticsSpectra() : Table("statistics.spectra") {}
-        /** @brief `true` (default): running time averages, written to `file` with the other output (`[[write_data]]`) and
-         *        at the end, and carried by restart files; `false`: each sample's spectra, written to `<file
-         *        stem>_<step>.csv` (e.g. the instantaneous spectra of decaying turbulence). 2D.
+        /** @brief `true`; `true`: running time averages, written to `file` with the other output (`[[write_data]]`) and at
+         *        the end, and carried by restart files; `false`: each sample's spectra, written to `<file
+         *        stem>_<step>.csv`. 2D.
          */
         StatisticsSpectra & average(bool v) { put("average", v); return *this; }
-        /** @brief Homogeneous directions, default all periodic directions of the mesh. 2D.
+        /** @brief every periodic direction of the mesh; Homogeneous directions. 2D.
          */
         StatisticsSpectra & directions(const Value & v) { put("directions", v); return *this; }
-        /** @brief Variables whose spectra (autospectra) to keep: any of the `[statistics]` fields. 2D.
+        /** @brief none; Variables whose autospectra to keep: any of the `[statistics]` fields. 2D.
          */
         StatisticsSpectra & fields(const Value & v) { put("fields", v); return *this; }
-        /** @brief Output file, default `spectra.csv` (`spectra/spectra.csv` with `average = false`). 2D.
+        /** @brief `spectra.csv`; Output file (`spectra/spectra.csv` with `average = false`). 2D.
          */
         StatisticsSpectra & file(std::string_view v) { put("file", v); return *this; }
-        /** @brief Sampling, default those of `[statistics]`. 2D.
+        /** @brief those of `[statistics]`; Sampling. 2D.
          */
         StatisticsSpectra & interval(std::int64_t v) { put("interval", v); return *this; }
-        /** @brief Pairs `"A*B"` whose cross spectra (co-spectra) and cross correlations to keep. 2D.
+        /** @brief none; Pairs `"A*B"` whose cross spectra (co-spectra) and cross correlations to keep. 2D.
          */
         StatisticsSpectra & products(const Value & v) { put("products", v); return *this; }
-        /** @brief Sampling, default those of `[statistics]`. Time (s), a number in SI units or a quantity with its unit;
-         *        2D.
+        /** @brief those of `[statistics]`; Sampling. Time (s), a number in SI units or a quantity with its unit; 2D.
          */
         StatisticsSpectra & t_start(Quantity v) { put("t_start", v); return *this; }
 };
@@ -2127,6 +2143,11 @@ class Initialize : public Table {
         /** @brief `constant`: `p` and `T`; `analytical`: exactly two of the three, as expressions in `x`, `y`, `z`.
          */
         Initialize & rho(const Value & v) { put("rho", v); return *this; }
+        /** @brief `file` (default): the run continues from the file's step and time; `zero`: it starts at step 0 and t = 0,
+         *        as a new run, with the file's state but not its averages, maxima or the clocks of its statistics, probes
+         *        and triggers. One of file, zero.
+         */
+        Initialize & time(std::string_view v) { put("time", v); return *this; }
         /** @brief A key of the input.
          */
         Initialize & turbulence(const InitializeTurbulence & t) { put("turbulence", t); return *this; }
@@ -2496,9 +2517,9 @@ class Parallel : public Table {
          *        for bit. One of mpi, nccl; 2D.
          */
         Parallel & halo_exchange(std::string_view v) { put("halo_exchange", v); return *this; }
-        /** @brief The cost of a particle relative to a cell in the partition of a run that restarts from a file with
-         *        particles (default `0.1`, measured on CPUs: a particle's drag, walk and migration cost a tenth of a
-         *        cell's step): each particle adds this many cells' weight to its cell, up to 1/32 of the average rank's
+        /** @brief The cost of a particle relative to a cell in the partition (default `0.1`, measured on CPUs: a particle's
+         *        drag, walk and migration cost a tenth of a cell's step): each particle the run starts with (a restart or
+         *        remap file's, else the seeds) adds this many cells' weight to its cell, up to 1/32 of the average rank's
          *        weight, so that a dense spray spreads over the ranks; `0` weighs cells alone. Results are the same bit
          *        for bit (details). 2D.
          */
@@ -2568,8 +2589,9 @@ class Particles : public Table {
          */
         Particles & fluxes(const std::vector<ParticlesFluxes> & items) { for (std::size_t i = 0; i < items.size(); i++) put("fluxes" "[" + std::to_string(i) + "]", items[i]); return *this; }
         /** @brief Forces besides drag and gravity (`"solid"`): any of `"pressure_gradient"` (in place of the buoyancy),
-         *        `"added_mass"`, `"saffman_lift"`, `"thermophoresis"`, default none. One of added_mass, pressure_gradient,
-         *        saffman_lift, thermophoresis.
+         *        `"added_mass"`, `"saffman_lift"`, `"basset_history"` (the history force; not for droplets yet),
+         *        `"thermophoresis"`, default none. All but `"basset_history"` are cheap; `mallard list keys particles`
+         *        rates each. One of added_mass, basset_history, pressure_gradient, saffman_lift, thermophoresis.
          */
         Particles & forces(const Value & v) { put("forces", v); return *this; }
         /** @brief Gravity on the particles (`"solid"`), default `[source] gravity`, else none. Acceleration (m s^-2), a
@@ -2842,7 +2864,8 @@ class Probes : public Table {
         Probes & name(std::string_view v) { put("name", v); return *this; }
         /** @brief Transform of the geometry, as for regions: scaled (a factor, or one per axis), then rotated (2D: `rotate
          *        = <degrees>`; 3D: `rotate = {axis = [x, y, z], angle = <degrees>}` or `{axes = [[...], [...], [...]]}`),
-         *        both about `pivot` (default the origin), then translated.
+         *        both about `pivot` (default the origin), then translated. The `translate` components and the `rotate`
+         *        angle of points and curves may be expressions of `t`: the probe moves.
          */
         Probes & pivot(const Value & v) { put("pivot", v); return *this; }
         /** @brief (`point`, `cut_plane`, or without `type`) The point [m].
@@ -2871,7 +2894,8 @@ class Probes : public Table {
         Probes & region(const Value & v) { put("region", v); return *this; }
         /** @brief Transform of the geometry, as for regions: scaled (a factor, or one per axis), then rotated (2D: `rotate
          *        = <degrees>`; 3D: `rotate = {axis = [x, y, z], angle = <degrees>}` or `{axes = [[...], [...], [...]]}`),
-         *        both about `pivot` (default the origin), then translated.
+         *        both about `pivot` (default the origin), then translated. The `translate` components and the `rotate`
+         *        angle of points and curves may be expressions of `t`: the probe moves.
          */
         Probes & rotate(const Value & v) { put("rotate", v); return *this; }
         /** @brief `false` writes only the reductions (default `true`).
@@ -2884,7 +2908,8 @@ class Probes : public Table {
         Probes & sampling(std::string_view v) { put("sampling", v); return *this; }
         /** @brief Transform of the geometry, as for regions: scaled (a factor, or one per axis), then rotated (2D: `rotate
          *        = <degrees>`; 3D: `rotate = {axis = [x, y, z], angle = <degrees>}` or `{axes = [[...], [...], [...]]}`),
-         *        both about `pivot` (default the origin), then translated.
+         *        both about `pivot` (default the origin), then translated. The `translate` components and the `rotate`
+         *        angle of points and curves may be expressions of `t`: the probe moves.
          */
         Probes & scale(const Value & v) { put("scale", v); return *this; }
         /** @brief Time spectra of the samples or reductions (table below); default none.
@@ -2900,7 +2925,8 @@ class Probes : public Table {
         Probes & time_interval(Quantity v) { put("time_interval", v); return *this; }
         /** @brief Transform of the geometry, as for regions: scaled (a factor, or one per axis), then rotated (2D: `rotate
          *        = <degrees>`; 3D: `rotate = {axis = [x, y, z], angle = <degrees>}` or `{axes = [[...], [...], [...]]}`),
-         *        both about `pivot` (default the origin), then translated.
+         *        both about `pivot` (default the origin), then translated. The `translate` components and the `rotate`
+         *        angle of points and curves may be expressions of `t`: the probe moves.
          */
         Probes & translate(const Value & v) { put("translate", v); return *this; }
         /** @brief `point`, `points`, `line`, `polyline`, `circle`, `arc`, `curve`, `cut_plane`, `plane`, and in 3D
@@ -3111,15 +3137,15 @@ class Sponges : public Table {
 class Statistics : public Table {
     public:
         Statistics() : Table("statistics") {}
-        /** @brief Confidence intervals of the averages by batch means: the duration of a batch (time), at least 10
-         *        integrated autocorrelation times; default none (no intervals). Time (s), a number in SI units or a
-         *        quantity with its unit.
+        /** @brief none; Duration of a batch (time), at least 10 integrated autocorrelation times: adds the confidence
+         *        intervals `CI_MEAN_<A>` and `CI_COV_<A>_<B>` by batch means. Time (s), a number in SI units or a quantity
+         *        with its unit.
          */
         Statistics & batch(Quantity v) { put("batch", v); return *this; }
         /** @brief Default [].
          */
         Statistics & conditional(const std::vector<StatisticsConditional> & items) { for (std::size_t i = 0; i < items.size(); i++) put("conditional" "[" + std::to_string(i) + "]", items[i]); return *this; }
-        /** @brief Confidence of those intervals, default 0.95 (with `batch`). 2D.
+        /** @brief `0.95`; Confidence of those intervals (with `batch`). 2D.
          */
         Statistics & confidence(double v) { put("confidence", v); return *this; }
         /** @brief A key of the input.
@@ -3127,15 +3153,15 @@ class Statistics : public Table {
         Statistics & convergence(const StatisticsConvergence & t) { put("convergence", t); return *this; }
         /** @brief convergence as a value (a region's name, an inline table). */
         Statistics & convergence(const Value & v) { put("convergence", v); return *this; }
-        /** @brief Variables to average: `RHO`, `U_X`, `U_Y`, (3D) `U_Z`, `P`, `T`, `H`, the conserved `RHOU_X`, `RHOU_Y`,
-         *        (3D) `RHOU_Z`, `RHOE`, for mixtures `Y_<species>` and `RHOY_<species>`, with `[chemistry]` the heat
-         *        release rate `HRR` and the mass production rates `OMEGA_<species>` (evaluated at each sample from the
-         *        state), and the derived fields of the derived and mixture groups of `mallard list fields` (`MACH`, `P0`,
-         *        `ENSTROPHY`, `MIXTURE_FRACTION`, ...), computed at each sample as `[[write_data]]` writes them, with the
-         *        `[output]` input they need.
+        /** @brief none; Variables to average: `RHO`, `U_X`, `U_Y`, (3D) `U_Z`, `P`, `T`, `H`, the conserved `RHOU_X`,
+         *        `RHOU_Y`, (3D) `RHOU_Z`, `RHOE`, for mixtures `Y_<species>` and `RHOY_<species>`, with `[chemistry]` the
+         *        heat release rate `HRR` and the mass production rates `OMEGA_<species>`, and the derived fields of the
+         *        derived and mixture groups of `mallard list fields` (`MACH`, `P0`, `ENSTROPHY`, `MIXTURE_FRACTION`, ...),
+         *        with the `[output]` input they need. May be left out when a table below or a probe with `average = true`
+         *        is given.
          */
         Statistics & fields(const Value & v) { put("fields", v); return *this; }
-        /** @brief Every this many steps, default 1.
+        /** @brief `1`; Sample every this many steps, weighted by the time since the previous sample.
          */
         Statistics & interval(std::int64_t v) { put("interval", v); return *this; }
         /** @brief A key of the input.
@@ -3143,12 +3169,12 @@ class Statistics : public Table {
         Statistics & phase(const StatisticsPhase & t) { put("phase", t); return *this; }
         /** @brief phase as a value (a region's name, an inline table). */
         Statistics & phase(const Value & v) { put("phase", v); return *this; }
-        /** @brief Pairs `"A*B"` of those variables (e.g. `"U_X*U_X"`, `"U_X*U_Y"`, `"T*T"`, `"P*MACH"`) whose covariance to
-         *        keep; their means are kept too.
+        /** @brief none; Pairs `"A*B"` of those variables (e.g. `"U_X*U_Y"`, `"T*T"`) whose covariance to keep; their means
+         *        are kept too.
          */
         Statistics & products(const Value & v) { put("products", v); return *this; }
-        /** @brief `true` starts the averages afresh on a restart instead of continuing those of the restart file (default
-         *        `false`).
+        /** @brief `false`; `true`: start the averages, and those of the tables below, afresh on a restart instead of
+         *        continuing the restart file's.
          */
         Statistics & reset(bool v) { put("reset", v); return *this; }
         /** @brief A key of the input.
@@ -3156,8 +3182,8 @@ class Statistics : public Table {
         Statistics & spectra(const StatisticsSpectra & t) { put("spectra", t); return *this; }
         /** @brief spectra as a value (a region's name, an inline table). */
         Statistics & spectra(const Value & v) { put("spectra", v); return *this; }
-        /** @brief Start time, default 0; a trigger with `"start statistics"` starts them instead. Time (s), a number in SI
-         *        units or a quantity with its unit.
+        /** @brief `0`; Start time; a trigger with `"start statistics"` starts them instead. Time (s), a number in SI units
+         *        or a quantity with its unit.
          */
         Statistics & t_start(Quantity v) { put("t_start", v); return *this; }
 };
