@@ -612,6 +612,7 @@ void Solver::calc_rhs_mixture(State state, State rhs_state, rtype t_stage, rtype
                 double_flux ? face_energy_1 : Kokkos::View<rtype *>()};
             if (polynomial_viscous) {
                 functor.point_gradients = dynamic_cast<const TENO &>(*face_reconstruction).face_point_gradients;
+                functor.fitted_walls = dynamic_cast<const TENO &>(*face_reconstruction).fitted_walls;
                 functor.quad_weights = face_reconstruction->quadrature_face.weights;
                 functor.face_weights = flux_weights;
                 if (axisymmetric) functor.planar_area = mesh->face_area;

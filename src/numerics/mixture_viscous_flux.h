@@ -274,6 +274,7 @@ struct MixtureViscousFluxFunctor {
     Kokkos::View<rtype *> quad_weights = {};
     FaceWeights<> face_weights = {};
     Kokkos::View<rtype *> planar_area = {};  // axisymmetric: the faces' planar lengths, as face_weights carry r
+    Kokkos::View<uint8_t *> fitted_walls = {};  // (face): 1 on wall faces whose cell has a wall fit (TENO::wall_fits)
     rtype jump_damping = 4.0_r / 3.0_r;
 
     static constexpr uint8_t NQ = N_DIM + 1;  // [u, T]
@@ -396,6 +397,11 @@ struct MixtureViscousFluxFunctor {
         if (point_gradients.on() && cells_of_face(i_face, 1) >= 0 && point_gradients.usable(i_face, 0) &&
             point_gradients.usable(i_face, 1)) {
             polynomial_flux(i_face, out);
+            return;
+        }
+        if (point_gradients.on() && cells_of_face(i_face, 1) < 0 && fitted_walls.extent(0) > 0 &&
+            fitted_walls(i_face) && point_gradients.usable(i_face, 0)) {
+            polynomial_wall_flux(i_face, out);
             return;
         }
         rtype n[N_DIM], n_vec[N_DIM];
@@ -562,6 +568,96 @@ struct MixtureViscousFluxFunctor {
         out.energy(A, energy);
     }
 
+    KOKKOS_INLINE_FUNCTION
+    uint8_t n_points() const {
+        if constexpr (N_DIM == 2) {
+            return static_cast<uint8_t>(quad_weights.extent(0));
+        } else {
+            return static_cast<uint8_t>(face_weights.extent(1));
+        }
+    }
+
+    /**
+     * @brief The weight w of point q of face i_face in the mean over the face (the weights sum to 1;
+     *        axisymmetric, they carry r and the mean is over the revolved face), and its radius r; false for
+     *        points without weight.
+     */
+    KOKKOS_INLINE_FUNCTION
+    bool point_weight(const uint32_t i_face, const uint8_t q, double & w, rtype & r) const {
+        const double scale = axisymmetric ? 0.5 * static_cast<double>(planar_area(i_face) / face_area(i_face)) : 0.5;
+        rtype w_q;
+        r = 0.0_r;
+        if constexpr (N_DIM == 2) {
+            w_q = face_weights.extent(0) ? face_weights(i_face, q) : quad_weights(q);
+            if (axisymmetric) {
+                // Weights r_q w_q (Solver::init_axisymmetric_weights), zero on the axis
+                if (w_q == 0.0_r) return false;
+                r = w_q / quad_weights(q);
+            }
+        } else {
+            w_q = face_weights(i_face, q);
+            if (w_q == 0.0_r) return false;
+        }
+        w = scale * static_cast<double>(w_q);
+        return true;
+    }
+
+    /**
+     * @brief The fluxes of wall face i_face whose cell has a wall fit, as flux(): at each quadrature point
+     *        the fit's gradients of u and T plus the jumps from its values to the wall's (the velocity, and
+     *        the temperature of isothermal walls) over twice the distance of the cell center from the wall,
+     *        by jump_damping, with the transport coefficients of the point's T and composition, as
+     *        ViscousFluxFunctor::polynomial_wall_flux; no species cross the wall.
+     */
+    template <typename Out>
+    KOKKOS_INLINE_FUNCTION
+    void polynomial_wall_flux(const uint32_t i_face, const Out & out) const {
+        const int32_t c0 = cells_of_face(i_face, 0);
+        const BoundaryCondition & bc = boundaries.bcs(boundaries.face_bc(i_face));
+        rtype n[N_DIM], n_vec[N_DIM];
+        FOR_I_DIM n_vec[i] = normals(i_face, i);
+        unit<N_DIM>(n_vec, n);
+        rtype dn = 0.0_r;
+        FOR_I_DIM dn += (face_coords(i_face, i) - cell_coords(c0, i)) * n[i];
+        const rtype inv_d = jump_damping / (2.0_r * Kokkos::fabs(dn));
+        const bool isothermal = bc.type == BoundaryType::WALL_ISOTHERMAL;
+        const rtype molecular = sgs_only ? 0.0_r : 1.0_r;
+        rtype traction[N_DIM] = {}, energy = 0.0_r;
+        for (uint8_t q = 0; q < n_points(); q++) {
+            double w;
+            rtype r;
+            if (!point_weight(i_face, q, w, r)) continue;
+            rtype qa[NQ], g_f[NQ][N_DIM], q_f[NQ];
+            point_gradients.load(i_face, q, 0, qa, g_f);
+            FOR_I_DIM q_f[i] = bc.data[1 + i];
+            q_f[N_DIM] = isothermal ? bc.data[0] : qa[N_DIM];
+            for (uint8_t k = 0; k < (isothermal ? NQ : N_DIM); k++) {
+                const rtype jump = (q_f[k] - qa[k]) * inv_d;
+                FOR_I_DIM g_f[k][i] += jump * n[i];
+            }
+            // y_k = X_k W_k, the mass fractions up to the factor the mixing rules divide out
+            auto y = [&](const uint32_t k) {
+                return static_cast<double>(point_gradients.at(i_face, q, 0, FacePointGradients::species(k))) *
+                       gas.transport.W(k);
+            };
+            const double T = static_cast<double>(q_f[N_DIM]);
+            const rtype mu = molecular * static_cast<rtype>(gas.transport.viscosity(T, y));
+            rtype tau_n[N_DIM];
+            viscous_traction(mu, g_f, n, tau_n, axisymmetric ? hoop_divergence(r, q_f, g_f) : 0.0_r);
+            const rtype w_r = static_cast<rtype>(w);
+            FOR_I_DIM traction[i] += w_r * tau_n[i];
+            energy += w_r * dot<N_DIM>(q_f, tau_n);
+            if (isothermal) {
+                const rtype lambda = molecular * static_cast<rtype>(gas.transport.conductivity(T, y));
+                energy += w_r * lambda * dot<N_DIM>(g_f[N_DIM], n);
+            }
+        }
+        const rtype A = face_area(i_face);
+        FOR_I_DIM out.momentum(i, A, traction[i]);
+        if (bc.type == BoundaryType::WALL_HEAT_FLUX) energy += molecular * bc.data[N_DIM + 1];
+        out.energy(A, energy);
+    }
+
     /**
      * @brief The fluxes of interior face i_face between two cells with
      *        polynomials, as flux(): their means over the face's quadrature
@@ -591,32 +687,14 @@ struct MixtureViscousFluxFunctor {
             dX_dn = static_cast<double>(0.5_r * (ga + gb) + (Xb - Xa) * inv_d);
             return 0.5 * (static_cast<double>(Xa) + static_cast<double>(Xb));
         };
-        uint8_t n_quad;
-        if constexpr (N_DIM == 2) {
-            n_quad = static_cast<uint8_t>(quad_weights.extent(0));
-        } else {
-            n_quad = static_cast<uint8_t>(face_weights.extent(1));
-        }
-        // Each point's weight in the mean over the face (the weights sum to 2; axisymmetric, they carry r and
-        // the mean is over the revolved face), its T and d ln T / dn, and sum_k c_k dX_k/dn and sum_k X_k W_k
+        const uint8_t n_quad = n_points();
+        // Each point's weight (point_weight), its T and d ln T / dn, and sum_k c_k dX_k/dn and sum_k X_k W_k
         // of the species fluxes
         double w[MAX_Q] = {}, T[MAX_Q] = {}, dlnT_dn[MAX_Q] = {}, correction[MAX_Q] = {}, molar_mass[MAX_Q] = {};
         rtype traction[N_DIM] = {}, energy = 0.0_r;
-        const double scale = axisymmetric ? 0.5 * static_cast<double>(planar_area(i_face) / face_area(i_face)) : 0.5;
         for (uint8_t q = 0; q < n_quad; q++) {
-            rtype w_q, r = 0.0_r;
-            if constexpr (N_DIM == 2) {
-                w_q = face_weights.extent(0) ? face_weights(i_face, q) : quad_weights(q);
-                if (axisymmetric) {
-                    // Weights r_q w_q (Solver::init_axisymmetric_weights), zero on the axis
-                    if (w_q == 0.0_r) continue;
-                    r = w_q / quad_weights(q);
-                }
-            } else {
-                w_q = face_weights(i_face, q);
-                if (w_q == 0.0_r) continue;
-            }
-            w[q] = scale * static_cast<double>(w_q);
+            rtype r;
+            if (!point_weight(i_face, q, w[q], r)) continue;
             rtype qa[NQ], ga[NQ][N_DIM], qb[NQ], gb[NQ][N_DIM], q_f[NQ], g_f[NQ][N_DIM];
             point_gradients.load(i_face, q, 0, qa, ga);
             point_gradients.load(i_face, q, 1, qb, gb);

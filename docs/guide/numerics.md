@@ -413,8 +413,17 @@ stencils, and at each face point the temperature `T = p / (rho R)` and the
 mole fractions `X_k = Y_k W / W_k` follow from them with their gradients, so
 the species diffusion, Soret and enthalpy fluxes and the heat flux converge at
 the same order as the viscous stress. The transport coefficients stay the
-means of the two cells'. Walls of mixtures keep least squares (the wall fits
-above are for a single gas), as do flamelet gases, which Mallard rejects.
+means of the two cells'. Flamelet gases are rejected.
+
+Walls of mixtures take wall fits too. The fits are of the density, the
+velocity and `rho T = p / R`, rather than of the conservative variables,
+with each stencil cell's `R` taken at that cell's composition. The velocity,
+and the temperature at isothermal walls, take the wall's values at its
+points. Adiabatic walls fit `T` itself with a zero normal derivative at the
+wall, and so are the mass fractions, because no species diffuse into a
+non-catalytic wall. The wall faces then take the fit's gradients, and
+their viscosity and conductivity come from each point's temperature and
+composition rather than from the cell's.
 
 In axisymmetric runs the polynomials are fitted to the r-weighted cell
 averages, the face fluxes are integrated with the weights `r w_q` of the
@@ -424,7 +433,7 @@ viscous fluxes converge at the same order as in planar runs, up to the axis.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `viscous_gradients` | `"least_squares"` | `reconstruction`: viscous and species diffusion face gradients from the TENO polynomials, and at single-gas walls from one-sided fits (TENO4 or higher, no flamelet gases); with `[les]` the models take the same gradients ([LES guide](les.md#gradients-of-the-reconstruction)) |
+| `viscous_gradients` | `"least_squares"` | `reconstruction`: viscous and species diffusion face gradients from the TENO polynomials, and at walls from one-sided fits (TENO4 or higher, no flamelet gases); with `[les]` the models take the same gradients ([LES guide](les.md#gradients-of-the-reconstruction)) |
 
 Two convergence studies on periodic boxes of every cell type
 (`tools/docs/viscous_gradients.py`) compare the two paths against their design

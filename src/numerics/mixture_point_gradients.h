@@ -28,6 +28,9 @@
  *        R = R_u sum_k Y_k / W_k, T = p / (rho R) and
  *        grad T = T (grad p / p - grad rho / rho - grad R / R) in place of p,
  *        X_k = Y_k W / W_k and dX_k/dn along the face's unit normal.
+ *        Cells with a wall fit (TENO::wall_fits) hold its T already, and
+ *        take the mass fractions' fit whose normal derivatives vanish at the
+ *        wall in place of their central polynomials.
  */
 template <uint8_t DEG>
 struct MixturePointGradientsFunctor {
@@ -38,6 +41,18 @@ struct MixturePointGradientsFunctor {
     FacePointGradients point_gradients;
     chemistry::ThermoTable<> thermo;
     Kokkos::View<rtype *[N_DIM]> normals;
+    teno::WallFits wall_fits = {};
+
+    /** @brief The coefficients a of scalar j of wall fit k of cell c, as TENOScalarValues::large_coefficients. */
+    KOKKOS_INLINE_FUNCTION
+    void fit_coefficients(const uint32_t k, const uint32_t c, const uint32_t j, rtype * a) const {
+        const rtype S_c = values.scalars(c, j);
+        for (uint8_t l = 0; l < NK; l++) a[l] = 0.0_r;
+        for (uint16_t s = 0; s < wall_fits.size(k); s++) {
+            const rtype dS = values.scalars(wall_fits.entries(k, s), j) - S_c;
+            for (uint8_t l = 0; l < NK; l++) a[l] = fmadd(wall_fits.neumann_pinv(k, l, s), dS, a[l]);
+        }
+    }
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t c) const {
@@ -52,12 +67,19 @@ struct MixturePointGradientsFunctor {
         factor[0] = 1.0_r;
         for (uint8_t d = 1; d <= DEG; d++) factor[d] = factor[d - 1] / values.scale(c);
         const rtype theta = values.theta.extent(0) ? values.theta(c) : 1.0_r;
+        const int32_t fit = c < wall_fits.of_cell.extent(0) ? wall_fits.of_cell(c) : -1;
         // sum_k Y_k / W_k and its gradient at each point
         rtype sum[teno::MAX_FACES][teno::MAX_FACE_QUAD] = {}, d_sum[teno::MAX_FACES][teno::MAX_FACE_QUAD][N_DIM] = {};
         for (uint32_t k0 = 0; k0 < ns; k0 += N_CONSERVATIVE) {
             const uint32_t n = ns - k0 < N_CONSERVATIVE ? ns - k0 : N_CONSERVATIVE;
             rtype a[N_CONSERVATIVE][NK] = {};
-            for (uint32_t i = 0; i < n; i++) values.large_coefficients(c, k0 + i, a[i]);
+            for (uint32_t i = 0; i < n; i++) {
+                if (fit >= 0) {
+                    fit_coefficients(static_cast<uint32_t>(fit), c, k0 + i, a[i]);
+                } else {
+                    values.large_coefficients(c, k0 + i, a[i]);
+                }
+            }
             for (uint8_t k = 0; k < n_faces; k++) {
                 const uint32_t f = values.faces_of_cell(f_begin + k);
                 const uint8_t side = side_of(f);
@@ -98,16 +120,18 @@ struct MixturePointGradientsFunctor {
             for (uint8_t q = 0; q < n_quad; q++) {
                 rtype p_q[N_DIM];
                 if (!values.face_point(f, q, c, nodes, p_q)) continue;
-                rtype v[NQ], g[NQ][N_DIM], d_rho[N_DIM];
-                point_gradients.load(f, q, side, v, g);
-                const rtype rho = point_gradients.at(f, q, side, FacePointGradients::DENSITY);
-                FOR_I_DIM d_rho[i] = point_gradients.at(f, q, side, FacePointGradients::DENSITY + 1 + i);
-                const rtype p = v[N_DIM];
-                const rtype R = static_cast<rtype>(chemistry::GAS_CONSTANT) * sum[k][q];
-                const rtype T = p / (rho * R);
-                v[N_DIM] = T;
-                FOR_I_DIM g[N_DIM][i] = T * (g[N_DIM][i] / p - d_rho[i] / rho - d_sum[k][q][i] / sum[k][q]);
-                point_gradients.store(f, q, side, v, g);
+                if (fit < 0) {
+                    rtype v[NQ], g[NQ][N_DIM], d_rho[N_DIM];
+                    point_gradients.load(f, q, side, v, g);
+                    const rtype rho = point_gradients.at(f, q, side, FacePointGradients::DENSITY);
+                    FOR_I_DIM d_rho[i] = point_gradients.at(f, q, side, FacePointGradients::DENSITY + 1 + i);
+                    const rtype p = v[N_DIM];
+                    const rtype R = static_cast<rtype>(chemistry::GAS_CONSTANT) * sum[k][q];
+                    const rtype T = p / (rho * R);
+                    v[N_DIM] = T;
+                    FOR_I_DIM g[N_DIM][i] = T * (g[N_DIM][i] / p - d_rho[i] / rho - d_sum[k][q][i] / sum[k][q]);
+                    point_gradients.store(f, q, side, v, g);
+                }
                 // X_k = Y_k W / W_k with W = 1 / sum
                 const rtype W = 1.0_r / sum[k][q];
                 const rtype dW_dn = -W * W * dot<N_DIM>(d_sum[k][q], n_f);

@@ -131,6 +131,27 @@ struct TransportTable {
         return 0.5 * (sum1 + 1.0 / sum2);
     }
 
+    /** @brief Mixture viscosity [Pa s] alone, as properties() gives it. */
+    template <typename F_Y>
+    KOKKOS_INLINE_FUNCTION double viscosity(const double T, const F_Y & y) const {
+        const double L = Kokkos::log(T);
+        const double t14 = Kokkos::sqrt(Kokkos::sqrt(T));
+        double n = 0.0;
+        for (uint32_t k = 0; k < n_species; k++) n += Kokkos::fmax(0.0, y(k)) / W(k);
+        auto X = [&](const uint32_t k) { return Kokkos::fmax(TINY, Kokkos::fmax(0.0, y(k)) / W(k) / n); };
+        double mu = 0.0;
+        for (uint32_t k = 0; k < n_species; k++) {
+            const double s_k = t14 * poly(&visc(k, 0), L);
+            double sum = 0.0;
+            for (uint32_t j = 0; j < n_species; j++) {
+                const double f = 1.0 + s_k / (t14 * poly(&visc(j, 0), L)) * wilke_w(k, j);
+                sum += f * f * wilke_d(k, j) * X(j);
+            }
+            mu += X(k) * s_k * s_k / sum;
+        }
+        return mu;
+    }
+
     /** @brief Binary diffusion coefficient D_kj [m^2/s] at T and p. */
     KOKKOS_INLINE_FUNCTION
     double binary_diffusion(const uint32_t k, const uint32_t j, const double T, const double p) const {

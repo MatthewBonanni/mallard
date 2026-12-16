@@ -194,8 +194,9 @@ const double GX[6] = {-0.9324695142031521, -0.6612093864662645, -0.2386191860831
 const double GW[6] = {0.1713244923791704, 0.3607615730481386, 0.4679139345726910,
                       0.4679139345726910, 0.3607615730481386, 0.1713244923791704};
 
-/** @brief int F . n over face f of the mesh, n out of cell c. */
-std::array<double, N_CONSERVATIVE> face_integral(const Mesh & m, uint32_t f, uint32_t c, ExactState state = exact) {
+/** @brief int flux(x, n) over face f of the mesh, n out of cell c. */
+template <typename Flux>
+std::array<double, N_CONSERVATIVE> face_integral_of(const Mesh & m, uint32_t f, uint32_t c, const Flux & flux) {
     double n[N_DIM];
     const double sign = m.h_cells_of_face(f, 0) == int32_t(c) ? 1.0 : -1.0;
     double norm = 0.0;
@@ -219,7 +220,7 @@ std::array<double, N_CONSERVATIVE> face_integral(const Mesh & m, uint32_t f, uin
     }
     std::array<double, N_CONSERVATIVE> sum{};
     auto add = [&](const double * x, double w) {
-        const auto F = exact_flux(x, n, state);
+        const auto F = flux(x, n);
         for (size_t v = 0; v < N_CONSERVATIVE; v++) sum[v] += w * F[v];
     };
     if constexpr (N_DIM == 2) {
@@ -252,6 +253,11 @@ std::array<double, N_CONSERVATIVE> face_integral(const Mesh & m, uint32_t f, uin
         }
     }
     return sum;
+}
+
+/** @brief int F . n over face f of the mesh, n out of cell c. */
+std::array<double, N_CONSERVATIVE> face_integral(const Mesh & m, uint32_t f, uint32_t c, ExactState state = exact) {
+    return face_integral_of(m, f, c, [&](const double * x, const double * n) { return exact_flux(x, n, state); });
 }
 
 std::string box_input(const std::string & mesh, uint32_t n, uint32_t order, const std::string & physics,
@@ -572,6 +578,138 @@ TEST_P(ViscousOrder, SpeciesDiffusionResidualOfReconstructionGradientsConvergesA
 
 namespace {
 
+/**
+ * @brief The binary mixture of mixture_input at rest at p = 1000 between an isothermal wall at y = 0 (T = 300)
+ *        and an adiabatic one at y = 1, periodic along x and z: T and the composition have zero normal
+ *        derivatives where the walls ask for them, and nonzero third ones, which the even mirror images of
+ *        TENO's stencils do not reproduce.
+ */
+void exact_mixture_walls(const double * x, Dual & T, Dual & Y) {
+    Dual X[3];
+    coordinates(x, X);
+    const double k = 2.0 * PI;
+    const Dual y = X[1];
+    T = 300.0 + 3.0 * (y + (-0.5) * y * y) * (1.0 + 0.3 * sin(k * X[0]));
+    Y = 0.5 + 0.3 * (y * y + (-2.0 / 3.0) * y * y * y) * (1.0 + 0.3 * sin(k * X[0]) * cos(k * X[2]));
+}
+
+/**
+ * @brief Mean errors over the cells at the walls of exact_mixture_walls of the energy and first species'
+ *        residuals at the exact cell averages, viscous minus inviscid (at rest and uniform pressure the
+ *        convective fluxes are p n alone), against the exact cell averages of div(lambda grad T) and
+ *        div(rho D grad Y), relative to lambda and rho D at 300 K and the mean composition.
+ */
+std::array<double, 2> mixture_wall_residual_errors(const std::string & mesh, uint32_t n, uint32_t order,
+                                                   const std::string & gradients) {
+    auto input = [&](const std::string & type, const std::string & g) {
+        std::ostringstream s;
+        s << "[run]\nn_steps = 1\ncfl = 0.5\n[mesh]\ntype = \"" << mesh << "\"\nNx = " << n << "\nNy = " << n
+          << "\nLx = 1.0\nLy = 1.0\n";
+        if (N_DIM == 3) s << "Nz = " << n << "\nLz = 1.0\n[[periodic]]\nzones = [\"back\", \"front\"]\n";
+        const std::string Y = expr("0.5 + 0.3 * (y^2 - 2 / 3 * y^3) * (1 + 0.3 * sin(2 * pi * x) * cos(2 * pi * z))");
+        s << "[[periodic]]\nzones = [\"left\", \"right\"]\n"
+          << "[[boundaries]]\nname = \"bottom\"\ntype = \"wall_isothermal\"\nT = 300.0\n"
+          << "[[boundaries]]\nname = \"top\"\ntype = \"wall_adiabatic\"\n"
+          << "[initialize]\ntype = \"analytical\"\nn_subdivisions = " << (N_DIM == 2 ? 8 : 2)
+          << "\np = \"1000\"\nT = \"300 + 3 * (y - 0.5 * y^2) * (1 + 0.3 * sin(2 * pi * x))\"\nu = [\"0\", \"0\""
+          << (N_DIM == 3 ? ", \"0\"" : "") << "]\nX = { N2 = \"" << Y << "\", N2B = \"1 - (" << Y << ")\" }\n"
+          << "[physics]\ntype = \"" << type << "\"\ngas = \"mixture\"\nmechanism = \"" << source_dir()
+          << "/test/data/chemistry/test_transport.yaml\"\n[numerics]\nriemann_solver = \"HLLC\"\n";
+        if (!g.empty()) s << "viscous_gradients = \"" << g << "\"\n";
+        s << "[numerics.face_reconstruction]\ntype = \"TENO\"\norder = " << order << "\n"
+          << "[output]\ncheck_interval = 1000000\n";
+        return s.str();
+    };
+    Solver viscous, inviscid;
+    viscous.set_distributed(false);
+    inviscid.set_distributed(false);
+    viscous.init(parse_toml(input("navier_stokes", gradients)));
+    inviscid.init(parse_toml(input("euler", "")));
+    auto residuals = [](Solver & solver) {
+        const uint32_t n_cells = solver.get_mesh()->n_cells;
+        State rhs("rhs", n_cells, uint32_t(solver.state().species.extent(1)));
+        solver.calc_rhs(solver.state(), rhs, 0.0_r);
+        auto flow = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), rhs.flow);
+        auto species = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), rhs.species);
+        std::vector<std::array<double, 2>> out(n_cells);
+        for (uint32_t c = 0; c < n_cells; c++) out[c] = {double(flow(c, N_DIM + 1)), double(species(c, 0))};
+        return out;
+    };
+    const auto a = residuals(viscous), b = residuals(inviscid);
+    const auto mech = chemistry::read_mechanism(source_dir() + "/test/data/chemistry/test_transport.yaml");
+    const auto table = chemistry::make_transport_table<Kokkos::HostSpace>(mech, chemistry::TransportModel::MIXTURE_AVERAGED);
+    const double p = 1000.0, W = mech.species[0].molecular_weight;
+    // The species' equal molar masses make X = Y, the binary coefficient their D_k, and their equal enthalpies
+    // the enthalpy flux zero
+    auto coefficients = [&](const double T, const double Y, double & lambda, double & rho_D) {
+        const double y[2] = {Y, 1.0 - Y};
+        lambda = table.conductivity(T, [&](const uint32_t k) { return y[k]; });
+        rho_D = p * W / (chemistry::GAS_CONSTANT * T) * table.binary_diffusion(0, 1, T, p);
+    };
+    double lambda_ref, rho_D_ref;
+    coefficients(300.0, 0.55, lambda_ref, rho_D_ref);
+    // [energy, first species] fluxes into the cell's face: lambda grad T . n, rho D grad Y . n
+    auto flux = [&](const double * x, const double * n) {
+        Dual T, Y;
+        exact_mixture_walls(x, T, Y);
+        double lambda, rho_D;
+        coefficients(T.v, Y.v, lambda, rho_D);
+        std::array<double, N_CONSERVATIVE> F{};
+        for (size_t i = 0; i < N_DIM; i++) {
+            F[0] += rho_D * Y.d[i] * n[i];
+            F[1] += lambda * T.d[i] * n[i];
+        }
+        return F;
+    };
+    const Mesh & m = *viscous.get_mesh();
+    std::array<double, 2> sum{};
+    uint32_t n_wall = 0;
+    for (uint32_t c = 0; c < m.n_owned(); c++) {
+        std::array<double, N_CONSERVATIVE> total{};
+        bool wall = false;
+        for (uint32_t k = m.h_offsets_faces_of_cell(c); k < m.h_offsets_faces_of_cell(c + 1); k++) {
+            const uint32_t f = m.h_faces_of_cell(k);
+            wall = wall || m.h_cells_of_face(f, 1) < 0;
+            const auto F = face_integral_of(m, f, c, flux);
+            for (size_t v = 0; v < N_CONSERVATIVE; v++) total[v] += F[v];
+        }
+        if (!wall) continue;
+        n_wall++;
+        const double V = double(m.h_cell_volume(c));
+        sum[0] += std::abs(a[c][0] - b[c][0] - total[1] / V) / lambda_ref;
+        sum[1] += std::abs(a[c][1] - b[c][1] - total[0] / V) / rho_D_ref;
+    }
+    return {sum[0] / n_wall, sum[1] / n_wall};
+}
+
+} // namespace
+
+TEST_P(ViscousOrder, ResidualAtWallsOfGasMixturesOfReconstructionGradientsConverges) {
+    // Heat conduction and species diffusion next to an isothermal and an adiabatic wall of a binary mixture:
+    // the wall fits of rho T (isothermal wall), of T and the mass fractions with their normal derivatives
+    // vanishing (adiabatic, non-catalytic walls), and the walls' coefficients at their points' states. Least
+    // squares, and the central polynomials' even mirror images, do not converge there. On tetrahedra the heat
+    // conduction residual of the cells away from the walls converges no faster
+    SKIP_IN_SINGLE_PRECISION("the residual errors reach round-off");
+    const std::string mesh = GetParam();
+    const bool simplices = mesh != "cartesian";
+    const std::vector<double> n = N_DIM == 2 ? std::vector<double>{16, 32} : std::vector<double>{8, 16};
+    std::vector<double> e_T, e_Y;
+    for (const double k : n) {
+        const auto e = mixture_wall_residual_errors(mesh, uint32_t(k), 5, "reconstruction");
+        e_T.push_back(e[0]);
+        e_Y.push_back(e[1]);
+    }
+    verification::expect_order({"viscous", "TENO5, reconstruction gradients", verification::cells_of(mesh),
+                                "mean heat conduction residual error next to the walls of a binary mixture", n, e_T,
+                                simplices ? 2.0 : 3.0, simplices ? 1.6 : 2.4});
+    verification::expect_order({"viscous", "TENO5, reconstruction gradients", verification::cells_of(mesh),
+                                "mean species diffusion residual error next to the walls of a binary mixture", n,
+                                e_Y, 3.0, simplices ? 2.3 : 2.8});
+}
+
+namespace {
+
 /** @brief (mesh, TENO order, viscous_gradients) of a study of tools/docs/viscous_gradients.py. */
 using StudyParam = std::tuple<std::string, int, std::string>;
 
@@ -656,6 +794,27 @@ TEST(ViscousReconstructionGradients, MatchSerialWithAndWithoutStepGraphs) {
     std::string hybrid = s.str();
     hybrid.insert(hybrid.find("[numerics]\n") + 11, "convective_flux = \"hybrid\"\n");
     expect_matches_serial_with_and_without_step_graphs(hybrid);
+}
+
+TEST(ViscousReconstructionGradients, WallsOfGasMixturesMatchSerialWithAndWithoutStepGraphs) {
+    // A smooth shear layer of hydrogen into air between an isothermal and a moving adiabatic wall: the wall
+    // fits of [rho, u, rho T] and of T and the mass fractions, of cells whose stencils reach across the partition
+    std::ostringstream s;
+    s << "[run]\nn_steps = 4\ncfl = 0.4\n[mesh]\ntype = \"" << (N_DIM == 2 ? "cartesian_tri" : "cartesian_tet")
+      << "\"\nNx = " << (N_DIM == 2 ? 12 : 5) << "\nNy = " << (N_DIM == 2 ? 12 : 6) << "\nLx = 0.01\nLy = 0.01\n";
+    if (N_DIM == 3) s << "Nz = 3\nLz = 0.004\n[[periodic]]\nzones = [\"back\", \"front\"]\n";
+    s << "[[periodic]]\nzones = [\"left\", \"right\"]\n"
+      << "[[boundaries]]\nname = \"bottom\"\ntype = \"wall_isothermal\"\nT = 400.0\n"
+      << "[[boundaries]]\nname = \"top\"\ntype = \"wall_adiabatic\"\nu = [5.0, 0.0" << (N_DIM == 3 ? ", 0.0" : "")
+      << "]\n[initialize]\ntype = \"analytical\"\np = \"101325\"\nT = \"400 + 30 * sin(314 * y)\"\n"
+      << "u = [\"500 * y\", \"0.5 * sin(628 * x)\"" << (N_DIM == 3 ? ", \"0\"" : "") << "]\n"
+      << "X = { H2 = \"1 + 0.2 * sin(628 * x) * y * 100\", O2 = \"1\", N2 = \"3.76\" }\n"
+      << "[physics]\ntype = \"navier_stokes\"\ngas = \"mixture\"\nmechanism = \"" << source_dir()
+      << "/mechanisms/h2o2.yaml\"\n[numerics]\nriemann_solver = \"HLLC\"\nviscous_gradients = \"reconstruction\"\n"
+      << "[numerics.face_reconstruction]\ntype = \"TENO\"\norder = 5\n[output]\ncheck_interval = 1000000\n";
+    expect_matches_serial_with_and_without_step_graphs(s.str(), [](const Solver & solver) {
+        EXPECT_GT(dynamic_cast<const TENO &>(solver.get_face_reconstruction()).wall_fits.n_fits(), 0u);
+    });
 }
 
 namespace {

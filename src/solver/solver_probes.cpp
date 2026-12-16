@@ -157,6 +157,7 @@ ProbeFields Solver::probe_fields(ProbeFluxes & fluxes) {
             {}, false, {}};
         if (polynomial_viscous) {
             fluxes.mixture.point_gradients = dynamic_cast<const TENO &>(*face_reconstruction).face_point_gradients;
+            fluxes.mixture.fitted_walls = dynamic_cast<const TENO &>(*face_reconstruction).fitted_walls;
             fluxes.mixture.quad_weights = face_reconstruction->quadrature_face.weights;
             fluxes.mixture.face_weights = flux_weights;
             if (axisymmetric) fluxes.mixture.planar_area = mesh->face_area;
