@@ -1,6 +1,6 @@
 {
  "default": "[]",
- "description": "Variables whose conditional mean and variance to keep: any of the `[statistics]` fields, and with `particles` the particle's own variables of `on` (default none: the PDF only)",
+ "description": "Variables whose conditional mean and variance to keep: any of the `[statistics]` fields, and with `particles` the particle's own variables of `on`",
  "dims": [
   2,
   3

@@ -1,5 +1,5 @@
 {
- "description": "Running time averages, kept per cell on the device. Every `interval` steps once `t > t_start`, the sample at time `t` enters with weight `t - t_prev` (the time since the previous sample, or since `t_start` for the first), so the averages approximate time integrals over `(t_start, t]` also when the time step varies. Each cell's averages are its own (no communication), so they are bitwise the same on any number of ranks, and sampling reads the state without changing it.",
+ "description": "Running time averages and covariances per cell, output as `MEAN_<A>` and `COV_<A>_<B>` and carried by restart files ([guide](docs/guide/statistics.md#time-averages-statistics)).",
  "dims": [
   2,
   3

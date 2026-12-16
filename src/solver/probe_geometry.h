@@ -15,6 +15,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -24,6 +25,10 @@
 #include "inflow_plane.h"
 
 #include "common_typedef.h"
+
+namespace kexpr {
+class Program;
+}
 
 namespace probe {
 
@@ -42,9 +47,28 @@ struct Transform {
 
     Vec3 point(const Vec3 & x) const;
     Vec3 vector(const Vec3 & v) const;
+};
 
-    /** @brief The transform of a [[probes]] entry (identity without the keys). */
-    static Transform read(const Input & entry, const std::string & key);
+/**
+ * @brief The transform keys of a [[probes]] entry, whose translate components and rotate angle may be
+ *        expressions of t, the time in seconds: a rigid motion.
+ */
+class Placement {
+    public:
+        static Placement read(const Input & entry, const std::string & key);
+        bool moving() const;
+        /** @brief The transform at time t. */
+        Transform at(double t) const;
+        /** @brief The rigid map from where the transform places a point at t = 0 to where it places it at t. */
+        Transform motion(double t) const;
+        struct Rotation;
+
+    private:
+        Vec3 s = {1.0, 1.0, 1.0};
+        std::shared_ptr<const Rotation> rotation;
+        std::optional<Vec3> pivot, translate;
+        std::array<std::shared_ptr<const kexpr::Program>, 3> translate_t;
+        Vec3 translation(double t) const;
 };
 
 /**
@@ -100,6 +124,8 @@ struct Geometry {
     std::vector<uint8_t> cell_types;
     // Planes: the grid of the nodes, in its order
     std::optional<inflow_plane::Grid> plane;
+    // Points and curves that move: their transform at each time (null: fixed), the geometry being where it is at t = 0
+    std::shared_ptr<const Placement> placement;
 };
 
 /** @brief A resampled surface's geometry: its grid's nodes with normals, quadrilaterals and Gauss points. */

@@ -76,6 +76,7 @@ checks() {
     run "C++ API reference" "$python" tools/docs/cpp_api.py --check
     run "Python API reference" "$python" tools/docs/python_api.py --check
     run "API references' checks" "$python" tools/docs/api_reference_test.py
+    run "campaign key tables of the guide" "$python" tools/docs/campaign_keys.py --check
     cd "$repo" || return 1
 }
 if [ -z "$failed" ]; then checks; fi
