@@ -642,11 +642,11 @@ namespace {
  *        viscous_gradients = "reconstruction".
  */
 double exchange_stress_error(const uint32_t ny, const double cells, const uint32_t order, const std::string & u,
-                             const std::function<double(double)> & exact) {
+                             const std::function<double(double)> & exact, const bool non_equilibrium = false) {
     const uint32_t n[3] = {4, ny, 4};
-    const std::string bottom = "type = \"wall_isothermal\"\nT = 1.0\n"
-                               "wall_model = { model = \"equilibrium\", exchange_cells = " +
-                               std::to_string(cells) + " }\n";
+    const std::string bottom = std::string("type = \"wall_isothermal\"\nT = 1.0\nwall_model = { model = \"") +
+                               (non_equilibrium ? "non_equilibrium" : "equilibrium") +
+                               "\", exchange_cells = " + std::to_string(cells) + " }\n";
     std::string input = channel_input("cartesian", n, bottom, "type = \"wall_isothermal\"\nT = 1.0\n",
                                       "type = \"analytical\"\nrho = \"1.0\"\nu = [\"" + u +
                                           "\", \"0.0\", \"0.0\"]\np = \"1.0\"\n",
@@ -665,7 +665,9 @@ double exchange_stress_error(const uint32_t ny, const double cells, const uint32
     in.T = 1.0;
     in.p = 1.0;
     in.T_w = 1.0;
-    const double tau_exact = wall_model::evaluate(parameters(WallModelType::EQUILIBRIUM),
+    // The flow is parallel at uniform pressure: the non-equilibrium terms vanish
+    const double tau_exact = wall_model::evaluate(parameters(non_equilibrium ? WallModelType::NON_EQUILIBRIUM
+                                                                             : WallModelType::EQUILIBRIUM),
                                                   wall_model::Gas{solver.get_physics()}, in)
                                  .tau_w;
     return std::abs(tau / tau_exact - 1.0);
@@ -677,13 +679,16 @@ double exchange_stress_error(const uint32_t ny, const double cells, const uint32
 // polynomial of the cell holding it: exact for a profile of the polynomials'
 // degree, where the cell average plus its least-squares gradient misses the
 // profile's curvature (1.7e-3 here). The point (y = 0.3) lies off its cell's
-// centroid. Fails if the wall model samples least squares, or the polynomials
-// at the wrong offset or of the wrong cell.
+// centroid. The non-equilibrium model samples the same state. Fails if a
+// model samples least squares, or the polynomials at the wrong offset or of
+// the wrong cell.
 TEST(WallModel3D, ExchangePointsOfReconstructionGradientsAreExact) {
-    const double error = exchange_stress_error(
-        12, 3.6, 5, "0.1 + 0.3 * y * y + 0.2 * y * y * y * y",
-        [](const double y) { return 0.1 + 0.3 * y * y + 0.2 * y * y * y * y; });
-    EXPECT_LT(error, precision_tol<double>(1e-9, 1e-4));
+    for (const bool non_equilibrium : {false, true}) {
+        const double error = exchange_stress_error(
+            12, 3.6, 5, "0.1 + 0.3 * y * y + 0.2 * y * y * y * y",
+            [](const double y) { return 0.1 + 0.3 * y * y + 0.2 * y * y * y * y; }, non_equilibrium);
+        EXPECT_LT(error, precision_tol<double>(1e-9, 1e-4)) << non_equilibrium;
+    }
 }
 
 // A smooth profile that no polynomial reproduces, with the point at the same
