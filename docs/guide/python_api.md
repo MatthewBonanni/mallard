@@ -753,19 +753,19 @@ Typed configs: a class per table of the input, generated from the key catalog by
 | Class | Table | Keywords |
 |---|---|---|
 | `config.Boundaries(index)` | `[[boundaries]]` | `C`, `T`, `T0`, `X`, `Y`, `Z`, `average`, `balance`, `corners`, `data`, `direction`, `frame`, `mass_flux`, `mdot`, `name`, `nscbc`, `origin`, `p`, `p0`, `precursor`, `profile`, `q`, `rho`, `toward`, `turbulence`, `type`, `u`, `wall_model`, `walls`, `where` |
-| `config.BoundariesData()` | `[[boundaries.data]]` | `at`, `columns`, `coordinates`, `file`, `interpolation`, `name`, `neighbors`, `outside`, `reference`, `scale`, `type`, `units` |
+| `config.BoundariesData()` | `[[boundaries.data]]` | `at`, `columns`, `coordinates`, `file`, `interpolation`, `name`, `neighbors`, `outside`, `reference`, `rotate`, `scale`, `type`, `units` |
 | `config.BoundariesDataScale()` | `[boundaries.data.scale]` | `density`, `length`, `temperature`, `velocity` |
 | `config.BoundariesDataUnits()` | `[boundaries.data.units]` | `n_m` |
 | `config.BoundariesNscbc()` | `[boundaries.nscbc]` | `L`, `beta`, `sigma`, `sigma_T`, `sigma_t` |
-| `config.BoundariesPrecursor()` | `[boundaries.precursor]` | `blend_time`, `fields`, `fluctuation_scale`, `mean_scale`, `pivot`, `planes`, `rotate`, `start_time`, `translate` |
+| `config.BoundariesPrecursor()` | `[boundaries.precursor]` | `blend_time`, `fields`, `fluctuation_scale`, `mean_scale`, `pivot`, `planes`, `resident_planes`, `rotate`, `start_time`, `translate` |
 | `config.BoundariesTurbulence()` | `[boundaries.turbulence]` | `convection_velocity`, `length_scale`, `points_per_length`, `profile`, `reynolds_stress`, `seed`, `solenoidal`, `zero_net_flux` |
 | `config.BoundariesWallModel()` | `[boundaries.wall_model]` | `A_plus`, `Pr_t`, `edge_distance`, `exchange_cells`, `exchange_distance`, `kappa`, `model`, `s` |
 | `config.Check()` | `[check]` | `regions`, `statistics` |
 | `config.Chemistry()` | `[chemistry]` | `C_reg`, `T_frozen`, `atol`, `coupling`, `enabled`, `explicit_step`, `fuse_half_steps`, `integrator`, `lanes`, `load_balance`, `max_steps`, `rtol`, `sparse` |
 | `config.Forces(index)` | `[[forces]]` | `file`, `interval`, `zone` |
 | `config.Frame()` | `[frame]` | `angular_velocity`, `origin` |
-| `config.Initialize()` | `[initialize]` | `C`, `T`, `X`, `Y`, `Z`, `balance`, `data`, `degree`, `file`, `limiter`, `mesh`, `n_subdivisions`, `p`, `periodic`, `regions`, `rho`, `turbulence`, `type`, `u` |
-| `config.InitializeData()` | `[[initialize.data]]` | `at`, `columns`, `coordinates`, `file`, `interpolation`, `name`, `neighbors`, `reference`, `region`, `scale`, `type`, `units` |
+| `config.Initialize()` | `[initialize]` | `C`, `T`, `X`, `Y`, `Z`, `balance`, `data`, `degree`, `file`, `limiter`, `mesh`, `n_subdivisions`, `p`, `periodic`, `regions`, `rho`, `time`, `turbulence`, `type`, `u` |
+| `config.InitializeData()` | `[[initialize.data]]` | `at`, `columns`, `coordinates`, `file`, `interpolation`, `name`, `neighbors`, `outside`, `reference`, `region`, `rotate`, `scale`, `type`, `units` |
 | `config.InitializeDataReference()` | `[initialize.data.reference]` | `length` |
 | `config.InitializeDataScale()` | `[initialize.data.scale]` | `density`, `length`, `temperature`, `velocity` |
 | `config.InitializeMesh()` | `[initialize.mesh]` | `Lx`, `Ly`, `Lz`, `Nx`, `Ny`, `Nz`, `stretching`, `transform`, `type` |
