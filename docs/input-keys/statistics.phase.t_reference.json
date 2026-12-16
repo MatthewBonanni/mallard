@@ -1,6 +1,6 @@
 {
  "default": "0.0",
- "description": "A fixed period, phase 0 at `t_reference` (default 0), or",
+ "description": "Time of phase 0, with `period`",
  "dimension": "time (s)",
  "dims": [
   2

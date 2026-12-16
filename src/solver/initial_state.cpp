@@ -17,6 +17,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <numeric>
 #include <optional>
 #include <sstream>
@@ -268,15 +269,20 @@ struct Evaluator {
                                 x);
     }
 
-    KOKKOS_INLINE_FUNCTION double datum(const uint32_t v, const double * x) const {
-        const Variable & var = variables(v);
-        const Mapping & m = mappings(var.set);
-        double q[3] = {0.0, 0.0, 0.0};
+    /** @brief Where data set s is read at x: its coordinates q[0, dims). */
+    KOKKOS_INLINE_FUNCTION void coordinates(const uint32_t s, const double * x, double * q) const {
+        const Mapping & m = mappings(s);
         if (m.n_nodes > 0) {
             q[0] = distance(m.nodes, m.n_nodes, x);
         } else {
             for (uint32_t d = 0; d < m.dims; d++) q[d] = programs(static_cast<uint32_t>(m.at[d]), kexpr::ArrayVariables{x});
         }
+    }
+
+    KOKKOS_INLINE_FUNCTION double datum(const uint32_t v, const double * x) const {
+        const Variable & var = variables(v);
+        double q[3] = {0.0, 0.0, 0.0};
+        coordinates(var.set, x, q);
         return data(var.set, var.field, q);
     }
 
@@ -1159,6 +1165,15 @@ struct InitialState::Impl {
     tabulated::Data data;
     std::vector<Variable> variables;
     std::vector<Mapping> mappings;
+    /** @brief How the run log and errors describe a data set (same index as mappings). */
+    struct Described {
+        std::string where, name, head, values;
+        std::size_t line = 0;                      // of outside
+        std::vector<std::string> columns, at, unit;  // per coordinate; unit " m" where at is a length
+        bool hold = true;  // cells beyond a table's range take its end values, else they are an error
+    };
+    std::vector<Described> described;
+    std::string summary;  // all but the data, which apply adds with their ranges at the cells
     std::vector<synthetic_turbulence::Mode> modes;
     std::vector<std::string> names = {"x", "y", "z"};
     const Input * region_names = nullptr;  // [regions]
@@ -1212,13 +1227,26 @@ struct InitialState::Impl {
         return field.summary;
     }
 
-    std::string add_data(const Input & e, const std::string & where) {
+    void add_data(const Input & e, const std::string & where) {
         const tabulated::Entry entry = tabulated::read_entry(e, where, DATA_DOCS, data);
         const std::vector<std::string> & coordinates = entry.coordinates;
         Mapping m;
         m.dims = static_cast<uint32_t>(coordinates.size());
-        std::string at_text;
         record_alternatives(where, {{"at"}, {"region"}}, false);
+        Described info;
+        info.where = where;
+        info.name = entry.name;
+        info.head = "data \"" + entry.name + "\" (" + entry.file + ", " + entry.kind + "):";
+        info.line = line_of(e, "outside");
+        info.columns = coordinates;
+        const std::string outside = find_value_or<std::string>(e, "outside", "hold");
+        record_options(where + ".outside", {"hold", "error"});
+        if (outside != "hold" && outside != "error") throw not_accepted(e, where + ".outside", outside, {"error", "hold"});
+        if (outside == "error" && data.set(entry.set).points) {
+            throw invalid(e, where + ".outside", "outside", "is for tables (type = \"table\"): a point cloud has no range",
+                          "Remove it", DATA_DOCS);
+        }
+        info.hold = outside == "hold";
         if (e.contains("region")) {
             if (e.contains("at")) {
                 throw invalid(e, where + ".region", "region", "is given with at", "Give at or region, not both",
@@ -1232,7 +1260,8 @@ struct InitialState::Impl {
             }
             double edge;
             bool bounded;
-            at_text = " column " + coordinates[0] + " <- cell distance to " + add_region(e.at("region"), where + ".region", m.nodes, m.n_nodes, edge, bounded);
+            info.at = {"distance to " + add_region(e.at("region"), where + ".region", m.nodes, m.n_nodes, edge, bounded)};
+            info.unit = {" m"};
             if (edge > 0.0) {
                 throw invalid(e, where + ".region", "region", "has an edge, which a distance does not use",
                               "Remove edge from the region", DATA_DOCS);
@@ -1264,12 +1293,11 @@ struct InitialState::Impl {
             }
             for (size_t d = 0; d < at.size(); d++) {
                 m.at[d] = add_program(where + ".at[" + std::to_string(d) + "]", line_of(e, "at"), at[d], {"x", "y", "z"});
-                at_text += std::string(d ? "," : "") + " column " + coordinates[d] + " <- cell " +
-                           tabulated::at_text(at[d], {"x", "y", "z"});
+                info.at.push_back(tabulated::at_text(at[d], {"x", "y", "z"}));
+                info.unit.push_back(at[d] == "x" || at[d] == "y" || at[d] == "z" ? " m" : "");
             }
         }
         mappings.push_back(m);
-        std::string vars;
         for (uint32_t f = 0; f < entry.variables.size(); f++) {
             const std::string & var = entry.variables[f];
             if (std::find(names.begin(), names.end(), var) != names.end()) {
@@ -1278,9 +1306,29 @@ struct InitialState::Impl {
             }
             names.push_back(var);
             variables.push_back({entry.set, f});
-            vars += (f ? ", " : "") + var;
+            info.values += (f ? ", " : "") + var;
         }
-        return "data \"" + entry.name + "\" (" + entry.file + ", " + entry.kind + "):" + at_text + "; values " + vars;
+        described.push_back(std::move(info));
+    }
+
+    /** @brief The run log's text of data set s, with each column's range at the cells and those beyond a table's if given. */
+    std::string data_text(const size_t s, const double * lo = nullptr, const double * hi = nullptr,
+                          const uint64_t * beyond = nullptr) const {
+        const Described & info = described[s];
+        const tabulated::Set & set = data.set(static_cast<uint32_t>(s));
+        const auto host = data.host();
+        std::string text = info.head;
+        for (size_t d = 0; d < info.columns.size(); d++) {
+            text += std::string(d ? "," : "") + " column " + info.columns[d] + " <- cell " + info.at[d];
+            if (!lo) continue;
+            if (lo[d] <= hi[d]) text += ", " + logging::real(lo[d]) + " to " + logging::real(hi[d]) + info.unit[d];
+            if (beyond[d] > 0) {
+                const double * axis = host.axes.data() + set.axes[d];
+                text += ", " + logging::count(beyond[d], "cell") + " beyond the column's " + logging::real(axis[0]) +
+                        " to " + logging::real(axis[set.n_axis[d] - 1]) + info.unit[d] + " take its end values";
+            }
+        }
+        return text + "; values " + info.values;
     }
 
     /** @brief The programs of a state table: the base (complete) or a region's layer (any fields). */
@@ -1422,6 +1470,41 @@ struct InitialState::Impl {
     }
 };
 
+namespace {
+
+/**
+ * @brief The range of data set s's coordinates over the vertices of each owned cell: (cell, 2 d) the least of
+ *        coordinate d, (cell, 2 d + 1) the greatest; a cell whose vertices map within a table's range is read
+ *        within it wherever its coordinates are linear in x, y, z.
+ */
+Kokkos::View<double **>::host_mirror_type vertex_ranges(const Evaluator & e, const uint32_t s, const uint32_t dims,
+                                                       const uint32_t n_owned) {
+    Kokkos::View<double **> range("init_data_ranges", n_owned, 2 * dims);
+    gated::parallel_for("init_data_ranges", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
+        double lo[3], hi[3];
+        for (uint32_t d = 0; d < dims; d++) {
+            lo[d] = Kokkos::Experimental::infinity_v<double>;
+            hi[d] = -Kokkos::Experimental::infinity_v<double>;
+        }
+        for (uint32_t j = e.offsets_nodes_of_cell(c); j < e.offsets_nodes_of_cell(c + 1); j++) {
+            double x[3] = {0.0, 0.0, 0.0}, q[3] = {0.0, 0.0, 0.0};
+            for (uint32_t i = 0; i < N_DIM; i++) x[i] = static_cast<double>(e.node_coords(e.nodes_of_cell(j), i));
+            e.coordinates(s, x, q);
+            for (uint32_t d = 0; d < dims; d++) {
+                lo[d] = Kokkos::fmin(lo[d], q[d]);
+                hi[d] = Kokkos::fmax(hi[d], q[d]);
+            }
+        }
+        for (uint32_t d = 0; d < dims; d++) {
+            range(c, 2 * d) = lo[d];
+            range(c, 2 * d + 1) = hi[d];
+        }
+    });
+    return Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), range);
+}
+
+} // namespace
+
 bool InitialState::layered(const Input & input) {
     if (!input.contains("initialize")) return false;
     const Input & init = input.at("initialize");
@@ -1443,7 +1526,6 @@ InitialState::InitialState(const Input & input, const Mesh * mesh, const Euler &
     std::ostringstream summary;
     if (!base_from_cells) summary << type;
 
-    std::vector<std::string> data_text;
     if (init.contains("data")) {
         if (!init.at("data").is_array()) {
             throw invalid(init, "initialize.data", "data", "must be an array of tables",
@@ -1451,7 +1533,7 @@ InitialState::InitialState(const Input & input, const Mesh * mesh, const Euler &
         }
         const auto & list = init.at("data").as_array();
         for (size_t i = 0; i < list.size(); i++) {
-            data_text.push_back(impl->add_data(list[i], "initialize.data[" + std::to_string(i) + "]"));
+            impl->add_data(list[i], "initialize.data[" + std::to_string(i) + "]");
         }
     }
 
@@ -1529,7 +1611,6 @@ InitialState::InitialState(const Input & input, const Mesh * mesh, const Euler &
         impl->layers.push_back(e.layer);
         summary << (summary.tellp() > 0 ? "; " : "") << e.text;
     }
-    for (const auto & d : data_text) summary << (summary.tellp() > 0 ? "; " : "") << d;
 
     // Data no expression reads are a mistake
     const uint16_t n_fixed = 3;
@@ -1549,13 +1630,15 @@ InitialState::InitialState(const Input & input, const Mesh * mesh, const Euler &
                           "Read them as <name>_<column> in an expression, or remove the entry", DATA_DOCS);
         }
     }
-    m_summary = summary.str();
+    impl->summary = summary.str();
+    m_summary = impl->summary;
+    for (size_t s = 0; s < impl->described.size(); s++) m_summary += (m_summary.empty() ? "" : "; ") + impl->data_text(s);
 }
 
 InitialState::~InitialState() = default;
 
 void InitialState::apply(const StateView::host_mirror_type & U, const SpeciesView::host_mirror_type & rhoY,
-                         const Kokkos::View<rtype *>::host_mirror_type & T_seed) const {
+                         const Kokkos::View<rtype *>::host_mirror_type & T_seed) {
     const Mesh & mesh = *impl->mesh;
     const uint32_t n_species = impl->mixture ? impl->mixture->n_species() : 0;
     const uint32_t n_vars = N_CONSERVATIVE + n_species;
@@ -1683,6 +1766,50 @@ void InitialState::apply(const StateView::host_mirror_type & U, const SpeciesVie
     if (mesh.has_polyhedra()) {
         e.polyhedron_offsets = upload(mesh.h_polyhedron_offsets, "init_polyhedron_offsets");
         e.polyhedron_faces = upload(mesh.h_polyhedron_faces, "init_polyhedron_faces");
+    }
+    // Each data set's coordinates at the cells' vertices: the run log's ranges, and the cells beyond a table's
+    if (!impl->described.empty()) {
+        const auto host = impl->data.host();
+        const uint32_t n_owned = mesh.n_owned();
+        m_summary = impl->summary;
+        for (uint32_t s = 0; s < impl->described.size(); s++) {
+            const Impl::Described & info = impl->described[s];
+            const tabulated::Set & set = impl->data.set(s);
+            const uint32_t dims = impl->mappings[s].dims;
+            const auto range = vertex_ranges(e, s, dims, n_owned);
+            double lo[3], hi[3];
+            uint64_t beyond[3] = {0, 0, 0};
+            for (uint32_t d = 0; d < dims; d++) {
+                lo[d] = std::numeric_limits<double>::infinity();
+                hi[d] = -std::numeric_limits<double>::infinity();
+                const double * axis = host.axes.data() + set.axes[d];
+                for (uint32_t c = 0; c < n_owned; c++) {
+                    lo[d] = std::fmin(lo[d], range(c, 2 * d));
+                    hi[d] = std::fmax(hi[d], range(c, 2 * d + 1));
+                    if (!set.points && (range(c, 2 * d) < axis[0] || range(c, 2 * d + 1) > axis[set.n_axis[d] - 1])) {
+                        beyond[d]++;
+                    }
+                }
+                lo[d] = comm::allreduce(lo[d], comm::Op::MIN);
+                hi[d] = comm::allreduce(hi[d], comm::Op::MAX);
+                beyond[d] = comm::allreduce(beyond[d], comm::Op::SUM);
+                if (!info.hold && beyond[d] > 0) {
+                    throw InputError({.key = info.where + ".outside",
+                                      .line = info.line,
+                                      .message = "data \"" + info.name + "\": column " +
+                                                 info.columns[d] + " <- cell " + info.at[d] + " is " +
+                                                 logging::real(lo[d]) + " to " + logging::real(hi[d]) + info.unit[d] +
+                                                 " at the cells' vertices, beyond the column's " +
+                                                 logging::real(axis[0]) + " to " +
+                                                 logging::real(axis[set.n_axis[d] - 1]) + info.unit[d] + " in " +
+                                                 logging::count(beyond[d], "cell") + " (outside = \"error\")",
+                                      .fix = "Extend the table, map it with at or scale it, or hold its end values "
+                                             "with outside = \"hold\"",
+                                      .docs = DATA_DOCS});
+                }
+            }
+            m_summary += (m_summary.empty() ? "" : "; ") + impl->data_text(s, lo, hi, beyond);
+        }
     }
     for (uint32_t c0 = 0; c0 < n_cells; c0 += chunk) {
         const uint32_t n = std::min(chunk, n_cells - c0);

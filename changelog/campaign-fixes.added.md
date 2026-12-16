@@ -1,0 +1,1 @@
+- `[initialize] time = "zero"` for `type = "remap"`: the run starts at step 0 and t = 0 from the file's state alone (without its averages, maxima or the clocks of its statistics, probes and triggers), instead of continuing the file's step and time.

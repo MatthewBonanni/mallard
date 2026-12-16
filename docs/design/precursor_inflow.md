@@ -63,8 +63,9 @@ they share.
    agree on the record: planes from `start_time` on, evenly spaced (to
    `1e-6` of the spacing), of one grid and set of fields. Each face finds its
    cell of the grid and its bilinear fractions on the host. Ranks with faces
-   of the inlet load every plane's velocity onto the device, with its time
-   mean at each grid point, summed in plane order.
+   of the inlet read every plane once for its time mean at each grid point,
+   summed in plane order, and keep the record (or, with `resident_planes`,
+   its start) on the device.
 2. **Each stage.** One kernel over the faces: the record time, the loop's
    pass and position (from the device's time), and per component the
    bilinear, linearly time-interpolated value, its fluctuation about the mean,
@@ -77,10 +78,47 @@ they share.
 
 Loading the whole record costs 8 bytes per component, point and plane on each
 device with inlet faces: 100 MB for 1,000 planes of 65 × 65 points in 3D,
-small next to the mesh behind such an inlet. Streaming planes from the files
-during the run would need host work per step, which step graphs exclude, or
-a background reader double-buffering into device memory, which a later
-change can add behind the same interface if records outgrow device memory.
+small next to the mesh behind such an inlet.
+
+### Records larger than device memory
+
+With `resident_planes = n` the device holds `n` slots, and the kernel reads
+plane `m` from slot `slot_of(m)`, a table of the record's planes on the device
+(-1: not resident). The values in the slots are the same numbers the whole
+record holds, so the arithmetic, and the run, is bitwise the same; only where
+the planes live changes.
+
+The host moves the window (`InflowGenerator::prepare`) where it knows the time:
+
+- **Steps by the host.** Before each stage's fill, from the step's start `t`
+  to the stage's time (stages are not in time order).
+- **Steps on the device.** The host does not know the device's time between
+  its stops, so at each stop (`resume_device_steps`) it fills the window from
+  `t` on as far as `n` slots reach (the latest end time whose stages read at
+  most `n` planes, found by bisection on the analytic set of planes a time
+  span reads, passes and blends included) and puts a time limit into the step
+  queue's horizon: the device stops after the first step that ends past it.
+  The limit lies three time steps (the last one, or the CFL number's) before
+  the window's end, so the step that crosses it, which may be longer than the
+  last, still reads resident planes.
+
+Every rank computes the same limit from the same headers, `t` and `dt`, ranks
+without inlet faces included, so all stop at the same step. The set of planes
+a span reads carries a margin of a millionth of the spacing plus the time's
+`rtype` rounding, so the device's time never selects a plane the host left out.
+A plane already resident stays in its slot; only those the new window adds are
+read, each file whole, on the host.
+
+If a step outgrows the window anyway (its time step grew more than threefold
+between stops), the kernel finds `slot_of(m) < 0`, sets a device flag, and the
+run stops at the next progress row (the timed boundaries' check, on the device
+or the host) with an error naming `resident_planes`, instead of reading other
+planes. A window too small for the next steps' reach stops the run at the
+refill, also naming it.
+
+A background reader that double-buffers ahead of the device would avoid the
+file reads at stops; the window's interface (`prepare` returning how far it
+reaches) admits one without changing the kernel.
 
 ### Loops and blending
 
@@ -126,10 +164,8 @@ jumps.
   bilinear corner and fractions stay host-computed once; the kernel turns the
   interpolated velocity by `R`. Without `rotate` `R` is the identity, applied
   exactly at setup and skipped in the kernel.
-- **Records larger than device memory** are not read: a streaming reader
-  must load planes from the host while step graphs replay with the time only
-  on the device, which needs a host-side window ahead of the device's time.
-  That is a change of its own ([#1812](https://github.com/MatthewBonanni/mallard/issues/1812)).
+- **Records larger than device memory** keep a window of `resident_planes`
+  on the device ([above](#records-larger-than-device-memory)).
 
 ## Validation
 

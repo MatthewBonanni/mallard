@@ -5,7 +5,7 @@ import os
 import subprocess
 
 from .. import _lib
-from . import points, qoi, runner, spec, tomlio
+from . import expr, points, qoi, runner, spec, tomlio
 
 MESH_COUNTS = ("Nx", "Ny", "Nz")
 
@@ -37,17 +37,20 @@ COMMAND_MARKER = ".campaign.command"
 
 def run_commands(campaign, point):
     """Runs each axis's command in the point's directory, unless it already ran there with the same text."""
-    for a in campaign.axes:
+    for i, a in enumerate(campaign.axes):
         if a.command is None:
             continue
-        text = spec.template(a.command, point.values)
+        try:
+            text = spec.template(a.command, point.values)
+        except expr.ExpressionError as e:
+            raise spec.CampaignError(str(e), campaign.path, f"axis[{i}]", "command") from None
         marker = os.path.join(point.directory, COMMAND_MARKER + "." + a.name)
         if os.path.exists(marker) and open(marker).read() == text:
             continue
         p = subprocess.run(text, shell=True, cwd=point.directory, capture_output=True, text=True)
         if p.returncode != 0:
             raise spec.CampaignError(f"point {point.name}: axis {a.name!r}: {text!r} failed: "
-                                     f"{p.stderr.strip() or p.stdout.strip()}")
+                                     f"{p.stderr.strip() or p.stdout.strip()}", campaign.path, f"axis[{i}]", "command")
         with open(marker, "w") as f:
             f.write(text)
 
@@ -63,11 +66,12 @@ def refinement_axis(campaign, name=None):
         except KeyError:
             raise spec.CampaignError(f"no axis {name!r}") from None
         if a.kind == "parameter":
-            raise spec.CampaignError(f"axis {name!r} is a parameter axis, not a mesh or time axis")
+            raise spec.CampaignError(f"axis {name!r} is a parameter axis, not a mesh or time axis", campaign.path,
+                                     f"axis[{campaign.axes.index(a)}]", "kind")
         return a
     if len(axes) != 1:
         raise spec.CampaignError(f"the campaign has {len(axes)} refinement axes (kind = \"mesh\" or \"time\"): "
-                                 + ("name one with --axis" if axes else "add one"))
+                                 + ("name one with --axis" if axes else "add one"), campaign.path, "axis")
     return axes[0]
 
 
@@ -88,7 +92,7 @@ def study(campaign, axis=None, order=None, executable=None):
     are the runs' (1 / cells)^(1/dim), as for any mesh study). Returns a list of
     {group, points, sizes, status, quantities (post convergence's), notes, error}."""
     if not campaign.qois:
-        raise spec.CampaignError(f"{campaign.path}: a convergence study needs [[qoi]] entries")
+        raise spec.CampaignError("a convergence study needs [[qoi]] entries", campaign.path, "qoi")
     a = refinement_axis(campaign, axis)
     pts = points.plan(campaign)
     rows = {r["point"]: r for r in qoi.results(campaign, pts)}
