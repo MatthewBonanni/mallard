@@ -1,6 +1,6 @@
 {
  "default": "0.0",
- "description": "The trigger point `[x, y(, z)]`, its variable and the level of its upward crossings (default 0)",
+ "description": "Level of those crossings",
  "dimension": "velocity (m s^-1)",
  "dims": [
   2

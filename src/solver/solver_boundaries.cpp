@@ -668,7 +668,7 @@ void Solver::init_boundaries() {
         stage_time = Kokkos::View<rtype>("stage_time");
     }
     init_inlets(input_boundaries, inlets);
-    const bool timed = !timed_fields.empty() || !dirichlet_states.empty() || !timed_inlets.empty();
+    const bool timed = !timed_fields.empty() || !dirichlet_states.empty() || !timed_inlets.empty() || !inflows.empty();
     timed_boundaries = comm::allreduce(static_cast<int>(timed), comm::Op::MAX) > 0;
     // A check keeps them for the boundaries' values at their faces
     if (!check_only) boundary_points.clear();
@@ -767,5 +767,6 @@ void Solver::check_timed_boundaries() const {
         timed_fields.check();
         dirichlet_states.check();
         timed_inlets.check();
+        for (const auto & inflow : inflows) inflow->check();
     });
 }

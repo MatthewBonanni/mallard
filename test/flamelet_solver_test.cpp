@@ -544,6 +544,10 @@ TEST(FlameletSolverTest, InvalidFlameletInputsAreRejected) {
 #ifdef Mallard_HAS_HDF5
     // Refused once the table is read and found inert, which a build without HDF5 never reaches
     cases.emplace_back(viscous + les + "[chemistry]\nenabled = false\n" + tfles, "[les.combustion] needs");
+    // A heat-loss table (the axis H_NORM) is read, but the gas does not couple the enthalpy to it yet
+    std::string heated = base;
+    heated.replace(heated.find("solver_mixing.h5"), 16, "fixture_fpv_heat_loss.h5");
+    cases.emplace_back(heated, "it has the heat-loss axis H_NORM, which the flamelet gas does not look up yet");
 #endif
     for (const auto & [text, key] : cases) {
         Solver solver;

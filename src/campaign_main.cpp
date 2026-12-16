@@ -1,6 +1,6 @@
 /**
  * @file campaign_main.cpp
- * @brief `mallard campaign COMMAND campaign.toml`: runs the campaign driver, `python -m mallard.campaign`.
+ * @brief `mallard campaign COMMAND [campaign.toml]`: runs the campaign driver, `python -m mallard.campaign`.
  *
  * @copyright Copyright (c) 2026 Matthew Bonanni
  */
@@ -72,3 +72,4 @@ int campaign_run_main(const cli::Args & args) { return forward("run", args); }
 int campaign_status_main(const cli::Args & args) { return forward("status", args); }
 int campaign_results_main(const cli::Args & args) { return forward("results", args); }
 int campaign_convergence_main(const cli::Args & args) { return forward("convergence", args); }
+int campaign_keys_main(const cli::Args & args) { return forward("keys", args); }

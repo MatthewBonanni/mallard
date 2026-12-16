@@ -1,0 +1,1 @@
+- Probes of points and curves (`point`, `points`, `line`, `polyline`, `circle`, `arc`, `curve`) move: their `translate` components and `rotate` angle may be expressions of `t`. At each write the samples are moved and located again with a tree of the cells' boxes built at setup; samples outside the domain then are `NaN` and left out of the reductions (part of #747).

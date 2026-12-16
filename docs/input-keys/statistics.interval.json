@@ -1,6 +1,6 @@
 {
  "default": "1",
- "description": "Every this many steps, default 1",
+ "description": "Sample every this many steps, weighted by the time since the previous sample",
  "dims": [
   2,
   3
