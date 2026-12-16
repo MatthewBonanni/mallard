@@ -1,10 +1,10 @@
 # Plugins
 
-A plugin adds source terms and boundary conditions to Mallard without
-changing it. Later releases add SGS models and output hooks. A plugin is a
+A plugin adds source terms, boundary conditions and SGS models to Mallard
+without changing it. A later release adds output hooks. A plugin is a
 small C++ shared library that you build against an installed Mallard. The
 input names it, and its types work like the built-in ones: a `[[sources]]`
-or `[[boundaries]]` entry with its `type`. The plugin's per-cell and
+or `[[boundaries]]` entry with its `type`, or `[les] model`. The plugin's per-cell and
 per-face code runs in a kernel on the device, so plugin types are as fast as
 built-in ones on CPUs and GPUs, and they keep steps in CUDA graphs.
 
@@ -130,6 +130,51 @@ ramp = 0.5
   `gas = "mixture"` or `"flamelet"` is an input error, as `dirichlet` is.
   The exterior state does not depend on the interior one.
 
+## SGS models
+
+An SGS model gives the operator `D` of the eddy viscosity
+`nu_t = C^2 Delta^2 D` from a cell's resolved velocity gradient, as
+Mallard's own models do ([LES](les.md)). Mallard turns it into the SGS
+viscosity, conductivity and diffusivities, for single gases and mixtures
+alike. The example's `strain` is Smagorinsky's operator, the start of a model
+of your own:
+
+```cpp
+struct Strain {
+    explicit Strain(Keys &) {}
+
+    // In a kernel over the cells, wherever Mallard updates the eddy viscosity
+    KOKKOS_FUNCTION double operator()(const SubgridCell & cell) const {
+        double g[3][3];
+        cell.gradient(g);  // g[i][j] = d u_i / d x_j; 2D: u_z = d/dz = 0
+        double s = 0.0;
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) s += 0.25 * (g[i][j] + g[j][i]) * (g[i][j] + g[j][i]);
+        }
+        return Kokkos::sqrt(2.0 * s);
+    }
+};
+
+MALLARD_PLUGIN("heat_blob", "1.0.0", registry) {
+    registry.subgrid_model<Strain>("strain", "Smagorinsky's operator sqrt(2 S:S)");
+}
+```
+
+```toml
+[les]
+model = "strain"
+C = 0.17
+```
+
+- **`SubgridCell`** gives `gradient(g)`, the filter width `delta()` (the
+  `filter_width` of `[les]`), `rho()`, `u(d)` and the centroid `x(d)`. The
+  gradient is the one Mallard's models take, so `gradients =
+  "reconstruction"` applies too.
+- `C` defaults to 1. `Pr_t`, `Sc_t` and `filter_width` work as for the
+  built-in models, and the plugin reads its own keys from `[les]`.
+- `dynamic = true` is an input error: the dynamic procedure test-filters the
+  operator inside Mallard's kernels, which a plugin's model cannot join.
+
 ## Building a plugin
 
 Build Mallard and install it (`cmake --install build --prefix <prefix>`).
@@ -174,7 +219,8 @@ the outputs show which build of the plugin made them. A restart loads the
 plugins again from its input. Plugin sources and boundary conditions hold no
 state of their own.
 
-Sources act on each rank's own cells, boundary conditions on its own faces. A
+Sources and SGS models act on each rank's own cells, boundary conditions on its
+own faces. A
 plugin whose `operator()` depends only on its arguments gives the same
 results on any number of ranks and threads, bit for bit, as Mallard's own
 types do.
@@ -191,4 +237,4 @@ types do.
 
 The design is in [Plugins](../design/plugins.md); the keys in
 [`plugins`](../input.md#top-level-keys), [`[[sources]]`](../input.md#sources) and
-[`[[boundaries]]`](../input.md#boundaries).
+[`[[boundaries]]`](../input.md#boundaries) and [`[les]`](../input.md#les).

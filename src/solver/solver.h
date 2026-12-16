@@ -1729,6 +1729,9 @@ class Solver {
         Kokkos::View<rtype *> les_delta;               // (cell): filter width V^(1/d)
         Kokkos::View<rtype *> les_width;               // (cell): the eddy viscosity's width (les_delta or Scotti's)
         Kokkos::View<rtype *[3]> les_coefficients;     // (cell, [mu_t, lambda_t, mu_t / (Sc_t W)]), empty without LES
+        std::shared_ptr<const mallard::plugin::SubgridModel> les_plugin;  // a plugin's les.model
+        Kokkos::View<double *> les_operator;           // (cell): les_plugin's operator D(g), empty without it
+        void evaluate_les_plugin(uint32_t n);  // les_operator of the first n cells
         // [les] gradients = "reconstruction": the models' velocity gradients (cell, i, j) = d u_i / d x_j
         Kokkos::View<rtype *[N_DIM][N_DIM]> les_velocity_gradients;
         struct ReconstructionGradients {

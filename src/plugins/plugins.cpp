@@ -42,6 +42,7 @@ struct Loaded {
     std::map<std::string, Library> libraries;  // by resolved path
     std::map<std::string, SourceType> sources;  // by type
     std::map<std::string, BoundaryKind> boundaries;
+    std::map<std::string, SubgridKind> subgrid_models;
 };
 
 Loaded & loaded() {
@@ -64,7 +65,13 @@ class Registry final : public mallard::plugin::Registry {
 
         std::string plugin;
         std::vector<SourceType> sources;
+        void add_subgrid_model(std::string_view type, std::string_view description,
+                               mallard::plugin::SubgridFactory make) override {
+            subgrid_models.push_back({std::string(type), std::string(description), plugin, make});
+        }
+
         std::vector<BoundaryKind> boundaries;
+        std::vector<SubgridKind> subgrid_models;
 };
 
 std::string describe(const MallardPluginAbi & a) {
@@ -159,8 +166,10 @@ void load_one(const Input & input, const std::string & where, const std::string 
     }
     check_types(registry.sources, l.sources, "source", path, error);
     check_types(registry.boundaries, l.boundaries, "boundary", path, error);
+    check_types(registry.subgrid_models, l.subgrid_models, "SGS model", path, error);
     for (SourceType & t : registry.sources) l.sources.emplace(t.type, std::move(t));
     for (BoundaryKind & t : registry.boundaries) l.boundaries.emplace(t.type, std::move(t));
+    for (SubgridKind & t : registry.subgrid_models) l.subgrid_models.emplace(t.type, std::move(t));
     const MallardPluginAbi & a = *abi();
     l.libraries.emplace(resolved, Library{{path, resolved, a.name ? a.name : "", a.version ? a.version : ""}, handle});
 }
@@ -236,6 +245,12 @@ const BoundaryKind * boundary_type(const Input & input, const std::string & type
 }
 
 std::vector<std::string> boundary_types(const Input & input) { return names_of(input, loaded().boundaries); }
+
+const SubgridKind * subgrid_model(const Input & input, const std::string & type) {
+    return find_type(input, loaded().subgrid_models, type);
+}
+
+std::vector<std::string> subgrid_models(const Input & input) { return names_of(input, loaded().subgrid_models); }
 
 Dimension Keys::dimension_of(std::string_view key, std::string_view unit) const {
     if (unit.empty() || unit == "1") return dim::none;

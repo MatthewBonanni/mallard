@@ -8,7 +8,7 @@
   },
   "key": "les.model"
  },
- "description": "Model constant; defaults 1.35 (Sigma), 0.5 (WALE), 0.07 (Vreman's `c`), 0.17 (Smagorinsky)",
+ "description": "Model constant; defaults 1.35 (Sigma), 0.5 (WALE), 0.07 (Vreman's `c`), 0.17 (Smagorinsky), 1 (a plugin's model)",
  "dims": [
   2,
   3

@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "data_paths.h"
 #include "mpi_compare.h"
 #include "solver.h"
 #include "test_fixtures.h"
@@ -62,6 +63,24 @@ const std::string RAMPED = "type = \"ramped_inflow\"\nrho = 1.0\np = 1.0\nspeed 
 /** @brief ramped_inflow as dirichlet expressions, with the plugin's operations in the plugin's order. */
 const std::string RAMPED_EXPRESSION = std::string("type = \"dirichlet\"\nrho = \"1.0\"\np = \"1.0\"\nu = [\"0.2 * (1.0 + 0.5 * t)\", \"0.0\"") +
                                       (N_DIM == 3 ? ", \"0.0\"" : "") + "]\n";
+
+/** @brief A periodic box of sheared flow with this [les] table: a mixture of H2, O2 and N2 if mixture. */
+std::string les_box(const std::string & les, const bool mixture, const std::string & plugins = "plugins = [\"" + PLUGIN + "\"]\n") {
+    std::ostringstream s;
+    s << plugins << "[run]\nn_steps = 4\ndt = 2e-7\n[mesh]\ntype = \"cartesian\"\nNx = 8\nNy = 8\nLx = 0.01\nLy = 0.01\n"
+      << (N_DIM == 3 ? "Nz = 4\nLz = 0.005\n[[periodic]]\nzones = [\"back\", \"front\"]\n" : "")
+      << "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
+      << "[initialize]\ntype = \"analytical\"\np = \"1.0e5\"\nT = \"600 + 200 * sin(628.3185307179586 * x)\"\n"
+      << "u = [\"30 * sin(628.3185307179586 * y)\", \"-20 * sin(628.3185307179586 * x)\""
+      << (N_DIM == 3 ? ", \"10 * cos(628.3185307179586 * (x + y))\"]\n" : "]\n")
+      << (mixture ? "X = { H2 = \"0.2 + 0.15 * sin(628.3185307179586 * y)\", O2 = 0.1, N2 = 0.5 }\n" : "")
+      << "[numerics]\nriemann_solver = \"HLLC\"\n[numerics.face_reconstruction]\ntype = \"MUSCL\"\n"
+      << "[physics]\ntype = \"navier_stokes\"\n"
+      << (mixture ? "gas = \"mixture\"\nmechanism = \"" + source_dir() + "/mechanisms/h2o2.yaml\"\n"
+                  : "gamma = 1.4\np_ref = 1.0e5\nT_ref = 600.0\nrho_ref = 0.5807200929152149\nmu = 1.8e-5\nPr = 0.71\n")
+      << "[output]\ncheck_interval = 1000000\n" << les;
+    return s.str();
+}
 
 /** @brief The conservative state after the input's steps, on the host. */
 std::vector<double> state_after(const std::string & input) {
@@ -156,4 +175,30 @@ TEST(PluginsTest, ABoundarysKeysAndTypeAreCheckedAsMallards) {
     EXPECT_NE(error.find("ramped_inflow"), std::string::npos) << error;
     error = error_of(closed_box("", plugins, "type = \"ramped_inflow\"\nrho = 1.0\np = 1.0\n"));
     EXPECT_NE(error.find("speed"), std::string::npos) << error;
+}
+
+TEST(PluginsTest, AnSGSModelGivesItsBuiltInTwinsEddyViscosityBitForBit) {
+    for (const bool mixture : {false, true}) {
+        const std::vector<double> plugin = state_after(les_box("[les]\nmodel = \"strain\"\nC = 0.2\n", mixture));
+        const std::vector<double> built_in = state_after(les_box("[les]\nmodel = \"smagorinsky\"\nC = 0.2\n", mixture, ""));
+        const std::vector<double> none = state_after(les_box("", mixture, ""));
+        ASSERT_EQ(plugin.size(), built_in.size());
+        bool differs_from_dns = false;
+        for (size_t i = 0; i < plugin.size(); i++) {
+            ASSERT_EQ(plugin[i], built_in[i]) << (mixture ? "mixture" : "single gas") << ", value " << i;
+            differs_from_dns = differs_from_dns || plugin[i] != none[i];
+        }
+        EXPECT_TRUE(differs_from_dns) << (mixture ? "mixture" : "single gas");
+    }
+}
+
+TEST(PluginsTest, AnSGSModelRunsInStepGraphsOnAnyRankCount) {
+    expect_matches_serial_with_and_without_step_graphs(les_box("[les]\nmodel = \"strain\"\nC = 0.2\n", false));
+}
+
+TEST(PluginsTest, AnSGSModelHasNoDynamicProcedure) {
+    std::string error = error_of(les_box("[les]\nmodel = \"strain\"\ndynamic = true\n", false));
+    EXPECT_NE(error.find("les.dynamic"), std::string::npos) << error;
+    error = error_of(les_box("[les]\nmodel = \"strian\"\n", false));
+    EXPECT_NE(error.find("strain"), std::string::npos) << error;
 }
