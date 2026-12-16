@@ -875,6 +875,9 @@ Who follows the solution, and when:
   the integrals, means, covariances and Favre averages over the region, or
   their profiles over homogeneous directions
   ([Averages of saved snapshots](statistics.md#averages-of-saved-snapshots-mallard-post-average)).
+- `mallard post flame --surface`: the isotherm of a premixed flame's position
+  in each snapshot, its area and wrinkling
+  ([Flame speed and thickness](thermochemistry.md#flame-speed-and-thickness)).
 - `mallard check`: on the initial solution, with their measure and cells
   then ([Checking regions](#checking-regions)).
 
