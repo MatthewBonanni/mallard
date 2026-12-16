@@ -1394,6 +1394,13 @@ step_queue::Horizon Solver::step_horizon() const {
         for (const auto & writer : data_writers) writer->due_limits(step, h.step_limit, h.t_limit);
     }
     probes.due_limits(step, h.step_limit, h.t_limit);
+    for (const auto & output : plugin_outputs) {
+        if (output.clock.interval > 0) {
+            h.at_multiple(step, output.clock.interval);
+        } else {
+            h.at_time(output.clock.due_time());
+        }
+    }
     if (particles) particles->probe_limits(step, h.step_limit, h.t_limit);
     if (!statistics_on_device()) statistics.due_limits(step, h.step_limit);
     // The chemistry balancing's window ends after a step the host takes
