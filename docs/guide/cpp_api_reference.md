@@ -928,12 +928,12 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::OutputMixtureProgress()` | `[output.mixture.progress]` | `T_burnt`, `T_unburnt`, `species` |
 | `config::ParticlesInjectorsDiameter()` | its parent's setter | `basis`, `diameters`, `distribution`, `exponent`, `max`, `median`, `min`, `pdf`, `sigma`, `size`, `spread` |
 | `config::ParticlesQuantitiesWinding()` | its parent's setter | `point` |
-| `config::BoundariesData()` | its parent's setter | `at`, `columns`, `coordinates`, `file`, `interpolation`, `name`, `neighbors`, `outside`, `reference`, `scale`, `type`, `units` |
+| `config::BoundariesData()` | its parent's setter | `at`, `columns`, `coordinates`, `file`, `interpolation`, `name`, `neighbors`, `outside`, `reference`, `rotate`, `scale`, `type`, `units` |
 | `config::BoundariesNscbc()` | its parent's setter | `L`, `beta`, `sigma`, `sigma_T`, `sigma_t` |
-| `config::BoundariesPrecursor()` | its parent's setter | `blend_time`, `fields`, `fluctuation_scale`, `mean_scale`, `pivot`, `planes`, `rotate`, `start_time`, `translate` |
+| `config::BoundariesPrecursor()` | its parent's setter | `blend_time`, `fields`, `fluctuation_scale`, `mean_scale`, `pivot`, `planes`, `resident_planes`, `rotate`, `start_time`, `translate` |
 | `config::BoundariesTurbulence()` | its parent's setter | `convection_velocity`, `length_scale`, `points_per_length`, `profile`, `reynolds_stress`, `seed`, `solenoidal`, `zero_net_flux` |
 | `config::BoundariesWallModel()` | its parent's setter | `A_plus`, `Pr_t`, `edge_distance`, `exchange_cells`, `exchange_distance`, `kappa`, `model`, `s` |
-| `config::InitializeData()` | its parent's setter | `at`, `columns`, `coordinates`, `file`, `interpolation`, `name`, `neighbors`, `reference`, `region`, `scale`, `type`, `units` |
+| `config::InitializeData()` | its parent's setter | `at`, `columns`, `coordinates`, `file`, `interpolation`, `name`, `neighbors`, `outside`, `reference`, `region`, `rotate`, `scale`, `type`, `units` |
 | `config::InitializeMesh()` | `[initialize.mesh]` | `Lx`, `Ly`, `Lz`, `Nx`, `Ny`, `Nz`, `stretching`, `transform`, `type` |
 | `config::InitializeRegions()` | its parent's setter | `C`, `T`, `X`, `Y`, `Z`, `balance`, `cells`, `name`, `p`, `priority`, `region`, `rho`, `turbulence`, `u` |
 | `config::InitializeTurbulence()` | `[initialize.turbulence]` | `file`, `intensity`, `k_max`, `kolmogorov_scale`, `length_scale`, `modes_per_shell`, `period`, `seed`, `spectrum` |
@@ -963,7 +963,7 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::Chemistry()` | `[chemistry]` | `C_reg`, `T_frozen`, `atol`, `coupling`, `enabled`, `explicit_step`, `fuse_half_steps`, `integrator`, `lanes`, `load_balance`, `max_steps`, `rtol`, `sparse` |
 | `config::Forces(i)` | `[[forces]]`, element `i` | `file`, `interval`, `zone` |
 | `config::Frame()` | `[frame]` | `angular_velocity`, `origin` |
-| `config::Initialize()` | `[initialize]` | `C`, `T`, `X`, `Y`, `Z`, `balance`, `data`, `degree`, `file`, `limiter`, `mesh`, `n_subdivisions`, `p`, `periodic`, `regions`, `rho`, `turbulence`, `type`, `u` |
+| `config::Initialize()` | `[initialize]` | `C`, `T`, `X`, `Y`, `Z`, `balance`, `data`, `degree`, `file`, `limiter`, `mesh`, `n_subdivisions`, `p`, `periodic`, `regions`, `rho`, `time`, `turbulence`, `type`, `u` |
 | `config::Integrals()` | `[integrals]` | `budget`, `file`, `interval` |
 | `config::Les()` | `[les]` | `C`, `Pr_t`, `Sc_t`, `combustion`, `dynamic`, `filter_width`, `gradients`, `model` |
 | `config::Mesh()` | `[mesh]` | `Lx`, `Ly`, `Lz`, `Nr`, `Ntheta`, `Nx`, `Ny`, `Nz`, `angle`, `cell_order`, `curved`, `curved_geometry`, `filename`, `r_inner`, `r_outer`, `stretching`, `transform`, `type` |
