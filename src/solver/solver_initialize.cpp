@@ -132,11 +132,11 @@ void Solver::init_solution() {
         init_solution_remap();
     }
     if (!from_file && !(type == InitType::CONSTANT && !layered)) {
-        const InitialState state(input, mesh.get(), physics, mixture_model.get(), false);
+        InitialState state(input, mesh.get(), physics, mixture_model.get(), false);
         state.apply(h_conservatives, h_species, h_T_seed);
         if (layered) initial_state = state.summary();
     } else if (layered) {
-        const InitialState state(input, mesh.get(), physics, mixture_model.get(), true);
+        InitialState state(input, mesh.get(), physics, mixture_model.get(), true);
         state.apply(h_conservatives, h_species, h_T_seed);
         initial_state += "; " + state.summary();
     }

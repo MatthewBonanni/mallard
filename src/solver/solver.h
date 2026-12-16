@@ -98,6 +98,7 @@ struct IntegralMonitor {
     std::string file;
     std::shared_ptr<std::ofstream> out;
     bool budget = false;  // also the kinetic-energy budget (Solver::kinetic_energy_budget)
+    bool entropy = false;  // also the entropy and its production (Solver::entropy_budget)
     MonitorValues last;
 };
 
@@ -110,6 +111,12 @@ struct KineticEnergyBudget {
     rtype viscous = 0.0;
     rtype sgs = 0.0;
     rtype pressure_work = 0.0;  // the convective rate of a scheme without numerical dissipation
+};
+
+/** @brief The integral of rho s and the rate at which the convective fluxes of interior faces produce it. */
+struct EntropyBudget {
+    rtype entropy = 0.0;
+    rtype production = 0.0;
 };
 
 /**
@@ -436,6 +443,8 @@ class Solver {
         void flag_timed_boundaries();
         /** @brief The budget pass's rates of this rank, into budget_rates on the device (calc_rhs). */
         void budget_rates_of_fluxes(int stage);
+        /** @brief This rank's entropy production and entropy (entropy_budget) into out[0] and out[1] on the device. */
+        void entropy_rates(rtype * out) const;
         /** @brief Inside a captured step: stage_time = t_n + c dt from the step's device scalars. */
         void record_stage_time(rtype c);
         /** @brief Inside a captured step: the step's dt on the device. */
@@ -859,6 +868,12 @@ class Solver {
          *        was (docs/design/les.md, section 4.2). Planar runs only.
          */
         KineticEnergyBudget kinetic_energy_budget();
+        /**
+         * @brief The entropy sum_c V rho s of the current state and its production by the convective
+         *        fluxes of interior faces, from the same evaluation as kinetic_energy_budget
+         *        (integrals.entropy, docs/input.md#integrals).
+         */
+        EntropyBudget entropy_budget();
         /** @brief LES: the model constant in use (the dynamic procedure's latest with les.dynamic). */
         rtype les_constant() const { return les_state.is_allocated() ? static_cast<rtype>(les_value(0)) : les.C; }
         /** @brief LES: <L:M> / <M:M> of the latest dynamic procedure, before clipping at zero. */
@@ -964,7 +979,11 @@ class Solver {
         /** @brief Steps rejected by the error controller in this run. */
         uint64_t get_rejected_steps() const { return n_rejected; }
         const Euler & get_physics() const { return physics; }
+        /** @brief The initial state as the run log describes it. */
+        const std::string & get_initial_state() const { return initial_state; }
         std::shared_ptr<Mesh> get_mesh() const { return mesh; }
+        /** @brief What the run report's Mesh section shows. */
+        const MeshSetup & get_mesh_setup() const { return mesh_setup; }
         const FaceReconstruction & get_face_reconstruction() const { return *face_reconstruction; }
         /** @brief The input after its numerics preset, if any, filled the keys it leaves unset. */
         const Input & resolved_input() const { return input; }
@@ -1046,8 +1065,13 @@ class Solver {
         /** @brief Mixtures: the temperature and composition of an entry, or an error for an unsupported type. */
         void read_mixture_boundary(const Input & bound, BoundaryEntry & entry) const;
         void init_mesh();
-        /** @brief The cells (global ids) of the particles of the restart file the run starts from, if any. */
-        std::vector<double> restart_particle_cells() const;
+        /**
+         * @brief The cells (global ids) of the particles the run starts with: a restart file's, those of a remap's
+         *        file or the seeds at the block cell with the nearest vertex average (collective).
+         */
+        std::vector<double> initial_particle_cells(const DistributedMesh & setup) const;
+        /** @brief Distributed runs: the run report's particles per rank and work imbalance at the start (collective). */
+        void describe_particle_balance();
         /**
          * @brief Curved meshes: halo cells take their owners' centroids, volumes and (axisymmetric) measures and
          *        covariances. A curved cell's rule sums over its faces as the local mesh orients them, which
@@ -1116,6 +1140,8 @@ class Solver {
         void check_outputs(CheckReport & report) const;
         /** @brief W-PARTICLE-SIZE and W-PARTICLE-VOLUME-FRACTION where the point-particle model is invalid. */
         void check_particles(CheckReport & report);
+        /** @brief The superheat of the droplets at the initial state, and whether they flash-boil (droplet_superheat). */
+        void check_superheat(CheckReport & r);
         void check_regions(CheckReport & report, const CheckOptions & options) const;
         /** @brief The initial state's primitive fields as a snapshot (check --initial). */
         void check_initial(CheckReport & report, const CheckOptions & options);
@@ -1161,6 +1187,10 @@ class Solver {
         void init_inlets(const std::vector<Input> & input_boundaries,
                          const std::vector<std::pair<size_t, std::vector<uint32_t>>> & inlets);
         void update_inflow(rtype t_eval, rtype c = 0.0_r);
+        /** @brief Before the host's stage at t_eval of the step from t: what the inflows read, on the device. */
+        void prepare_inflows(rtype t_eval);
+        /** @brief Before steps the device decides: the same from t on, and the time after which the host must refill. */
+        double prepare_inflows_ahead();
         /** @brief The faces' own conditions and dirichlet states that depend on t, on the device at the stage time. */
         void update_boundary_fields(rtype t_eval, rtype c);
         /** @brief The faces' own conditions and dirichlet states that depend on t, at the time in stage_time. */
@@ -1429,8 +1459,8 @@ class Solver {
         std::string partitioner;
         /** @brief The cost of a particle's step in cells' steps, measured on CPUs. */
         static constexpr double DEFAULT_PARTICLE_WEIGHT = 0.1;
-        double particle_weight = DEFAULT_PARTICLE_WEIGHT;  // [parallel]: partition weight of a restart file's particle
-        std::vector<uint64_t> particles_per_rank;  // a restart file's, as the partition places them
+        double particle_weight = DEFAULT_PARTICLE_WEIGHT;  // [parallel]: partition weight of a starting particle
+        bool partition_weighted = false;  // by the particles the run starts with
         bool nccl_exchange = false;  // [parallel] halo_exchange = "nccl"
         Distribution distribution;
         HaloExchange halo;
@@ -1718,7 +1748,7 @@ class Solver {
         Kokkos::View<rtype *>::host_mirror_type h_flamelet_variance;
         State flamelet_halo;                           // its halo exchange, with a distributed mesh
         bool progress_source = false;                  // gas = "flamelet" with chemistry enabled: the table's OMEGA_C
-        bool budget_pass = false;                      // calc_rhs evaluates kinetic_energy_budget
+        bool budget_pass = false;                      // calc_rhs evaluates kinetic_energy_budget (and entropy_budget)
         bool tfles_on = false;                         // [les.combustion]: thickened flame
         ThickenedFlame thickened_flame;
         Kokkos::View<rtype *[3]> tfles_fields;         // (cell, [F, E, Omega])
@@ -1743,8 +1773,10 @@ class Solver {
         Kokkos::View<double *> les_state;  // device: [C, <L:M> / <M:M>, TFLES beta] of the dynamic procedures
         /** @brief les_state(k), 0 without LES. */
         double les_value(int k) const;
-        Kokkos::View<rtype *> budget_rates;  // device: [convective, viscous, sgs, pressure work]
+        // device: [convective, viscous, sgs, pressure work, entropy production, entropy]
+        Kokkos::View<rtype *> budget_rates;
         static constexpr size_t N_BUDGET = 5;  // integrals' budget columns
+        static constexpr size_t N_ENTROPY = 2;  // integrals' entropy columns
         State budget_rhs;
         Kokkos::View<rtype *> budget_T_seed;
 

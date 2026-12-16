@@ -202,6 +202,11 @@ entropy-stable dissipation acts on the cells' values, so it is first order where
 shock tube its pressure error is 2.8 times the Riemann solver's, against 1.9 times for `gouasmi` with Riemann
 dissipation.
 
+`[integrals] entropy = true` measures it: `ENTROPY` and `ENTROPY_PRODUCTION`, the entropy the convective fluxes
+of interior faces produce, zero with the entropy-conservative flux alone, positive where the scheme dissipates and
+negative where it adds energy at the grid scale, whatever the flux
+([theory](../theory/fluxes.md#entropy-budget)).
+
 ## Thickened flames: `[les.combustion]`
 
 ```toml

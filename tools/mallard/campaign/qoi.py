@@ -9,7 +9,6 @@ import numpy as np
 
 from . import expr, runner, spec
 
-REDUCTIONS = ("mean", "last", "min", "max", "rms", "std", "amplitude", "frequency")
 BATCHES = 20
 T_975 = 2.093  # Student's t, 97.5% quantile, BATCHES - 1 degrees of freedom: a 95% interval
 
@@ -35,24 +34,27 @@ def _window_end(t, key, v):
 def _read_qois(c, top):
     c.qois = []
     for t in top.tables("qoi"):
-        q = Qoi(t.get("name", types=str, required=True), t.get("file", types=str, required=True),
-                t.get("value", types=str, required=True), t.get("reduce", "mean", str))
-        q.scale = t.get("scale", 1.0, (int, float, str))
+        q = Qoi(t.get("name"), t.get("file"), t.get("value"), t.get("reduce"))
+        q.scale = t.get("scale")
         if isinstance(q.scale, str):
-            unknown = expr.names(q.scale) - {a.name for a in c.axes}
+            try:
+                unknown = expr.names(q.scale) - {a.name for a in c.axes}
+            except expr.ExpressionError as e:
+                raise t.error("scale", str(e)) from None
             if unknown:
                 raise t.error("scale", f"reads {', '.join(sorted(unknown))}, which are not axes")
-        if q.reduce not in REDUCTIONS:
-            raise t.error("reduce", f"{q.reduce!r} is not one of {', '.join(REDUCTIONS)}")
         if not q.name.isidentifier():
             raise t.error("name", f"{q.name!r}: a column name of letters, digits and _")
-        w = t.get("window", None, list)
+        w = t.get("window")
         if w is not None:
             if len(w) != 2:
                 raise t.error("window", "must be [start, end]")
             start = "stationary" if w[0] == "stationary" else _window_end(t, "window", w[0])
             q.window = (start, _window_end(t, "window", w[1]))
-        expr.names(q.value)  # a syntax error now, not at the first point
+        try:
+            expr.names(q.value)  # a syntax error now, not at the first point
+        except expr.ExpressionError as e:
+            raise t.error("value", str(e)) from None
         if q.name in {x.name for x in c.qois} or q.name in {a.name for a in c.axes}:
             raise t.error("name", f"{q.name!r} names another QoI or an axis")
         c.qois.append(q)
@@ -193,15 +195,19 @@ def results(campaign, pts):
         status, _, _, _ = runner.point_status(p, launcher)
         row = {"point": p.name, **p.values, "status": status}
         cache = {}
-        for q in campaign.qois:
+        for j, q in enumerate(campaign.qois):
             v = ci = None
             if status == runner.DONE:
                 path = os.path.join(p.directory, q.file)
                 if q.file not in cache:
                     if not os.path.exists(path):
-                        raise spec.CampaignError(f"QoI {q.name}: point {p.name} has no {q.file}")
+                        raise spec.CampaignError(f"QoI {q.name}: point {p.name} has no {q.file}", campaign.path,
+                                                 f"qoi[{j}]", "file")
                     cache[q.file] = read_csv(path)
-                v, ci, _ = evaluate(q, cache[q.file], p.values)
+                try:
+                    v, ci, _ = evaluate(q, cache[q.file], p.values)
+                except spec.CampaignError as e:
+                    raise e.at(campaign.path, f"qoi[{j}]", "reduce" if "frequency" in str(e) else "value") from None
             row[q.name] = v
             if q.reduce == "mean":
                 row[q.name + "_ci"] = ci
@@ -222,7 +228,7 @@ def write(rows, path):
             import pyarrow as pa
             import pyarrow.parquet as pq
         except ImportError:
-            raise spec.CampaignError("a .parquet table needs pyarrow (pip install pyarrow)") from None
+            raise spec.CampaignError("a .parquet table needs pyarrow (uv pip install pyarrow)") from None
         pq.write_table(pa.Table.from_pylist(rows), path)
         return
     columns = list(rows[0]) if rows else []

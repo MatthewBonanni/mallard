@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <stdexcept>
 #include <vector>
 
 #include <Kokkos_Core.hpp>
@@ -190,6 +191,114 @@ struct PressureWorkFunctor {
                 sum -= sign * 0.5_r * (W(c, N_DIM + 1) + W(other, N_DIM + 1)) * u_n;
             }
         }
+    }
+};
+
+/**
+ * @brief Per owned cell, rho s V (total) or the entropy its interior faces' convective fluxes produce.
+ *
+ * With the mathematical entropy U = -rho s, its variables v = dU/dQ (Q the conserved variables) and
+ * potential psi = p u / T, a face's production -([v] . F - [psi] . n) A is split between its two cells as
+ * -(v . R + psi . n_out A) each, R the rate the face causes in the cell: the scheme's entropy production,
+ * exactly the part of d/dt sum V rho s that is not the boundary faces' entropy flux. s is c_v ln(p rho^-gamma)
+ * for a single gas, and for a thermally perfect mixture sum_k Y_k (s0_k(T) - R_k ln(rho_k T)), up to
+ * constants of the species, whose masses the convective fluxes conserve; species absent from a cell
+ * (rho_k <= 0) contribute nothing.
+ */
+struct EntropyFunctor {
+    Kokkos::View<uint32_t *> offsets_faces_of_cell;
+    Kokkos::View<uint32_t *> faces_of_cell;
+    Kokkos::View<int32_t *[2]> cells_of_face;
+    Kokkos::View<rtype *[N_DIM]> face_normals;
+    Kokkos::View<rtype *[N_CONSERVATIVE]> face_flux;
+    Kokkos::View<rtype ***, Kokkos::LayoutRight> slots;  // mixtures: species_slots
+    Kokkos::View<rtype *[N_CONSERVATIVE]> W;
+    SpeciesView species;                                 // mixtures: rho Y_k
+    Kokkos::View<rtype *> volume;
+    chemistry::ThermoTable<> thermo;                     // mixtures, else empty
+    double gamma, R;                                     // single gas
+    PeriodicMaps periodic;
+    Kokkos::View<uint8_t *> face_shift;
+    bool total;
+
+    KOKKOS_INLINE_FUNCTION
+    void operator()(const uint32_t c, rtype & sum) const {
+        constexpr uint8_t E = N_DIM + 1;
+        const double rho = double(W(c, 0)), p = double(W(c, E));
+        double u2 = 0.0;
+        FOR_I_DIM u2 += double(W(c, 1 + i)) * double(W(c, 1 + i));
+        const uint32_t n_species = thermo.n_species;
+        double rho_R = rho * R;
+        if (n_species > 0) {
+            rho_R = 0.0;
+            for (uint32_t k = 0; k < n_species; k++) {
+                rho_R += Kokkos::fmax(double(species(c, k)), 0.0) * chemistry::GAS_CONSTANT * thermo.inv_W(k);
+            }
+        }
+        const double beta = rho_R / p;  // 1 / T
+        if (total) {
+            double rho_s = rho * R / (gamma - 1.0) * (Kokkos::log(p) - gamma * Kokkos::log(rho));
+            if (n_species > 0) {
+                const auto powers = thermo.powers(1.0 / beta);
+                rho_s = 0.0;
+                for (uint32_t k = 0; k < n_species; k++) {
+                    const double rho_k = double(species(c, k));
+                    if (rho_k <= 0.0) continue;
+                    const double R_k = chemistry::GAS_CONSTANT * thermo.inv_W(k);
+                    rho_s += rho_k * R_k * (thermo.s_R(k, powers) - Kokkos::log(rho_k / beta));
+                }
+            }
+            sum += static_cast<rtype>(rho_s * double(volume(c)));
+            return;
+        }
+        // v of the flow block: the mixture's has no density term, its species carry it
+        double v[N_CONSERVATIVE];
+        v[0] = 0.0;
+        if (n_species == 0) {
+            v[0] = R * (gamma - Kokkos::log(p) + gamma * Kokkos::log(rho)) / (gamma - 1.0) - 0.5 * beta * u2;
+        }
+        FOR_I_DIM v[1 + i] = beta * double(W(c, 1 + i));
+        v[E] = -beta;
+        double rate = 0.0;
+        for (uint32_t j = offsets_faces_of_cell(c); j < offsets_faces_of_cell(c + 1); j++) {
+            const uint32_t f = faces_of_cell(j);
+            const bool owner = cells_of_face(f, 0) == static_cast<int32_t>(c);
+            if (cells_of_face(f, owner ? 1 : 0) < 0) continue;
+            // The flux and the normal in cell c's frame, as the rate and the outward normal of cell c
+            rtype F[N_CONSERVATIVE], n[N_DIM];
+            FOR_I_CONSERVATIVE F[i] = face_flux(f, i);
+            FOR_I_DIM n[i] = face_normals(f, i);
+            if (!owner && periodic.rotated()) {
+                periodic.unrotate(face_shift(f), F + 1);
+                periodic.unrotate(face_shift(f), n);
+            }
+            const double sign = owner ? 1.0 : -1.0;
+            double face = 0.0;
+            FOR_I_CONSERVATIVE face += v[i] * double(F[i]);
+            double psi_n = 0.0;
+            FOR_I_DIM psi_n += rho_R * double(W(c, 1 + i)) * double(n[i]);
+            rate += sign * (face + psi_n);
+        }
+        if (n_species > 0) {
+            const auto powers = thermo.powers(1.0 / beta);
+            const uint32_t begin = offsets_faces_of_cell(c), end = offsets_faces_of_cell(c + 1);
+            for (uint32_t k = 0; k < n_species; k++) {
+                const double rho_k = double(species(c, k));
+                if (rho_k <= 0.0) continue;
+                const double R_k = chemistry::GAS_CONSTANT * thermo.inv_W(k);
+                const double v_k = R_k * (thermo.h_RT(k, powers) - thermo.s_R(k, powers) + Kokkos::log(rho_k / beta)) -
+                                   0.5 * beta * u2;
+                double R_c = 0.0;
+                for (uint32_t j = begin; j < end; j++) {
+                    const uint32_t f = faces_of_cell(j);
+                    const uint8_t side = cells_of_face(f, 0) == static_cast<int32_t>(c) ? 0 : 1;
+                    if (cells_of_face(f, 1 - side) < 0) continue;
+                    R_c += double(slots(f, 1 - side, k) - slots(f, side, k));
+                }
+                rate += v_k * R_c;
+            }
+        }
+        sum -= static_cast<rtype>(rate);
     }
 };
 
@@ -1301,6 +1410,7 @@ void Solver::budget_rates_of_fluxes(const int stage) {
                                                         mesh->cells_of_face, mesh->face_normals, face_flux, W_cells,
                                                         mesh->periodic_maps(), mesh->face_shift},
                                     Kokkos::View<rtype, Kokkos::DefaultExecutionSpace::memory_space>(rates + 3));
+            if (integral_monitor.entropy) entropy_rates(rates + 4);
             break;
         case 1:
             // After them: the viscous rate is what they added
@@ -1315,9 +1425,21 @@ void Solver::budget_rates_of_fluxes(const int stage) {
     }
 }
 
+void Solver::entropy_rates(rtype * const out) const {
+    EntropyFunctor functor{mesh->offsets_faces_of_cell, mesh->faces_of_cell, mesh->cells_of_face, mesh->face_normals,
+                           face_flux, species_slots, W_cells, species, mesh->cell_measure,
+                           is_mixture() ? mixture.thermo : chemistry::ThermoTable<>(),
+                           static_cast<double>(physics.gamma), static_cast<double>(physics.R),
+                           mesh->periodic_maps(), mesh->face_shift, false};
+    using Result = Kokkos::View<rtype, Kokkos::DefaultExecutionSpace::memory_space>;
+    gated::parallel_reduce("entropy_production", mesh->n_owned(), functor, Result(out));
+    functor.total = true;
+    gated::parallel_reduce("entropy", mesh->n_owned(), functor, Result(out + 1));
+}
+
 void Solver::allocate_budget() {
     if (budget_rates.is_allocated()) return;
-    budget_rates = Kokkos::View<rtype *>("budget_rates", 4);
+    budget_rates = Kokkos::View<rtype *>("budget_rates", 6);
     budget_rhs = State("budget_rhs", mesh->n_cells, static_cast<uint32_t>(species_names.size()));
     if (double_flux) budget_T_seed = Kokkos::View<rtype *>("budget_T_seed", T_seed.extent(0));
 }
@@ -1345,6 +1467,17 @@ KineticEnergyBudget Solver::kinetic_energy_budget() {
     const comm::SelfScope scope = communication_scope();
     enqueue_kinetic_energy_budget();
     rtype total[4];
-    Kokkos::deep_copy(Kokkos::View<rtype *, Kokkos::HostSpace>(total, 4), budget_rates);
+    Kokkos::deep_copy(Kokkos::View<rtype *, Kokkos::HostSpace>(total, 4),
+                      Kokkos::subview(budget_rates, Kokkos::make_pair(0, 4)));
     return KineticEnergyBudget{total[0], total[1], total[2], total[3]};
+}
+
+EntropyBudget Solver::entropy_budget() {
+    if (!integral_monitor.entropy) throw std::logic_error("entropy_budget needs integrals.entropy = true.");
+    const comm::SelfScope scope = communication_scope();
+    enqueue_kinetic_energy_budget();
+    rtype total[2];
+    Kokkos::deep_copy(Kokkos::View<rtype *, Kokkos::HostSpace>(total, 2),
+                      Kokkos::subview(budget_rates, Kokkos::make_pair(4, 6)));
+    return EntropyBudget{total[1], total[0]};
 }

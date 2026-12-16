@@ -6,6 +6,7 @@ set(MALLARD_TEST_SOURCES
     derived_fields_test.cpp
     scratch.cpp
     common_math_test.cpp
+    surface_decimate_test.cpp
     json_test.cpp
     view_entries_test.cpp
     kexpr_test.cpp
@@ -95,6 +96,7 @@ set(MALLARD_TEST_SOURCES
     particle_crossings_test.cpp
     particle_trajectories_test.cpp
     particle_sort_test.cpp
+    particles_breakup_test.cpp
     particles_coupling_test.cpp
     particles_dispersion_test.cpp
     particles_evaporation_test.cpp

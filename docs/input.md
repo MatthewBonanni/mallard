@@ -585,8 +585,10 @@ Tables and point clouds from CSV files, read by the expressions of
 | `interpolation` | (tables) `linear` (default) or `cubic` (4-point Lagrange per axis) |
 | `neighbors` | (points) Nearest points weighted by inverse distance squared, 1 to 16 (default 1: the nearest) |
 | `units` | Units of columns, e.g. `{x = "mm"}` (default: the file's metadata, else SI) |
+| `rotate` | Turn the vector and tensor columns, after `scale`: 2D an angle in degrees, counterclockwise; 3D `{axis = [x, y, z], angle = degrees}` or `{axes = [[...], [...], [...]]}`. A column named with one token `X`, `Y` or `Z` (`U_X`, `MEAN_U_Y`) is a vector component, with two (`COV_U_X_U_Y`) a tensor component; every component a turned value combines must be read. Default none |
 | `scale` | Rescale the data to these scales: `length`, `velocity`, `density`, `temperature`, e.g. `{length = 0.02, velocity = 15}`; each column by its dimension (velocities by the velocity ratio, Reynolds stresses by its square, pressures as `rho U^2`), so every column needs a unit (`"1"` if dimensionless). Default none |
 | `reference` | With `scale`: the scales of the data, e.g. `{length = 0.01, velocity = 30}` (default: the file's metadata) |
+| `outside` | (tables) Cells read beyond a coordinate column's range, checked at their vertices: `hold` (default), the column's end values; `error`, an input error saying how many. The run log shows each coordinate's range at the cells and the cells beyond |
 
 A file's metadata is a comment line `# mallard-profile {...}` above or under its
 header, a JSON object of `coordinates`, `at`, `units` (an object of columns
@@ -630,6 +632,7 @@ and [docs/design/remap.md](design/remap.md).
 | `[[initialize.periodic]]` | The source mesh's periodic zone pairs, as `[[periodic]]` (default: the run's `[[periodic]]`) |
 | `degree` | Degree of the source cells' least-squares polynomials, 0 to 5 (default 2) |
 | `limiter` | `bounds` (default): each polynomial stays within the averages of its cell and vertex neighbors (one factor for the density and the species); `none` keeps the full order, for smooth fields |
+| `time` | `file` (default): the run continues from the file's step and time; `zero`: it starts at step 0 and t = 0, as a new run, with the file's state but not its averages, maxima or the clocks of its statistics, probes and triggers |
 
 ## `[[boundaries]]`
 
@@ -776,6 +779,7 @@ variable at the faces and the faces outside a table. Guide:
 | `units` | Units of columns, e.g. `{y = "mm"}` (default: the file's metadata, else SI) |
 | `scale` | Rescale the data to these scales, as in [`[[initialize.data]]`](#initializedata) (default none) |
 | `reference` | With `scale`: the scales of the data (default: the file's metadata) |
+| `rotate` | Turn the vector and tensor columns into the inlet's frame, as in [`[[initialize.data]]`](#initializedata) (default none) |
 | `outside` | (tables) Faces beyond a coordinate column's range: `hold` (default), the column's end values; `error`, an input error saying how many |
 
 ### Characteristic boundaries (`nscbc`)
@@ -892,7 +896,8 @@ length_scale = 0.25
 
 An `inlet_state` with `nscbc` and a `precursor` table takes its target velocity
 from the planes a precursor run wrote with a `[[probes]]` entry of
-`type = "plane"` and `format = "planes"`: loaded at setup, interpolated
+`type = "plane"` and `format = "planes"`: loaded at setup (or, with
+`resident_planes`, a window of them that moves with the time), interpolated
 bilinearly to the faces and linearly in time at every stage, and looped over
 when the run outlasts them. The inlet takes no `u`. The planes are normal to
 an axis and evenly spaced in time; `rotate` turns them onto an inlet that is
@@ -911,6 +916,7 @@ the same on any number of ranks and across restarts. See the
 | `rotate` | Turns the planes onto an inlet normal to no axis: the planes' point `q` lands at `R (q - pivot) + pivot + translate` and their velocity turns by `R`. 2D: an angle in degrees, counterclockwise; 3D: `{axis = [x, y, z], angle = degrees}` or `{axes = [[...], [...], [...]]}` |
 | `pivot` | The center of `rotate` (default zero) |
 | `fields` | What the planes set: `"U"` (the velocity, always) and `"T"` (target temperature) or `"RHO"` (target density, as the temperature `p / (R rho)` at the inlet's `p`): the record's mean plus `fluctuation_scale` times its fluctuation; single gases only. Default `["U"]` |
+| `resident_planes` | For records larger than device memory: the planes each device holds at once (at least 4), a window read from the files ahead of the run's time; the run is bitwise the same as with the whole record. It must hold the planes of a few time steps. Default: the whole record |
 
 ```toml
 [[boundaries]]
@@ -1121,200 +1127,85 @@ rate is `-dE/dt` and its viscous part `2 mu * ENSTROPHY / rho0`.
 | `interval` | Every this many steps, default 1 |
 | `file` | Output file, default `integrals.csv` |
 | `budget` | `true` adds the kinetic-energy budget (planar runs): `KE_RATE_CONVECTIVE`, `KE_RATE_VISCOUS` and `KE_RATE_SGS`, the rates of change of the resolved kinetic energy `sum V rho |u|^2 / 2` caused by the convective, molecular viscous and SGS fluxes of the current state (each `sum V (u . R_m - |u|^2 / 2 R_rho)` over that part `R` of the right-hand side), `PRESSURE_WORK`, the rate a scheme without numerical dissipation would give (the two-point pressure flux `mean(p) n` of the cell values on interior faces, so `sum over faces mean(p) (u_1 - u_0) . n A`, plus the boundary faces' own fluxes), and `EPS_NUMERICAL = PRESSURE_WORK - KE_RATE_CONVECTIVE`, the scheme's dissipation of kinetic energy on interior faces (the convective terms of the exact equations change the kinetic energy only by the pressure work and the boundary fluxes). `PRESSURE_WORK` is the discrete counterpart of `PRESSURE_DILATATION`; unlike the latter it does not carry the gradients' discretization error, which matters where `p div u` is large (flames: thermal expansion at atmospheric pressure, several orders above the dissipation). `-KE_RATE_VISCOUS` and `-KE_RATE_SGS` are the molecular and SGS dissipation. Costs one extra right-hand side per row and leaves the solution unchanged. Default `false` |
+| `entropy` | `true` adds the entropy and its numerical production (planar runs; not with a flamelet gas or `double_flux`): `ENTROPY`, the integral of `rho s` (single gas: `s = c_v ln(p rho^-gamma)`; gas mixtures: the thermally perfect mixture's, `sum_k Y_k (s0_k(T) - R_k ln(rho_k T))`, up to constants of each species), and `ENTROPY_PRODUCTION`, the rate at which the convective fluxes of interior faces produce it, `-sum over faces ([v] . F - [p u / T] . n) A` with the entropy variables `v = d(-rho s)/dU` of the two cells: zero for the entropy-conservative fluxes (`two_point = "ranocha"`, `"gouasmi"`, with the sensor off), positive where the scheme dissipates, negative where it is antidissipative. The rest of the convective rate of `ENTROPY` is the entropy crossing the boundaries. Shares the evaluation of `budget`: one extra right-hand side per row, solution unchanged. Default `false`. [Theory](theory/fluxes.md#entropy-budget) |
 
 ## `[statistics]`
 
-Running time averages, kept per cell on the device. Every `interval` steps
-once `t > t_start`, the sample at time `t` enters with weight `t - t_prev`
-(the time since the previous sample, or since `t_start` for the first), so the
-averages approximate time integrals over `(t_start, t]` also when the time
-step varies. Each cell's averages are its own (no communication), so they are
-bitwise the same on any number of ranks, and sampling reads the state without
-changing it.
+Running time averages and covariances per cell, output as `MEAN_<A>` and
+`COV_<A>_<B>` and carried by restart files ([guide](guide/statistics.md#time-averages-statistics)).
 
-| Key | Description |
-|---|---|
-| `fields` | Variables to average: `RHO`, `U_X`, `U_Y`, (3D) `U_Z`, `P`, `T`, `H`, the conserved `RHOU_X`, `RHOU_Y`, (3D) `RHOU_Z`, `RHOE`, for mixtures `Y_<species>` and `RHOY_<species>`, with `[chemistry]` the heat release rate `HRR` and the mass production rates `OMEGA_<species>` (evaluated at each sample from the state), and the [derived fields](guide/output.md#derived-fields) of the derived and mixture groups of `mallard list fields` (`MACH`, `P0`, `ENSTROPHY`, `MIXTURE_FRACTION`, ...), computed at each sample as `[[write_data]]` writes them, with the `[output]` input they need |
-| `products` | Pairs `"A*B"` of those variables (e.g. `"U_X*U_X"`, `"U_X*U_Y"`, `"T*T"`, `"P*MACH"`) whose covariance to keep; their means are kept too |
-| `t_start` | Start time, default 0; a [trigger](#triggers) with `"start statistics"` starts them instead |
-| `interval` | Every this many steps, default 1 |
-| `reset` | `true` starts the averages afresh on a restart instead of continuing those of the restart file (default `false`) |
-| `batch` | Confidence intervals of the averages by batch means: the duration of a batch (time), at least 10 integrated autocorrelation times; default none (no intervals) |
-| `confidence` | Confidence of those intervals, default 0.95 (with `batch`) |
-
-With `batch`, the samples also fall in consecutive batches of that duration
-from the start of the averages (a sample in the batch that holds its time);
-each batch keeps its own averages, and when a sample opens a batch, the last
-one's averages join the mean and the sum of squared deviations of the batch
-values (Welford). `CI_MEAN_<A>` and `CI_COV_<A>_<B>` are the half widths
-`t s / sqrt(n)` of the intervals over the `n` closed batches (Student's t with
-`n - 1` degrees of freedom; NaN before two). Memory: three more device arrays
-per average (the current batch and the two batch sums), four times what the
-averages take, and on the host also the half widths; restart files carry
-the batch state as `BATCH_<average>`, `BATCH_AVG_<average>` and
-`BATCH_M2_<average>`.
-
-The averages are output variables for `[[write_data]]`: `MEAN_<A>` and
-`COV_<A>_<B>`, the covariance `<A'B'> = <AB> - <A><B>` (kept directly, by a
-weighted Welford update, rather than as `<AB>`, which loses the fluctuations
-to round-off when they are small), e.g. `MEAN_U` (a vector), `COV_U_X_U_Y`, or
-`MEAN_*`, `COV_*`. Restart files carry them and their weights (format version
-3), so a restarted run continues the averages bitwise, also on a different
-number of ranks; a restart file without them starts them afresh, and one with
-only some of them is an error unless `reset = true`. With
-`chemistry.fuse_half_steps`, sampling steps read the state as output does.
-`mallard post average --statistics --homogeneous x,z` averages them further
-over homogeneous directions (e.g. over x and z of a channel, as a function of
-y), and `mallard post average` computes the same averages from saved
-snapshots of a run without them
-([guide](guide/statistics.md#averages-of-saved-snapshots-mallard-post-average)). `fields` and
-`products` may be left out when `[statistics.spectra]`,
-`[statistics.phase]` or `[[statistics.conditional]]` is given, or a probe with `average = true`; these take
-`interval` and `t_start` from `[statistics]` unless they set their own, and `reset` applies to them too.
-Probes may list the averages as variables (`MEAN_P`, ...), and probes with
-`average = true` sample on the schedule of `interval` and `t_start`
-([time averages](#probes)).
+| Key | Default | Description |
+|---|---|---|
+| `fields` | none | Variables to average: `RHO`, `U_X`, `U_Y`, (3D) `U_Z`, `P`, `T`, `H`, the conserved `RHOU_X`, `RHOU_Y`, (3D) `RHOU_Z`, `RHOE`, for mixtures `Y_<species>` and `RHOY_<species>`, with `[chemistry]` the heat release rate `HRR` and the mass production rates `OMEGA_<species>`, and the [derived fields](guide/output.md#derived-fields) of the derived and mixture groups of `mallard list fields` (`MACH`, `P0`, `ENSTROPHY`, `MIXTURE_FRACTION`, ...), with the `[output]` input they need. May be left out when a table below or a probe with `average = true` is given |
+| `products` | none | Pairs `"A*B"` of those variables (e.g. `"U_X*U_Y"`, `"T*T"`) whose covariance to keep; their means are kept too |
+| `t_start` | `0` | Start time; a [trigger](#triggers) with `"start statistics"` starts them instead |
+| `interval` | `1` | Sample every this many steps, weighted by the time since the previous sample |
+| `reset` | `false` | `true`: start the averages, and those of the tables below, afresh on a restart instead of continuing the restart file's |
+| `batch` | none | Duration of a batch (time), at least 10 integrated autocorrelation times: adds the [confidence intervals](guide/statistics.md#confidence-intervals) `CI_MEAN_<A>` and `CI_COV_<A>_<B>` by batch means |
+| `confidence` | `0.95` | Confidence of those intervals (with `batch`) |
 
 ### `[statistics.spectra]`
 
-Spectra and two-point correlations along homogeneous directions of a
-generated `cartesian` mesh (quadrilaterals or hexahedra): directions that are
-periodic and not stretched. At each position of the other (inhomogeneous)
-directions, e.g. at each y of a channel, a sample takes the discrete Fourier
-transform over the homogeneous directions H of every field,
-`a_hat(k) = sum_x a(x) exp(-i k.x) / N_H`, and of every pair the cross
-spectrum `a_hat conj(b_hat)` summed over the wavenumbers of all directions
-of H but one, `h`: the one-dimensional spectrum along `h`. With every
-direction homogeneous (a periodic box), also the shell spectrum, sums of the
-real part over `|k|` in shells of width `dk = 2 pi / L_max` around `s dk`.
-These and the plane means are time-averaged like the `[statistics]` means
-(weight `t - t_prev`); the outputs subtract the product of the averaged plane
-means, so they describe the fluctuations `a' = a - <a>`. The values are those
-of the cells (cell averages, no deconvolution).
+Spectra and two-point correlations along the homogeneous (periodic, unstretched) directions of a generated `cartesian` mesh ([guide](guide/statistics.md#spectra-and-two-point-correlations-statisticsspectra)).
 
-| Key | Description |
-|---|---|
-| `fields` | Variables whose spectra (autospectra) to keep: any of the `[statistics]` fields |
-| `products` | Pairs `"A*B"` whose cross spectra (co-spectra) and cross correlations to keep |
-| `directions` | Homogeneous directions, default all periodic directions of the mesh |
-| `average` | `true` (default): running time averages, written to `file` with the other output (`[[write_data]]`) and at the end, and carried by restart files; `false`: each sample's spectra, written to `<file stem>_<step>.csv` (e.g. the instantaneous spectra of decaying turbulence) |
-| `file` | Output file, default `spectra.csv` (`spectra/spectra.csv` with `average = false`) |
-| `interval`, `t_start` | Sampling, default those of `[statistics]` |
-
-The output CSV starts with a comment line (step, time, samples, total
-weight), then the columns `quantity, a, b, direction, position, <the
-inhomogeneous axes' cell-center coordinates>, index, abscissa, value`, with
-`quantity`
-
-- `mean`: the plane mean of `a`;
-- `spectrum`: the one-sided spectrum `E_ab(k_n)`, `n = 0 .. N/2`, `k_n = 2 pi n / L`
-  (abscissa), the real part (co-spectrum) of the two-sided one folded onto
-  `n >= 0`; it sums (it is not a density) to the covariance `<a'b'>`;
-- `correlation`: `R_ab(r_m) = <a'(x) b'(x + r_m e_h)>`, `r_m = m L / N`,
-  `m = 0 .. N - 1` (periodic; `R(-r) = R(L - r)`), the inverse transform of
-  the two-sided spectrum, so `R_ab(0) = <a'b'>`;
-- `shell`: the shell spectrum (`direction` `k`), sums to `<a'b'>` too.
-
-The results are bitwise the same on any number of ranks
-([design](design/insitu_statistics.md)). Restart files (format version 6)
-carry the averages as named arrays; a restart file holding spectra of other
-fields or directions is an error unless `reset = true`.
-`tools/post/insitu_statistics.py` recomputes the same quantities from restart
-files, compares two spectra files and plots them.
+| Key | Default | Description |
+|---|---|---|
+| `fields` | none | Variables whose autospectra to keep: any of the `[statistics]` fields |
+| `products` | none | Pairs `"A*B"` whose cross spectra (co-spectra) and cross correlations to keep |
+| `directions` | every periodic direction of the mesh | Homogeneous directions |
+| `average` | `true` | `true`: running time averages, written to `file` with the other output (`[[write_data]]`) and at the end, and carried by restart files; `false`: each sample's spectra, written to `<file stem>_<step>.csv` |
+| `file` | `spectra.csv` | Output file (`spectra/spectra.csv` with `average = false`) |
+| `interval`, `t_start` | those of `[statistics]` | Sampling |
 
 ### `[statistics.phase]`
 
-Phase averages: per cell, the time-weighted means of `fields` over the
-samples whose phase falls in each of `bins` equal bins, output as
-`PHASE_<bin>_<field>` (bins zero-padded, `PHASE_*` selects them all). The
-phase is either `(t - t_reference) / period` modulo 1, or set by a trigger:
-with the upward crossings of `level` by `variable` in the cell holding
-`probe` (located like a probe point), detected between consecutive samples
-and interpolated linearly in time, the phase of a sample at `t` is
-`(t - t_n) / (t_n - t_{n-1})` for the last two crossings `t_{n-1} < t_n`;
-phases past 1 (a period longer than the last) fall in the last bin, and
-samples before the second crossing are skipped. The trigger is read at every
-sampling step, also before `t_start`. Restart files carry the bins, their
-weights and the trigger state.
+Per-cell means over the samples whose phase in a cycle falls in each of `bins`
+equal bins, output as `PHASE_<bin>_<field>`; the phase comes from a fixed
+`period` or from a probe's level crossings ([guide](guide/statistics.md#phase-averages-statisticsphase)).
 
-| Key | Description |
-|---|---|
-| `fields` | Variables to average: any of the `[statistics]` fields |
-| `bins` | Number of phase bins (required) |
-| `period`, `t_reference` | A fixed period, phase 0 at `t_reference` (default 0), or |
-| `probe`, `variable`, `level` | The trigger point `[x, y(, z)]`, its variable and the level of its upward crossings (default 0) |
-| `interval`, `t_start` | Sampling, default those of `[statistics]` |
+| Key | Default | Description |
+|---|---|---|
+| `fields` | none | Variables to average: any of the `[statistics]` fields |
+| `bins` | required | Number of phase bins |
+| `period` | required without `probe` | A fixed period |
+| `t_reference` | `0` | Time of phase 0, with `period` |
+| `probe` | required without `period` | The trigger point `[x, y(, z)]`, located like a probe point |
+| `variable` | required with `probe` | Variable at `probe` whose upward crossings of `level` start each cycle |
+| `level` | `0` | Level of those crossings |
+| `interval`, `t_start` | those of `[statistics]` | Sampling |
 
 ### `[[statistics.conditional]]`
 
 PDFs of one variable, joint PDFs of two, and the conditional means and
 variances of fields on them, e.g. on the mixture fraction or the progress
 variable of a flame ([guide](guide/statistics.md#conditional-statistics-and-pdfs-statisticsconditional)).
-Each sample adds every owned cell, weighted by its volume (or mass) times its
-fraction in `region` and the time since the previous sample, to the bin of its
-values of `on`; cells outside the ranges count in the total weight only. The
-per-bin sums of a sample are exact (fixed point of two 64-bit integer limbs,
-reduced over the ranks with NCCL in NCCL runs, else MPI), so the results are
-the same bit for bit on any number of ranks, and every rank holds them.
 
-| Key | Description |
-|---|---|
-| `on` | One variable (a PDF) or an array of two (a joint PDF): any of the `[statistics]` fields, and with `particles` the particle's own `D_P`, `T_P`, `M_P`, `MDOT_P`, `V_X`, `V_Y`, `V_Z`. Required |
-| `bins` | Equal bins of each range: an integer for every variable, or an array of one per variable, 1 to 65536 and at most 1048576 in all (default 50) |
-| `range` | `[low, high]` of the variable (`[[low, high], [low, high]]` for two), in its units; default `[0.0, 1.0]` for `MIXTURE_FRACTION`, `PROGRESS_VARIABLE` and `C_NORM`, required for other variables. The upper end falls in the last bin |
-| `fields` | Variables whose conditional mean and variance to keep: any of the `[statistics]` fields, and with `particles` the particle's own variables of `on` (default none: the PDF only) |
-| `particles` | `true`: the samples are the [particles](guide/statistics.md#droplets-and-sprays), at the fields of their cells, instead of the cells (default `false`) |
-| `weight` | `"volume"` (default) or `"mass"`: density-weighted (Favre) PDFs and moments; with `particles`, `"number"` (default: the particles of each parcel) or `"mass"` (their mass) |
-| `region` | A region of the mesh's dimension, its name, or a region of the mesh: each cell weighted by its fraction in it (default the whole mesh) |
-| `file` | Output CSV file, default `conditional_<on>.csv` (`conditional_<on>_<on>.csv` for two variables); entries need files of their own |
-| `interval`, `t_start` | Sampling, default those of `[statistics]` |
-
-The file, written with the other output (`[[write_data]]`) and at the end,
-holds the run and snapshot comment lines (the averaging window and samples), a
-`# conditional` comment line (the variables, bins, ranges, weighting, region
-and `outside`, the fraction of the total weight outside the ranges), the
-header and a units line, then a row per bin, the second variable's bins
-fastest: the bin centers, `PDF` (the bin's weight over the total weight and
-the bin's width: per unit of each variable), and per field `MEAN_<f>`,
-`COV_<f>_<f>` (the conditional variance) and `RMS_<f>`, `nan` in bins no
-cell reached. A `particles` entry whose `on` are all cell fields also bins the
-cells' volumes, and writes after `PDF` the particles per volume of the bin,
-`NUMBER_DENSITY` (`MASS_DENSITY` by `"mass"`). Restart files (format version 6) carry each entry's weights,
-means and sums of squared deviations by its position in the list; one holding
-an entry of other variables, bins or fields there is an error unless
-`statistics.reset = true`. `mallard post average --conditional` computes them
-from saved snapshots.
+| Key | Default | Description |
+|---|---|---|
+| `on` | required | One variable (a PDF) or an array of two (a joint PDF): any of the `[statistics]` fields, and with `particles` the particle's own `D_P`, `T_P`, `M_P`, `MDOT_P`, `V_X`, `V_Y`, `V_Z` |
+| `bins` | `50` | Equal bins of each range: an integer for every variable, or an array of one per variable, 1 to 65536 and at most 1048576 in all |
+| `range` | `[0.0, 1.0]` for `MIXTURE_FRACTION`, `PROGRESS_VARIABLE` and `C_NORM`, else required | `[low, high]` of the variable (`[[low, high], [low, high]]` for two), in its units. The upper end falls in the last bin |
+| `fields` | none (the PDF only) | Variables whose conditional mean and variance to keep: any of the `[statistics]` fields, and with `particles` the particle's own variables of `on` |
+| `particles` | `false` | `true`: the samples are the [particles](guide/statistics.md#droplets-and-sprays), at the fields of their cells, instead of the cells |
+| `weight` | `"volume"`; `"number"` with `particles` | `"volume"` or `"mass"`: density-weighted (Favre) PDFs and moments; with `particles`, `"number"` (the particles of each parcel) or `"mass"` (their mass) |
+| `region` | the whole mesh | A region of the mesh's dimension, its name, or a region of the mesh: each cell weighted by its fraction in it |
+| `file` | `conditional_<on>.csv` (`conditional_<on>_<on>.csv` for two variables) | Output CSV file; entries need files of their own |
+| `interval`, `t_start` | those of `[statistics]` | Sampling |
 
 ### `[statistics.convergence]`
 
-The end of the initial transient and confidence intervals of monitored values
-([guide](guide/statistics.md#convergence-statisticsconvergence)): each listed
-value gets a sample each time its monitor writes it. MSER-5 on each signal
-finds where its transient ends, again each time its series has grown by 5%;
-the run is stationary once an end in the first half of the series has been
-accepted for every signal, from the latest of the latest accepted ends
-(`T_STATIONARY`, which can move later as the series grow). From then on, the samples after `T_STATIONARY` and after
-the start of the `[statistics]` averages give the mean and the variance
-(of `(x - mean)^2`) with confidence intervals by non-overlapping batch means
-and Student's t, the integrated autocorrelation time `tau` (samples, Sokal's
-window `M >= 5 tau`) and `N_EFF = samples / tau`. Converged: stationary, every
-half width within `tolerance` of the mean (and `variance_tolerance` of the
-variance) and every batch at least `10 tau` long. Triggers read the values as
-`convergence_STATIONARY`, `convergence_T_STATIONARY`, `convergence_CONVERGED`
-and `convergence_<signal>_{MEAN, CI, VARIANCE, VARIANCE_CI, TAU, N_EFF,
-SAMPLES}` (NaN before the run is stationary); restart files carry the
-histories (reset with `statistics.reset`). Runs on the host, on every rank,
-only when a signal has a new sample.
+The end of the initial transient and confidence intervals of monitored values,
+read by triggers as `convergence_<value>` ([guide](guide/statistics.md#convergence-statisticsconvergence)).
 
-| Key | Description |
-|---|---|
-| `signals` | Monitored values, named as in `[[triggers]]`: `integrals_<column>`, `forces_<zone>_<column>`, `<probe>_<REDUCTION>_<variable>`, `<probe>_<variable>`. Required |
-| `confidence` | Confidence of the intervals, default 0.95 |
-| `batches` | Batches of the batch means (at least 2), default 20 |
-| `tolerance` | Relative half width of every mean at which the run is converged (adds `CONVERGED`), default none |
-| `variance_tolerance` | Also of every variance (needs `tolerance`), default none |
-| `min_samples` | Samples of a signal before MSER-5 is tried (at least 10), default 100 |
-| `file` | Output CSV (`step, t` and the values, with units), default `convergence.csv` |
+| Key | Default | Description |
+|---|---|---|
+| `signals` | required | Monitored values, named as in `[[triggers]]`: `integrals_<column>`, `forces_<zone>_<column>`, `<probe>_<REDUCTION>_<variable>`, `<probe>_<variable>` |
+| `confidence` | `0.95` | Confidence of the intervals |
+| `batches` | `20` | Batches of the batch means (at least 2) |
+| `tolerance` | none | Relative half width of every mean at which the run is converged (adds `CONVERGED`) |
+| `variance_tolerance` | none | Also of every variance (needs `tolerance`) |
+| `min_samples` | `100` | Samples of a signal before MSER-5 is tried (at least 10) |
+| `file` | `convergence.csv` | Output CSV (`step, t` and the values, with units) |
 
 ## `[[probes]]`
 
@@ -1348,7 +1239,7 @@ ranks. A probe that is not due costs nothing.
 | `moment_center` | Point about which `moment` takes the moments, default the origin |
 | `reductions_file` | Default `probe_<name>_reductions.csv` |
 | `copies` | `"combined"` (default): a region with `repeat` is one region; `"each"`: one probe per copy, `<name>_copy<k>`, each writing its reductions to `reductions_file` with `_copy<k>` before the extension ([Arrays of copies](guide/geometry.md#arrays-of-copies)) |
-| `scale`, `rotate`, `pivot`, `translate` | Transform of the geometry, as for [regions](#regions): scaled (a factor, or one per axis), then rotated (2D: `rotate = <degrees>`; 3D: `rotate = {axis = [x, y, z], angle = <degrees>}` or `{axes = [[...], [...], [...]]}`), both about `pivot` (default the origin), then translated |
+| `scale`, `rotate`, `pivot`, `translate` | Transform of the geometry, as for [regions](#regions): scaled (a factor, or one per axis), then rotated (2D: `rotate = <degrees>`; 3D: `rotate = {axis = [x, y, z], angle = <degrees>}` or `{axes = [[...], [...], [...]]}`), both about `pivot` (default the origin), then translated. The `translate` components and the `rotate` angle of points and curves may be expressions of `t`: the probe [moves](guide/probes.md#moving-probes) |
 
 Types (`[x, y(, z)]` points):
 
@@ -1692,18 +1583,19 @@ it); a file without particles seeds them from these keys.
 | `density` | Material density (`"solid"`; a droplet's is the liquid's). Required for solid particles |
 | `drag` | `"stokes"`, `"schiller_naumann"` or `"singh"` (`"solid"`; [drag laws](guide/particles.md#drag-laws)), default `"schiller_naumann"` |
 | `gravity` | Gravity on the particles (`"solid"`), default `[source] gravity`, else none |
-| `forces` | Forces besides drag and gravity (`"solid"`): any of `"pressure_gradient"` (in place of the buoyancy), `"added_mass"`, `"saffman_lift"`, `"thermophoresis"`, default none |
+| `forces` | Forces besides drag and gravity (`"solid"`): any of `"pressure_gradient"` (in place of the buoyancy), `"added_mass"`, `"saffman_lift"`, `"basset_history"` ([the history force](guide/particles.md#solid-particles); not for droplets yet), `"thermophoresis"`, default none. All but `"basset_history"` are cheap; `mallard list keys particles` rates each |
 | `conductivity` | Thermal conductivity of the particle material (`"solid"` with `"thermophoresis"` in `forces`). Required there |
 | `velocity` | Velocity of every seeded particle (`"solid"`, `"droplet"`), default the gas velocity at its seed |
 | `specific_heat` | Specific heat of the particle material (`"solid"`): the particles exchange heat with the gas (Ranz-Marshall), default none (no heat transfer) |
 | `temperature` | Temperature of every seeded particle (`"solid"` with `specific_heat`, default the gas temperature at its seed; `"droplet"`, below the liquid's `critical_temperature`, required) |
 | `evaporation` | Evaporation model of droplets: `"abramzon_sirignano"` or `"d2_law"`, default `"abramzon_sirignano"` |
+| `flash_boiling` | Flash boiling of superheated droplets ([guide](guide/particles.md#flash-boiling)): `"adachi"` (Adachi et al.'s internal boiling above the boiling temperature at the gas pressure) or `"none"`, default `"adachi"` |
 | `minimum_diameter` | Droplets below this diameter are removed, their remains given to the gas with two-way coupling, default `diameter / 100` |
 | `coupling` | `"one-way"` (the particles feel the gas) or `"two-way"` (the gas feels the mass, momentum and energy they exchange, `"solid"` and `"droplet"`) ([Two-way coupling](guide/particles.md#two-way-coupling)), default `"one-way"` |
 | `weight` | Particles per parcel (`"solid"`, `"droplet"`; per meter of depth in 2D), default 1 |
 | `deposition_width` | Standard deviation of the Gaussian that the coupling sources and dispersed-phase fields spread over (`"solid"`, `"droplet"`), default 0 (each particle's own cell) |
 | `points` | Seed points, `[[x, y], ...]` (`[[x, y, z], ...]` in 3D), default none |
-| `capacity` | Particles each rank can hold, default the number seeded (or restored from the restart file) plus those the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`) |
+| `capacity` | Particles each rank can hold, default the number seeded (or restored from the restart file) plus those the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`), times `1 + 1 / shed_fraction` with KH-RT breakup (its child parcels) |
 | `seed` | Seed of the injectors' and the subgrid dispersion's random numbers, default 0 |
 | `subgrid_dispersion` | `true`: the seeds (and the injectors, by default) move with a Langevin subgrid velocity of the eddy viscosity of `[les]` besides the resolved one (`"tracer"`; [Subgrid dispersion](guide/particles.md#subgrid-dispersion)), default `false` |
 | `sort_interval` | Steps between sorts of each rank's particles by the cell holding them, which keeps the particles of a cell, and of the cells near it, together in memory ([Performance](guide/particles.md#performance)); 0 never sorts. Results are bitwise the same with any value. Default 10 |
@@ -1730,7 +1622,23 @@ with its constant. Its enthalpy is the vapor's at the boiling point less
 | `boiling_pressure` | Pressure of the boiling point, default 101325 Pa |
 | `critical_temperature`, `critical_pressure` | Critical point, above the boiling point. Required without `fluid` (with it, the end of the tables, 0.999 of the critical temperature, and the saturation pressure there) |
 | `antoine` | `[A, B, C]` of the saturation pressure `log10(p / Pa) = A - B / (T / K + C)`, default the fluid's table, or else Clausius-Clapeyron through the boiling point with `latent_heat` |
-| `viscosity`, `conductivity`, `surface_tension` | The liquid's viscosity, thermal conductivity and surface tension, constant, for particle expressions (`MU_P`, `K_P`, `SIGMA_P`). Default the fluid's tables, else none (`nan`) |
+| `viscosity`, `conductivity`, `surface_tension` | The liquid's viscosity, thermal conductivity and surface tension, constant, for particle expressions (`MU_P`, `K_P`, `SIGMA_P`) and breakup (viscosity and surface tension). Default the fluid's tables, else none (`nan`) |
+
+### `[particles.breakup]`
+
+Secondary breakup of droplets ([guide](guide/particles.md#secondary-breakup), [theory](theory/particles.md#secondary-breakup)); a `model` needs the liquid's `viscosity` and `surface_tension`. Mass, momentum and energy are conserved: a parcel breaking up whole takes the children's size and its weight grows, and Kelvin-Helmholtz stripping sheds child parcels.
+
+| Key | Description |
+|---|---|
+| `model` | `"tab"` (O'Rourke and Amsden's Taylor analogy), `"kh_rt"` (Reitz's Kelvin-Helmholtz waves with Rayleigh-Taylor breakup, Beale and Reitz), or `"none"`. Required, unless `flash` is given (default `"none"` then) |
+| `seed` | (`"tab"`) Seed of the random numbers of the children's sizes, default 0 |
+| `B0` | (`"kh_rt"`) Children's radius over the Kelvin-Helmholtz wavelength, default 0.61 |
+| `B1` | (`"kh_rt"`) Kelvin-Helmholtz breakup time constant, default 40 |
+| `C_RT` | (`"kh_rt"`) Rayleigh-Taylor wavelength constant: children of radius `pi C_RT / K_RT`, default 0.1 |
+| `C_tau` | (`"kh_rt"`) Rayleigh-Taylor breakup time over the wave's growth time, default 1 |
+| `shed_fraction` | (`"kh_rt"`) Stripped mass that leaves as a child parcel, as a fraction of the parcel's mass when stripping began, between 0 and 1, default 0.03 |
+| `flash` | `"senda"`: superheated droplets burst when their bubbles reach `void_fraction` of their volume, into droplets of the bubbles' spacing ([guide](guide/particles.md#flash-breakup)); default `"none"` |
+| `void_fraction` | (`flash`) Critical void fraction of the burst, between 0 and 1, default 0.55 |
 
 ### `[particles.lattice]`
 
@@ -1762,7 +1670,7 @@ when it enters ([Settings that vary](guide/particles.md#injectors)).
 | `start`, `end` | Times it injects between, default 0 and for ever (`count` and `mass`: `start` only) |
 | `velocity` | Velocity of the particles (`"solid"`; components are *expressions*), default the gas velocity where each enters |
 | `speed` | Their speed (`"solid"`; *expression*), along `direction`, default the gas velocity where each enters |
-| `direction` | Direction of their velocity with `speed` (components are *expressions*), default the inward normal on boundary zones (required elsewhere) |
+| `direction` | Direction of their velocity with `speed` (components are *expressions*), default the inward normal on boundary zones: the face's, or on [curved boundaries](#curved-boundaries-meshcurved) the curve's or surface's where each particle enters, on it (required elsewhere) |
 | `cone_angle` | Half angle in degrees, in [0, 90], of the cone about the direction the velocities fill (uniformly in angle in 2D, in solid angle in 3D; *expression*), default 0 |
 | `weighting` | How the faces of boundary zones share the parcels: `"area"` (uniformly over the faces), or `"mass_flux"` (in proportion to the gas's inflow `rho u . n` times the area of each, recomputed every step; none where the gas leaves, by area where none enters), default `"area"` |
 | `diameter` | A diameter (*expression*), or a size distribution `{distribution, basis, ...}` (`"solid"`), default `[particles] diameter` |
@@ -2246,7 +2154,7 @@ Used when Mallard runs on several MPI ranks (`mpirun -n N mallard -i input.toml`
 | Key | Description |
 |---|---|
 | `partitioner` | `multijagged` (default: cells split into equal slabs along x, each slab along y, and in 3D along z, with the number of pieces per axis that leaves the least area between the blocks of the mesh's bounding box; a box of cuboid cells gets cuboid parts), `hilbert` (cells split along a Hilbert curve of their centroids) or `graph` (dKaMinPar on the cell connectivity, minimizing the faces between ranks; needs a build with `Mallard_ENABLE_KAMINPAR`). Results are the same bit for bit |
-| `particle_weight` | The cost of a particle relative to a cell in the partition of a run that restarts from a file with particles (default `0.1`, measured on CPUs: a particle's drag, walk and migration cost a tenth of a cell's step): each particle adds this many cells' weight to its cell, up to 1/32 of the average rank's weight, so that a dense spray spreads over the ranks; `0` weighs cells alone. Results are the same bit for bit ([details](guide/parallel.md#particles)) |
+| `particle_weight` | The cost of a particle relative to a cell in the partition (default `0.1`, measured on CPUs: a particle's drag, walk and migration cost a tenth of a cell's step): each particle the run starts with (a restart or remap file's, else the seeds) adds this many cells' weight to its cell, up to 1/32 of the average rank's weight, so that a dense spray spreads over the ranks; `0` weighs cells alone. Results are the same bit for bit ([details](guide/parallel.md#particles)) |
 | `halo_exchange` | `nccl` (NCCL operations on the GPU's stream: no host synchronization per exchange; default when built with `Mallard_ENABLE_NCCL`) or `mpi` (nonblocking MPI; the default otherwise). Results are the same bit for bit |
 
 ## `[output]`

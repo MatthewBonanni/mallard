@@ -4,10 +4,10 @@
 #   wheel.sh SOURCE OUTDIR
 #
 #   OUTDIR/mallard_python-<version>-py3-none-<platform>.whl   the Python package, tools/mallard, with the
-#       reader libraries libmallard2d and libmallard3d: `pip install mallard-python` reads every output file
+#       reader libraries libmallard2d and libmallard3d: `uv pip install mallard-python` reads every output file
 #   OUTDIR/mallard_solver-<version>-py3-none-<platform>.whl   the solvers mallard2d and mallard3d, the commands
 #       mallard, mallard2d and mallard3d that run them (tools/solver), and share/mallard (examples, mechanisms,
-#       templates); it depends on mallard-python of its version: `pip install mallard-solver` runs cases
+#       templates); it depends on mallard-python of its version: `uv pip install mallard-solver` runs cases
 #
 # The solvers run on one node: CPU, without MPI, with OpenMP on Linux and Kokkos' Threads on macOS (Apple Clang
 # has no OpenMP). Kokkos, HDF5 (with its deflate filter) and CGNS, the pinned releases of
