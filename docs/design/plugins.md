@@ -178,7 +178,7 @@ and are read by it.
 | Extension | Input | The plugin's functor | Mallard's kernel (`plugin.h`) | Where it runs |
 |---|---|---|---|---|
 | Source term | `[[sources]] type = "..."` | `operator()(const Cell &, Real * s)`: sources per unit volume of `rho`, `rho u`, `rho E` (and `rho Y_k`) | over the owned cells; adds `s` times the cell's measure to the right-hand side | every Runge-Kutta stage, after the built-in sources, and in the conservation ledger |
-| Boundary condition | `[[boundaries]] type = "..."` | `operator()(const Face &, Exterior &)`: the exterior state `rho`, `u`, `p` of a face (single gases) | over the condition's faces; writes the face states `dirichlet` uses (`BoundaryData::face_state`) | every stage, where Dirichlet states are set; the flux kernels are unchanged |
+| Boundary condition | `[[boundaries]] type = "..."` | `operator()(const Face &, Exterior &)`: the exterior state `rho`, `u`, `p` of a face, from its time, place and cell's state, and for mixtures its mass fractions | over the condition's faces; writes the face states `dirichlet` uses (`BoundaryData::face_state`) and, for mixtures, a condition row per face (`bc_Y`, then `bc_thermo` and transport values on the device, as time-varying inlet compositions) | every stage, once the stage's cell states and halo are current: single gases after the halo exchange in `calc_rhs` (and in `update_boundary_states` for the time step, gradients and outputs), mixtures in `update_cell_states`; the flux kernels read them as `dirichlet` and `inlet_state` faces |
 | SGS model | `[les] model = "..."` | `operator()(const SubgridCell &) -> double`: the operator `D(g)` of `mu_t = rho (C Delta)^2 D(g)`, from the cell's velocity gradient, filter width and state | over the cells; writes the operator per cell, which the built-in SGS coefficients kernels read in place of their own (single gases and mixtures alike) | wherever the eddy viscosity is updated; no dynamic procedure, which test-filters the operator inside Mallard's kernels |
 | Output | `[[plugin_outputs]] type = "..."` | `operator()(const OutputContext &)` on the host, with the step, time, the owned cells' state and geometry (device pointers) and the communicator | none: host code that may launch its own kernels | at the start, every `interval` or `time_interval` (in the step horizon and the time-step landing, as `[[write_data]]`), and at the end |
 
@@ -251,6 +251,8 @@ table (load time only), no change to code generation.
 2. Boundary conditions.
 3. SGS models.
 4. Outputs (`[[plugin_outputs]]`).
+5. Boundary conditions that read the interior, and gas mixtures' boundary
+   conditions with their composition.
 
 Each slice builds and passes on its own; GPU CI covers each, since every one
 adds device code.
