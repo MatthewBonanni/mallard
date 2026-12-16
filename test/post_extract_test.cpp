@@ -118,8 +118,8 @@ std::vector<std::string> after_step_0(const std::string & file) {
     return out;
 }
 
-/** @brief Runs mallard post extract; errors, if any, of rank 0 in errors. */
-int extract(const std::vector<std::string> & words, std::string * errors = nullptr) {
+/** @brief Runs mallard post extract; errors, if any, of rank 0 in errors, and its standard output in printed. */
+int extract(const std::vector<std::string> & words, std::string * errors = nullptr, std::string * printed = nullptr) {
     cli::Args args;
     std::string error;
     EXPECT_TRUE(cli::parse(*cli::command("post extract"), words, args, error)) << error;
@@ -130,6 +130,7 @@ int extract(const std::vector<std::string> & words, std::string * errors = nullp
     std::cout.rdbuf(out);
     std::cerr.rdbuf(err);
     if (errors) *errors = messages.str();
+    if (printed) *printed = report.str();
     comm::barrier();
     return status;
 }
@@ -257,6 +258,8 @@ TEST(PostExtractTest, BoundaryProbesOfTheRecordedInputAreTheRunsBitForBit) {
       << "[[probes]]\nname = \"walls\"\nboundary_type = \"wall\"\nfields = [\"P\"]\ninterval = 2\n"
       << "reductions = [\"integral\"]\nfile = \"" << run << "/probe_walls.csv\"\nreductions_file = \"" << run
       << "/probe_walls_reductions.csv\"\n"
+      << "[[probes]]\nname = \"bottom_point\"\nboundary = \"bottom\"\nfields = [\"P\", \"TRACTION_PRESSURE\"]\n"
+      << "sampling = \"point\"\ninterval = 2\nfile = \"" << run << "/probe_bottom_point.csv\"\n"
       << "[[write_data]]\nprefix = \"" << run << "/restart\"\nformat = \"restart\"\ninterval = 2\n";
     {
         Solver solver;
@@ -280,6 +283,21 @@ TEST(PostExtractTest, BoundaryProbesOfTheRecordedInputAreTheRunsBitForBit) {
         EXPECT_FALSE(expected.empty()) << file;
         EXPECT_EQ(rows(out + file), expected) << file;
     }
+
+    // A boundary zone given as --region is the run's boundary probe of that zone, face quantities included
+    const std::string zone = fresh_dir("boundary_zone");
+    ASSERT_EQ(extract({run + "/restart_000004.restart", "--region", "bottom", "--fields", "RHO,P", "--name", "bottom",
+                       "-o", zone}),
+              0);
+    ASSERT_EQ(extract({run + "/restart_000004.restart", "--region", "bottom", "--fields", "P,TRACTION_PRESSURE",
+                       "--sampling", "point", "--name", "bottom_point", "-o", zone}),
+              0);
+    for (const char * file : {"/probe_bottom.csv", "/probe_bottom_point.csv"}) {
+        const std::vector<std::string> expected = at_step_4(run + file);
+        EXPECT_FALSE(expected.empty()) << file;
+        EXPECT_EQ(rows(zone + file), expected) << file;
+    }
+    EXPECT_EQ(rows(zone + "/probe_bottom_reductions.csv").size(), 1u);
 }
 
 TEST(PostExtractTest, FileOfAnotherMeshIsAnError) {
@@ -390,4 +408,77 @@ TEST(PostExtractTest, OutputOfStatesHoldsNoTimeSteppingBuffers) {
     };
     EXPECT_FALSE(held(false).empty());
     EXPECT_EQ(held(true), std::vector<std::string>{});
+}
+
+TEST(PostExtractTest, DecimatedSlicesKeepTheirIntegralsAndStream) {
+    if (N_DIM == 2) GTEST_SKIP() << "slices of 2D runs are curves";
+    const std::string run = run_dir();
+    const std::string plane = "{type = \"cut_plane\", point = [0.5, 0.5, 0.37], normal = [0, 0.3, 1]}";
+    const std::vector<std::string> slice = {run + "/restart_000004.restart", "--snapshot", "vtu", "--region", plane,
+                                            "--fields", "RHO,P", "--name", "s"};
+    const auto with = [&](std::vector<std::string> more) {
+        std::vector<std::string> words = slice;
+        words.insert(words.end(), more.begin(), more.end());
+        return words;
+    };
+    const std::string full = fresh_dir("slice_full"), coarse = fresh_dir("slice_coarse");
+    ASSERT_EQ(extract(with({"-o", full})), 0);
+    ASSERT_EQ(extract(with({"--triangles", "60", "-o", coarse})), 0);
+    std::string streamed;
+    ASSERT_EQ(extract(with({"--triangles", "60", "-o", "-"}), nullptr, &streamed), 0);
+    const std::string file = fresh_dir("slice_streamed") + ".vtp";
+    if (!comm::is_root()) return;
+
+    const output::Contents a = output::open(full + "/s.pvd"), b = output::open(coarse + "/s.pvd");
+    ASSERT_EQ(b.snapshots.size(), 1u);
+    EXPECT_EQ(b.snapshots[0].step, 4);
+    const output::Geometry ga = output::read_geometry(a, 0), gb = output::read_geometry(b, 0);
+    EXPECT_LE(gb.types.size(), 60u);
+    EXPECT_GE(gb.types.size(), 30u);
+    EXPECT_GT(ga.types.size(), 200u);
+    // AREA sums the faces each triangle stands for, and values are their AREA-weighted means: integrals are kept
+    const auto integral = [](const output::Contents & c, const std::string & field) {
+        const std::vector<double> area = output::read(c, "AREA", 0), v = output::read(c, field, 0);
+        double sum = 0.0;
+        for (size_t i = 0; i < area.size(); i++) sum += area[i] * (field == "AREA" ? 1.0 : v[i]);
+        return sum;
+    };
+    for (const char * field : {"AREA", "RHO", "P"}) {
+        const double expected = integral(a, field);
+        EXPECT_NEAR(integral(b, field), expected, 1e-12 * std::abs(expected)) << field;
+    }
+    // Its points are points of the slice
+    for (size_t p = 0; p < gb.points.size(); p += 3) {
+        bool found = false;
+        for (size_t q = 0; q < ga.points.size() && !found; q += 3) {
+            found = ga.points[q] == gb.points[p] && ga.points[q + 1] == gb.points[p + 1] && ga.points[q + 2] == gb.points[p + 2];
+        }
+        EXPECT_TRUE(found) << "point " << p / 3;
+    }
+
+    // Streamed, the same surface and nothing else on standard output
+    std::ofstream(file, std::ios::binary) << streamed;
+    const output::Contents c = output::open(file);
+    EXPECT_EQ(c.snapshots.at(0).step, 4);
+    EXPECT_EQ(output::read_geometry(c, 0).connectivity, gb.connectivity);
+    EXPECT_EQ(output::read(c, "P", 0), output::read(b, "P", 0));
+}
+
+TEST(PostExtractTest, DecimationAndStreamingTakeOneSurfaceSnapshot) {
+    const std::string run = run_dir();
+    const std::string plane = N_DIM == 3 ? "{type = \"cut_plane\", point = [0.5, 0.5, 0.5], normal = [0, 0, 1]}"
+                                         : "{type = \"cut_plane\", point = [0.5, 0.5], normal = [0, 1]}";
+    const std::string out = fresh_dir("surface_usage");
+    EXPECT_EQ(extract({run + "/restart_000004.restart", "--region", plane, "--triangles", "100", "-o", out}), 2);
+    EXPECT_EQ(extract({run + "/restart_000002.restart", run + "/restart_000004.restart", "--snapshot", "vtu",
+                       "--region", plane, "-o", "-"}),
+              2);
+    std::string errors;
+    EXPECT_EQ(extract({run + "/restart_000004.restart", "--snapshot", "vtu", "--region", BOX, "--triangles", "100",
+                       "-o", out},
+                      &errors),
+              1);
+    if (comm::is_root()) {
+        EXPECT_NE(errors.find("not a surface"), std::string::npos) << errors;
+    }
 }

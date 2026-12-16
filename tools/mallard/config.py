@@ -2147,11 +2147,12 @@ class Integrals(Table):
     """[integrals]: the keys of this table the case sets."""
     _keys = {
         'budget': ('budget', 'value', None),
+        'entropy': ('entropy', 'value', None),
         'file': ('file', 'value', None),
         'interval': ('interval', 'value', None),
     }
 
-    def __init__(self, *, budget: bool | None = None, file: str | None = None, interval: int | None = None):
+    def __init__(self, *, budget: bool | None = None, entropy: bool | None = None, file: str | None = None, interval: int | None = None):
         r"""
         budget: `true` adds the kinetic-energy budget (planar runs): `KE_RATE_CONVECTIVE`, `KE_RATE_VISCOUS` and
             `KE_RATE_SGS`, the rates of change of the resolved kinetic energy `sum V rho |u|^2 / 2` caused by the
@@ -2166,10 +2167,19 @@ class Integrals(Table):
             (flames: thermal expansion at atmospheric pressure, several orders above the dissipation).
             `-KE_RATE_VISCOUS` and `-KE_RATE_SGS` are the molecular and SGS dissipation. Costs one extra right-hand
             side per row and leaves the solution unchanged. Default `false`.
+        entropy: `true` adds the entropy and its numerical production (planar runs; not with a flamelet gas or
+            `double_flux`): `ENTROPY`, the integral of `rho s` (single gas: `s = c_v ln(p rho^-gamma)`; gas
+            mixtures: the thermally perfect mixture's, `sum_k Y_k (s0_k(T) - R_k ln(rho_k T))`, up to constants of
+            each species), and `ENTROPY_PRODUCTION`, the rate at which the convective fluxes of interior faces
+            produce it, `-sum over faces ([v] . F - [p u / T] . n) A` with the entropy variables `v = d(-rho s)/dU`
+            of the two cells: zero for the entropy-conservative fluxes (`two_point = "ranocha"`, `"gouasmi"`, with
+            the sensor off), positive where the scheme dissipates, negative where it is antidissipative. The rest of
+            the convective rate of `ENTROPY` is the entropy crossing the boundaries. Shares the evaluation of
+            `budget`: one extra right-hand side per row, solution unchanged. Default `false`. Theory.
         file: Output file, default `integrals.csv`.
         interval: Every this many steps, default 1.
         """
-        super().__init__('integrals', {'budget': budget, 'file': file, 'interval': interval})
+        super().__init__('integrals', {'budget': budget, 'entropy': entropy, 'file': file, 'interval': interval})
 
 class Les(Table):
     """[les]: the keys of this table the case sets."""
