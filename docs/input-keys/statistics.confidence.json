@@ -1,6 +1,6 @@
 {
  "default": "0.95",
- "description": "Confidence of those intervals, default 0.95 (with `batch`)",
+ "description": "Confidence of those intervals (with `batch`)",
  "dims": [
   2
  ],

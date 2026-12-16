@@ -186,6 +186,7 @@ OTHER_GUARDS = [
     ("src/mesh/read_gmsh.cpp", "parametric nodes are not supported"),
     ("src/mesh/curved.cpp", "a curved zone on an open surface from an STL or OBJ file is not supported yet"),
     ("src/solver/probes.cpp", "is not supported for a moving region"),
+    ("src/solver/probes.cpp", "of points and curves that move are not supported so far"),
     ("src/common/region_input.cpp", "both moves (it has expressions of"),
     ("src/particles/particles.cpp", "are not available for droplets yet"),
     ("src/particles/particles.cpp", "\"basset_history\" is not available for droplets yet"),

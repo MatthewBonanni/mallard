@@ -594,6 +594,7 @@ bl_T 300 to 340`, and the run block records the file's hash.
 | `units` | the metadata's; SI | Units of columns, e.g. `{y = "mm", T = "degC"}` |
 | `scale` | none | [Rescale](#profile-files-metadata-and-rescaling) to these `length`, `velocity`, `density`, `temperature` |
 | `reference` | the metadata's | With `scale`: the scales of the data |
+| `rotate` | none | [Turn](#turning-vectors-and-tensors-rotate) the vector and tensor columns: 2D an angle in degrees, counterclockwise; 3D `{axis = [x, y, z], angle = degrees}` or `{axes = [[...], [...], [...]]}` |
 | `outside` | `"hold"` | Tables: faces beyond a coordinate column's range take its end values (`hold`) or are an input error (`error`) |
 
 Pitfalls:
@@ -658,6 +659,41 @@ scale = {length = 0.05, velocity = 12}   # a 50 mm boundary layer under 12 m/s: 
 reference. Every column read needs a unit (`"1"` if dimensionless), so that
 its dimension is known; the run log gives the factors (`table 41, cubic,
 scaled: length x2.5, velocity x0.4`).
+
+#### Turning vectors and tensors (`rotate`)
+
+`at` moves where a profile is read, but a velocity's components stay those of
+the frame the data were written in: a precursor channel's `MEAN_U_X` runs
+along its x axis, whatever the inlet's direction. `rotate` turns the vector
+and tensor columns, after `scale`, the way the precursor inflow's
+[`rotate`](#precursor-inflow-precursor) turns its planes: in 2D an angle in
+degrees, counterclockwise; in 3D `{axis = [x, y, z], angle = degrees}`
+(right-handed) or `{axes = [...]}`, where the data's x, y and z axes land. A
+column whose name has one token `X`, `Y` or `Z` between underscores (`U_X`,
+`MEAN_U_Y`, `u_z`) is a component of the vector its other tokens name, one
+with two (`COV_U_X_U_Y`) a component of a tensor, turned as `R T R^T`; a
+symmetric tensor may give each off-diagonal component in one order. Other
+columns are not turned. So a channel's statistics, written along x, feed an
+inlet facing y:
+
+```toml
+[boundaries.turbulence]
+profile = "channel"
+length_scale = 0.1
+
+[[boundaries.data]]
+name = "channel"
+file = "inflow_profile.csv"   # MEAN_U_X, MEAN_U_Y, COV_U_X_U_X, ... of a channel along x
+coordinates = ["Y"]
+at = ["n_m"]
+rotate = 90                   # x -> y: MEAN_U_X becomes the y component
+```
+
+Every component a turned value combines must be read (a 2D turn of `U_X`
+needs `U_Y`; a 3D turn about z of `COV_U_X_U_X` needs `COV_U_X_U_Y` and
+`COV_U_Y_U_Y`), so a missing component is an input error naming it rather
+than a silent zero. The run log lists what was turned (`table 65, linear,
+rotated: MEAN_U_*, COV_U_*_U_*`).
 
 **Other transforms are expressions.** Translating, rotating, mirroring or
 stretching the coordinates is an `at` expression (`at = ["abs(u_m - 0.1)"]`

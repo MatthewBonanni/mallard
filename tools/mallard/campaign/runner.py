@@ -1,6 +1,7 @@
 """Running a campaign's points: launchers, each point's status from its run log, retries and resuming."""
 import fcntl
 import json
+import math
 import os
 import shlex
 import subprocess
@@ -9,7 +10,7 @@ import time
 from dataclasses import dataclass, field
 
 from .. import _lib
-from . import spec
+from . import points, spec
 
 STATUS_FILE = "campaign.status.json"
 LOG_FILE = "mallard.out"
@@ -40,18 +41,16 @@ def _read_run(c, top):
     t = top.table("run")
     r = RunConfig()
     if t is not None:
-        r.launcher = t.get("launcher", "local", str)
-        r.concurrency = t.get("concurrency", 1, int)
-        r.ranks = t.get("ranks", 1, int)
-        r.mpirun = t.get("mpirun", "mpirun", str)
-        r.threads = t.get("threads", None, int)
-        r.retries = t.get("retries", 0, int)
-        r.args = t.get("args", [], list)
-        if r.launcher not in LAUNCHERS:
-            raise t.error("launcher", f"{r.launcher!r} is not one of {', '.join(LAUNCHERS)}")
-        if r.concurrency < 1 or r.ranks < 1 or r.retries < 0 or (r.threads is not None and r.threads < 1):
-            raise spec.CampaignError(f"{t.path}: run: concurrency, ranks and threads must be at least 1, "
-                                     "retries at least 0")
+        r.launcher = t.get("launcher")
+        r.concurrency = t.get("concurrency")
+        r.ranks = t.get("ranks")
+        r.mpirun = t.get("mpirun")
+        r.threads = t.get("threads")
+        r.retries = t.get("retries")
+        r.args = t.get("args")
+        for key, low in (("concurrency", 1), ("ranks", 1), ("threads", 1), ("retries", 0)):
+            if getattr(r, key) is not None and getattr(r, key) < low:
+                raise t.error(key, f"must be at least {low}")
         if not all(isinstance(a, str) for a in r.args):
             raise t.error("args", "must be a list of strings")
         for reader in CONFIG_READERS:
@@ -197,15 +196,72 @@ def _restart_of(end):
     return "latest" if last else None
 
 
+def event_text(e):
+    """The line `run` prints for an event, or None (progress)."""
+    kind, name = e["type"], e.get("point")
+    if kind == "started":
+        return f"started  {name} (attempt {e['attempt']}{', from ' + e['restart'] if e['restart'] else ''})"
+    if kind == "finished":
+        return f"finished {name}"
+    if kind == "failed":
+        if e.get("error"):
+            return f"failed   {name}: {e['error']}"
+        return f"failed   {name}: {e['outcome'] or 'no end record'}" + (f" ({e['reason']})" if e["reason"] else "")
+    if kind == "skipped":
+        return f"skipped  {name}: {e['reason']}"
+    return None
+
+
+def _print(e):
+    text = event_text(e)
+    if text is not None:
+        print(text, file=sys.stderr, flush=True)
+
+
+class LogTail:
+    """The newest progress record of each point's run log, read from where the last read stopped."""
+
+    def __init__(self):
+        self.offsets = {}
+        self.last = {}
+
+    def progress(self, directory):
+        path = os.path.join(directory, "mallard.jsonl")
+        last = self.last.get(directory)
+        try:
+            with open(path) as f:
+                f.seek(self.offsets.get(directory, 0))
+                for line in iter(f.readline, ""):
+                    if not line.endswith("\n"):
+                        break  # a line being written: read again next time
+                    self.offsets[directory] = f.tell()
+                    try:
+                        r = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if r.get("type") == "progress":
+                        last = r
+        except OSError:
+            pass
+        self.last[directory] = last
+        return last
+
+
+PROGRESS_INTERVAL = 1.0  # seconds between two progress events of a point
+
+
 def run(campaign, pts, retry=False, concurrency=None, report=None, wait=True):
     """Runs every point of `pts` that is not done: at most `concurrency` at a time, each failed one again up to
     `retries` times (from its newest restart file, if it wrote one). A point that failed all its attempts in an
     earlier driver is left alone unless `retry`. Without `wait`, returns once the points it can start have
-    started (submitted, for a scheduler); running it again follows them. Returns {name: status}."""
+    started (submitted, for a scheduler); running it again follows them. `report` takes each event (a dict:
+    `started`, `progress`, `finished`, `failed`, `skipped`, `waiting`); by default `event_text` of it goes to
+    stderr. Returns {name: status}."""
     cfg = campaign.run
     launcher = LAUNCHERS[cfg.launcher](cfg)
     limit = concurrency or cfg.concurrency
-    report = report or (lambda text: print(text, file=sys.stderr, flush=True))
+    report = report or _print
+    tail, reported = LogTail(), {}
     statuses, records, handles = {}, {}, {}
     queue = []
     for p in pts:
@@ -231,7 +287,8 @@ def run(campaign, pts, retry=False, concurrency=None, report=None, wait=True):
                     hook(campaign, p)
             except spec.CampaignError as e:
                 statuses[p.name] = FAILED
-                report(f"failed   {p.name}: {e}")
+                report({"type": "failed", "point": p.name, "error": str(e), "outcome": None, "reason": None,
+                        "attempt": record.get("attempts", 0), "retry": False})
                 return
         info, handle = launcher.start(p, restart)
         record.update(state=RUNNING, attempts=record.get("attempts", 0) + 1, started=time.time(), **info)
@@ -239,11 +296,22 @@ def run(campaign, pts, retry=False, concurrency=None, report=None, wait=True):
         write_status(p.directory, record)
         statuses[p.name] = RUNNING
         handles[p.name] = handle
-        report(f"started  {p.name} (attempt {record['attempts']}{', from ' + restart if restart else ''})")
+        report({"type": "started", "point": p.name, "attempt": record["attempts"], "restart": restart})
+
+    def progress(p):
+        r = tail.progress(p.directory)
+        now = time.monotonic()
+        sent, when = reported.get(p.name, (None, -math.inf))
+        if r is None or r.get("step") == sent or now - when < PROGRESS_INTERVAL:
+            return
+        reported[p.name] = (r.get("step"), now)
+        report({"type": "progress", "point": p.name, "step": r.get("step"), "t": r.get("t"),
+                "t_stop": points.t_stop(p), "wall": r.get("wall"), "dt": r.get("dt")})
 
     while queue or handles:
         for name in list(handles):
             p = by_name[name]
+            progress(p)
             code = None
             if handles[name] is None:  # a process of an earlier driver
                 if launcher.alive(records[name]):
@@ -259,11 +327,14 @@ def run(campaign, pts, retry=False, concurrency=None, report=None, wait=True):
             record.update(state=DONE if ok else FAILED, ended=time.time(), returncode=code)
             write_status(p.directory, record)
             statuses[name] = DONE if ok else FAILED
-            why = "" if ok else f": {(end or {}).get('outcome', 'no end record')}"
-            if (end or {}).get("reason") and not ok:
-                why += f" ({end['reason']})"
-            report(f"{'finished' if ok else 'failed  '} {name}{why}")
-            if not ok and record["attempts"] <= cfg.retries:
+            again = not ok and record["attempts"] <= cfg.retries
+            event = {"type": "finished" if ok else "failed", "point": name, "outcome": (end or {}).get("outcome"),
+                     "reason": (end or {}).get("reason"), "step": (end or {}).get("step"), "t": (end or {}).get("t"),
+                     "wall": (end or {}).get("wall"), "attempt": record["attempts"]}
+            if not ok:
+                event["retry"] = again
+            report(event)
+            if again:
                 queue.append(p)
         progressed = True
         while queue and len(handles) < limit and progressed:
@@ -283,12 +354,13 @@ def run(campaign, pts, retry=False, concurrency=None, report=None, wait=True):
                 if isinstance(verdict, str):
                     queue.remove(p)
                     statuses[p.name] = WAITING
-                    report(f"skipped  {p.name}: {verdict}")
+                    report({"type": "skipped", "point": p.name, "reason": verdict})
         if not wait:
             break
         if queue and not handles and not progressed:
             for p in queue:
                 statuses[p.name] = WAITING
+                report({"type": "waiting", "point": p.name})
             break
         if handles:
             time.sleep(cfg.poll)
@@ -296,8 +368,9 @@ def run(campaign, pts, retry=False, concurrency=None, report=None, wait=True):
 
 
 def summary(campaign, pts):
-    """A row per point: name, status, attempts, t of its last record and of its end, wall time, exit status. A
-    pending point that cannot start yet (a continued point whose source has not finished) is waiting."""
+    """A row per point: name, axis values, status, attempts, t of its last record and of its end, the `t_stop` it
+    runs to, wall time, exit status. A pending point that cannot start yet (a continued point whose source has not
+    finished) is waiting."""
     launcher = LAUNCHERS[campaign.run.launcher](campaign.run)
     found = [point_status(p, launcher) for p in pts]
     statuses = {p.name: f[0] for p, f in zip(pts, found)}
@@ -306,8 +379,10 @@ def summary(campaign, pts):
         if s == PENDING and any(hook(campaign, p, statuses) is not True for hook in READY_HOOKS):
             s = WAITING
         last = end or progress or {}
-        rows.append({"name": p.name, "directory": p.directory, "status": s, "attempts": record.get("attempts", 0),
-                     "step": last.get("step"), "t": last.get("t"), "wall": last.get("wall"),
+        rows.append({"name": p.name, "directory": p.directory, "values": p.values, "t_stop": points.t_stop(p),
+                     "continue_from": p.extra.get("continue_from"), "status": s,
+                     "attempts": record.get("attempts", 0), "step": last.get("step"), "t": last.get("t"),
+                     "wall": last.get("wall"),
                      "outcome": (end or {}).get("outcome"), "reason": (end or {}).get("reason"),
                      "job": record.get("job")})
     return rows

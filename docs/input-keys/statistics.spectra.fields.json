@@ -1,6 +1,6 @@
 {
  "default": "[]",
- "description": "Variables whose spectra (autospectra) to keep: any of the `[statistics]` fields",
+ "description": "Variables whose autospectra to keep: any of the `[statistics]` fields",
  "dims": [
   2
  ],
