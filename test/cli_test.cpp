@@ -1566,7 +1566,10 @@ TEST(CliTest, ListKeysGivesWhatEachDescribedValueDoesAndCosts) {
         ASSERT_NE(note, nullptr) << value.string;
         EXPECT_FALSE((*note)["summary"].string.empty()) << value.string;
         EXPECT_FALSE((*note)["cost_why"].string.empty()) << value.string;
-        EXPECT_EQ((*note)["cost"].string, value.string == "basset_history" ? "expensive" : "cheap") << value.string;
+        const std::string cost = value.string == "basset_history"      ? "expensive"
+                                 : value.string == "inviscid_unsteady" ? "moderate"
+                                                                       : "cheap";
+        EXPECT_EQ((*note)["cost"].string, cost) << value.string;
     }
     const Result text = run({"list", "keys", "particles.forces", "particles.toml"}, true);
     ASSERT_EQ(text.status, 0) << text.err;
