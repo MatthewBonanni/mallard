@@ -16,9 +16,13 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "comm.h"
 #include "data_paths.h"
@@ -532,3 +536,112 @@ TEST(EntropyStableDissipation, CapturesSodsShockWithoutOscillations) {
 }
 
 #endif
+
+namespace {
+
+/** @brief The integrals table that turns the entropy budget on, writing to file. */
+std::string entropy_integrals(const std::string & file, const std::string & more = "") {
+    return "[integrals]\ninterval = 1000000\nentropy = true\nfile = \"" + file + "\"\n" + more;
+}
+
+/** @brief sum_c V rho s, s = c_v ln(p rho^-gamma), of the solver's state (R = 1). */
+double entropy_of_state(Solver & solver) {
+    solver.copy_device_to_host();
+    const auto mesh = solver.get_mesh();
+    double sum = 0.0;
+    for (uint32_t c = 0; c < mesh->n_owned(); c++) {
+        const double rho = double(solver.h_conservatives(c, 0));
+        double u2 = 0.0;
+        FOR_I_DIM u2 += std::pow(double(solver.h_conservatives(c, 1 + i)) / rho, 2);
+        const double p = (GAMMA - 1.0) * (double(solver.h_conservatives(c, N_DIM + 1)) - 0.5 * rho * u2);
+        sum += rho / (GAMMA - 1.0) * (std::log(p) - GAMMA * std::log(rho)) * double(mesh->h_cell_measure(c));
+    }
+    return comm::allreduce(sum, comm::Op::SUM);
+}
+
+} // namespace
+
+TEST(EntropyBudget, ProductionIsTheEntropyRateOfAPeriodicMeshAndVanishesForTheEntropyConservativeFlux) {
+    // With R = 1, rho s = -rho s / (gamma - 1) of entropy_rate's sign flipped: on a periodic mesh the
+    // production is the whole rate, zero for the entropy-conservative flux and positive with its
+    // dissipation
+    const std::string mesh = N_DIM == 2
+                                 ? write_temp_shared("mallard_entropy_budget.msh", jittered_mixed_mesh(12))
+                                 : write_temp_shared("mallard_entropy_budget.msh", jittered_periodic_mesh_3d(5, 0.2));
+    const std::string teno = "type = \"TENO\"\norder = 3\n";
+    const std::string file = "entropy_budget_periodic.csv";
+    auto ec = make_solver(euler_box(0, CENTRAL + "two_point = \"ranocha\"\n", teno, VORTICAL, mesh) +
+                          entropy_integrals(file));
+    ec->run();
+    const auto [rate, scale] = entropy_rate(*ec);
+    const EntropyBudget b = ec->entropy_budget();
+    EXPECT_GT(scale, 1.0);
+    EXPECT_NEAR(double(b.production), 0.0, precision_tol<double>(1e-12, 1e-5) * scale);
+    const double s = entropy_of_state(*ec);
+    EXPECT_NEAR(double(b.entropy), s, precision_tol<double>(1e-12, 1e-5) * std::abs(s));
+    auto es = make_solver(euler_box(0, "convective_flux = \"hybrid\"\n[numerics.hybrid]\n"
+                                       "dissipation = \"entropy_stable\"\nupwind_floor = 1.0\n",
+                                    teno, VORTICAL, mesh) +
+                          entropy_integrals(file));
+    es->run();
+    const auto [es_rate, es_scale] = entropy_rate(*es);
+    const EntropyBudget e = es->entropy_budget();
+    EXPECT_GT(double(e.production), 1e-4 * es_scale);
+    EXPECT_NEAR(double(e.production), -es_rate, precision_tol<double>(1e-12, 1e-5) * es_scale);
+    std::filesystem::remove(file);
+}
+
+TEST(EntropyBudget, ProductionLeavesOutTheEntropyThatCrossesTheBoundaries) {
+    // Flow through open ends carries entropy in and out; the entropy-conservative flux produces none
+    const uint32_t n = N_DIM == 2 ? 16 : 6;
+    const std::string file = "entropy_budget_open.csv";
+    std::string input = euler_box(n, CENTRAL + "two_point = \"ranocha\"\n", "type = \"MUSCL\"\nlimiter = \"none\"\n",
+                                  VORTICAL) +
+                        entropy_integrals(file) +
+                        "[[boundaries]]\nname = \"left\"\ntype = \"outlet_extrapolation\"\n"
+                        "[[boundaries]]\nname = \"right\"\ntype = \"outlet_extrapolation\"\n";
+    const std::string periodic = "[[periodic]]\nzones = [\"left\", \"right\"]\n";
+    input.erase(input.find(periodic), periodic.size());
+    auto solver = make_solver(input);
+    solver->run();
+    const auto [rate, scale] = entropy_rate(*solver);
+    const EntropyBudget b = solver->entropy_budget();
+    EXPECT_GT(std::abs(rate), 1e-3 * scale);
+    EXPECT_NEAR(double(b.production), 0.0, precision_tol<double>(1e-12, 1e-5) * scale);
+    std::filesystem::remove(file);
+}
+
+TEST(EntropyBudget, IntegralsWriteItsColumnsAfterTheKineticEnergyBudget) {
+    const uint32_t n = N_DIM == 2 ? 8 : 4;
+    const std::string file = "entropy_budget_columns.csv";
+    auto solver = make_solver(euler_box(n, "convective_flux = \"hybrid\"\n[numerics.hybrid]\nupwind_floor = 0.5\n",
+                                        "type = \"FO\"\n", VORTICAL) +
+                              "[integrals]\ninterval = 1\nbudget = true\nentropy = true\nfile = \"" + file + "\"\n");
+    solver->run();
+    const EntropyBudget e = solver->entropy_budget();
+    const KineticEnergyBudget k = solver->kinetic_energy_budget();
+    if (comm::is_root()) {
+        std::ifstream in(file);
+        std::string header, units, line, last;
+        std::getline(in, header);
+        std::getline(in, units);
+        while (std::getline(in, line)) last = line;
+        std::vector<std::string> names, values;
+        for (auto [text, out] : {std::pair{header, &names}, std::pair{last, &values}}) {
+            std::stringstream s(text);
+            for (std::string cell; std::getline(s, cell, ',');) out->push_back(cell);
+        }
+        ASSERT_EQ(names.size(), values.size());
+        const auto column = [&](const std::string & name) {
+            const auto it = std::find(names.begin(), names.end(), name);
+            EXPECT_NE(it, names.end()) << name;
+            return it == names.end() ? 0.0 : std::stod(values[size_t(it - names.begin())]);
+        };
+        const double tol = precision_tol<double>(1e-9, 1e-5);
+        EXPECT_NEAR(column("ENTROPY"), double(e.entropy), tol * std::abs(double(e.entropy)));
+        EXPECT_NEAR(column("ENTROPY_PRODUCTION"), double(e.production), tol * std::abs(double(e.production)));
+        EXPECT_NEAR(column("KE_RATE_CONVECTIVE"), double(k.convective), tol * std::abs(double(k.convective)));
+        EXPECT_GT(double(e.production), 0.0);
+    }
+    std::filesystem::remove(file);
+}

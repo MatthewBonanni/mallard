@@ -17,6 +17,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -277,4 +278,57 @@ TEST(GouasmiFlux, LogMeanOfTraceDensitiesStaysFinite) {
     EXPECT_NEAR(double(riemann::ln_mean_or_zero(a, 2.0_r * a) / a), 1.0 / std::log(2.0), tol(1e-12, 1e-5));
     EXPECT_NEAR(double(riemann::ln_mean_or_zero(a, a) / a), 1.0, tol(1e-12, 1e-5));
     EXPECT_EQ(riemann::ln_mean_or_zero(0.0_r, 1.0_r), 0.0_r);
+}
+
+namespace {
+
+const std::string ENTROPY_INTEGRALS =
+    "[integrals]\ninterval = 1000000\nentropy = true\nfile = \"mixture_entropy_budget.csv\"\n";
+
+/** @brief sum_c V rho s = sum_k rho_k (s0_k(T) - R_k ln(rho_k T)), as rates() takes the entropy variables. */
+double mixture_entropy(Solver & solver) {
+    using namespace chemistry;
+    const Mechanism mech = read_mechanism(H2O2, "");
+    const auto thermo = make_thermo_table<Kokkos::HostSpace>(mech);
+    const auto & names = solver.get_species_names();
+    solver.update_primitives();
+    solver.copy_device_to_host();
+    const auto mesh = solver.get_mesh();
+    double sum = 0.0;
+    for (uint32_t c = 0; c < mesh->n_owned(); c++) {
+        const double T = double(solver.h_primitives(c, N_DIM + 1));
+        const auto powers = thermo.powers(T);
+        for (uint32_t k = 0; k < names.size(); k++) {
+            const double rho_k = double(solver.h_species(c, k));
+            if (rho_k <= 0.0) continue;
+            const uint32_t i = static_cast<uint32_t>(mech.species_index(names[k]));
+            const double R_k = GAS_CONSTANT * thermo.inv_W(i);
+            sum += rho_k * R_k * (thermo.s_R(i, powers) - std::log(rho_k * T)) * double(mesh->h_cell_measure(c));
+        }
+    }
+    return comm::allreduce(sum, comm::Op::SUM);
+}
+
+} // namespace
+
+TEST(EntropyBudget, MixtureProductionVanishesForGouasmisFluxAndIsTheRateOfItsDissipation) {
+    auto ec = run(mixture_box(CENTRAL + "two_point = \"gouasmi\"\n") + ENTROPY_INTEGRALS);
+    const Rates r = rates(*ec);
+    const EntropyBudget b = ec->entropy_budget();
+    EXPECT_NEAR(double(b.production), 0.0, tol(1e-12, 1e-4) * r.scale);
+    const double s = mixture_entropy(*ec);
+    EXPECT_NEAR(double(b.entropy), s, tol(1e-11, 1e-4) * std::abs(s));
+    auto es = run(mixture_box("dissipation = \"entropy_stable\"\nupwind_floor = 1.0\n") + ENTROPY_INTEGRALS);
+    const Rates e = rates(*es);
+    const EntropyBudget d = es->entropy_budget();
+    EXPECT_GT(double(d.production), 1e-4 * e.scale);
+    EXPECT_NEAR(double(d.production), -e.entropy, tol(1e-12, 1e-4) * e.scale);
+    std::filesystem::remove("mixture_entropy_budget.csv");
+}
+
+TEST(EntropyBudget, NeedsTheMixturesEnergyConserved) {
+    std::string input = mixture_box("two_point = \"pep\"\n");
+    input.replace(input.find("convective_flux"), 15, "double_flux = true\nconvective_flux");
+    EXPECT_NO_THROW(Solver().init(parse_toml(input)));
+    EXPECT_THROW(Solver().init(parse_toml(input + ENTROPY_INTEGRALS)), InputError);
 }
