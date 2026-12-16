@@ -817,7 +817,7 @@ int mesh_info(const std::string & path, const cli::Args & args, int argc, char *
 } // namespace
 
 std::string file_info_json(const std::string & path) {
-    output::Contents c = output::open(path);
+    output::Contents c = output::open(path, output::NewerRestart::describe);
     if (!c.snapshots.empty() && !c.fields.empty()) output::read_ranges(c, c.snapshots.size() - 1);
     return output::to_json(c);
 }
@@ -847,7 +847,7 @@ int info_main(const cli::Args & args) {
             std::cout << file_info_json(path) << "\n";
             return 0;
         }
-        output::Contents c = output::open(path);
+        output::Contents c = output::open(path, output::NewerRestart::describe);
         if (args.has("--input")) return print_input(parsed_run(c), path);
         if (!c.snapshots.empty() && !c.fields.empty()) output::read_ranges(c, c.snapshots.size() - 1);
         print_contents(c);
