@@ -476,6 +476,17 @@ source of `C` computes:
 ![Temperature and progress variable of the FPI flame at 20 cells per thermal thickness against Cantera's flame, and its displacement speed against time at 10, 20 and 40 cells](../images/guide/flamelet_fpi_flame-light.svg#gh-light-mode-only)
 ![Temperature and progress variable of the FPI flame at 20 cells per thermal thickness against Cantera's flame, and its displacement speed against time at 10, 20 and 40 cells](../images/guide/flamelet_fpi_flame-dark.svg#gh-dark-mode-only)
 
+## Heat-loss tables
+
+A table with the heat-loss axis `H_NORM` (an `fpv` or `fpi` table whose
+flamelets have lost heat, on axes `Z`, `Sz`, `H_NORM`, `Lambda`;
+[table format](../design/table_format.md#54-heat-loss-the-optional-axis-h_norm))
+is read and checked: `mallard table check` accepts it and lists the axis.
+A run does not use it yet, since the flamelet gas does not couple the
+enthalpy to the table; it refuses the table with `physics.table`. A table
+tagged `fpv-h`, the retired tag of chemtab's first heat-loss tables, is
+refused with how to regenerate it.
+
 ## Not yet supported
 
 These are input errors with `gas = "flamelet"`, each naming the key:

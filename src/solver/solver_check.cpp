@@ -693,15 +693,21 @@ Model model(const CheckReport & r, const memory::Bytes & b) {
 }
 
 /**
- * @brief The steady state's bytes as the sized run holds them: a host build
- *        sizing a GPU leaves out what device builds free after setup.
+ * @brief Bytes held after the setup freed the mesh's node lists, as the sized
+ *        run holds them: a host build sizing a GPU leaves out what device builds free.
  */
-memory::Bytes sized_steady(const CheckReport & r) {
-    memory::Bytes b = r.steady_bytes;
+memory::Bytes sized(const CheckReport & r, memory::Bytes b) {
     if (r.sizing_gpu && !r.device_memory) {
         for (size_t c = 0; c < memory::N_CATEGORIES; c++) b[c] -= std::min(b[c], r.released_on_devices[c]);
     }
     return b;
+}
+
+/** @brief The setup's phases as the sized run holds them: the last, still open, starts by freeing the node lists. */
+std::vector<memory::Bytes> sized_phases(const CheckReport & r) {
+    std::vector<memory::Bytes> phases = r.setup_phases;
+    if (!phases.empty()) phases.back() = sized(r, phases.back());
+    return phases;
 }
 
 /** @brief The rank's bytes that device builds free after setup but this host build keeps, by category. */
@@ -714,8 +720,8 @@ memory::Bytes released_on_devices(const CheckReport & r, const Mesh & mesh) {
 } // namespace
 
 double predicted_peak(const CheckReport & r, const double local_cells) {
-    double peak = model(r, sized_steady(r)).at(local_cells);
-    for (const memory::Bytes & phase : r.setup_phases) peak = std::max(peak, model(r, phase).at(local_cells));
+    double peak = model(r, sized(r, r.steady_bytes)).at(local_cells);
+    for (const memory::Bytes & phase : sized_phases(r)) peak = std::max(peak, model(r, phase).at(local_cells));
     return peak;
 }
 
@@ -826,8 +832,8 @@ void Solver::check_sizing(CheckReport & r, const CheckOptions & options) const {
     auto peak = [&](const double n) { return predicted_peak(r, n) + overhead; };
     const double usable = (1.0 - SIZING_MARGIN) * static_cast<double>(r.sizing_memory);
     double n_max = std::numeric_limits<double>::infinity();
-    std::vector<memory::Bytes> snapshots = r.setup_phases;
-    snapshots.push_back(sized_steady(r));
+    std::vector<memory::Bytes> snapshots = sized_phases(r);
+    snapshots.push_back(sized(r, r.steady_bytes));
     for (size_t k = 0; k < snapshots.size(); k++) {
         const Model m = model(r, snapshots[k]);
         const double n_fit = (usable - overhead - m.fixed) / m.per_cell;

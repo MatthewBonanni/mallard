@@ -6,20 +6,56 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import expr, sobol, tomlio
+from . import expr, keys, sobol, tomlio
 
 
 class CampaignError(ValueError):
-    """An error in a campaign file or in what it asks for."""
+    """An error in a campaign file or in what it asks for: its message, and where it is when it is in the file
+    (the file, the table, `axis[1]`, the key, and the key's line)."""
+
+    def __init__(self, message, file=None, section=None, key=None, errors=None):
+        self.errors = errors or [{"file": file, "section": section, "key": key, "line": None, "message": message}]
+        super().__init__("; ".join(_text(e) for e in self.errors))
+
+    def json(self):
+        """The errors, each with the line of its key in the file where it can be found."""
+        texts = {}
+        out = []
+        for e in self.errors:
+            e = dict(e)
+            if e["line"] is None and e["file"] and e["section"] is not None:
+                if e["file"] not in texts:
+                    try:
+                        with open(e["file"]) as f:
+                            texts[e["file"]] = f.read()
+                    except OSError:
+                        texts[e["file"]] = ""
+                e["line"] = tomlio.locate(texts[e["file"]], e["section"], e["key"])
+            out.append(e)
+        return out
+
+
+    def at(self, file, section, key=None):
+        """The error placed where it is not already."""
+        return CampaignError(None, errors=[{**e, "file": e["file"] or file,
+                                            "section": section if e["section"] is None else e["section"],
+                                            "key": key if e["section"] is None else e["key"]} for e in self.errors])
+
+
+def _text(e):
+    where = ".".join(x for x in (e["section"], e["key"]) if x)
+    return ": ".join(x for x in (e["file"], where, e["message"]) if x)
 
 
 class Table:
-    """A table of the campaign file whose keys are read through it, so that keys nobody read are errors."""
+    """A table of the campaign file whose keys are read through it, so that keys nobody read are errors. Each
+    key's type, default and requirement are those keys.py declares for it."""
 
-    def __init__(self, data, where, path):
+    def __init__(self, data, where, path, section=""):
         self.data = data
         self.where = where
         self.path = path
+        self.section = section
         self.read = set()
         self.children = []
 
@@ -27,54 +63,62 @@ class Table:
         return f"{self.where}.{key}" if self.where else key
 
     def error(self, key, message):
-        return CampaignError(f"{self.path}: {self._name(key)}: {message}")
+        return CampaignError(message, self.path, self.where, key)
 
     def has(self, key):
         return key in self.data
 
-    def get(self, key, default=None, types=None, required=False):
+    def get(self, key):
+        decl = keys.BY_PATH[f"{self.section}.{key}" if self.section else key]
+        value = self.value(key, decl.python_types, decl.default, decl.required)
+        if decl.values is not None and value is not None and value not in decl.values:
+            raise self.error(key, f"{value!r} is not one of {', '.join(decl.values)}")
+        return value
+
+    def value(self, key, types, default=None, required=False):
+        """A key of a table of names the file chooses (`weights`), of these types."""
         self.read.add(key)
         if key not in self.data:
             if required:
-                raise CampaignError(f"{self.path}: {self._name(key)} is required")
-            return default
+                raise self.error(key, "is required")
+            return list(default) if isinstance(default, list) else default
         value = self.data[key]
-        if types is not None and (not isinstance(value, types) or (isinstance(value, bool) and bool not in
-                                                                   (types if isinstance(types, tuple) else (types,)))):
-            names = " or ".join(t.__name__ for t in (types if isinstance(types, tuple) else (types,)))
+        if not isinstance(value, types) or (isinstance(value, bool) and bool not in types):
+            names = " or ".join(t.__name__ for t in types)
             raise self.error(key, f"must be {names}, not {type(value).__name__}")
         return value
 
-    def table(self, key, required=False):
-        value = self.get(key, None, dict, required)
+    def table(self, key):
+        value = self.get(key)
         if value is None:
             return None
-        t = Table(value, self._name(key), self.path)
+        t = Table(value, self._name(key), self.path, f"{self.section}.{key}" if self.section else key)
         self.children.append(t)
         return t
 
     def tables(self, key):
-        value = self.get(key, [], list)
+        value = self.get(key)
+        if value is None:
+            return []
         out = []
         for i, v in enumerate(value):
             if not isinstance(v, dict):
                 raise self.error(key, "must be an array of tables")
-            t = Table(v, f"{self._name(key)}[{i}]", self.path)
+            t = Table(v, f"{self._name(key)}[{i}]", self.path, key)
             self.children.append(t)
             out.append(t)
         return out
 
+    def unused(self):
+        """(table, key) of every key of this table and the tables in it that nobody read."""
+        return [(self.where, k) for k in self.data if k not in self.read] + [u for c in self.children
+                                                                              for u in c.unused()]
+
     def check_unused(self):
-        unused = [k for k in self.data if k not in self.read]
+        unused = self.unused()
         if unused:
-            raise CampaignError(f"{self.path}: unknown key{'s' if len(unused) > 1 else ''} "
-                                + ", ".join(self._name(k) for k in unused))
-        for c in self.children:
-            c.check_unused()
-
-
-KINDS = ("parameter", "mesh", "time")
-DESIGNS = ("product", "latin-hypercube", "sobol")
+            raise CampaignError(None, errors=[{"file": self.path, "section": where, "key": k, "line": None,
+                                               "message": "unknown key"} for where, k in unused])
 
 
 @dataclass
@@ -111,21 +155,18 @@ class Axis:
 
 
 def _axis(t):
-    name = t.get("name", types=str, required=True)
+    name = t.get("name")
     if not name.replace("_", "a").replace(".", "a").replace("[", "a").replace("]", "a").isalnum():
         raise t.error("name", f"{name!r}: letters, digits, _ and (for a solver key) . and [] only")
-    kind = t.get("kind", "parameter", str)
-    if kind not in KINDS:
-        raise t.error("kind", f"{kind!r} is not one of {', '.join(KINDS)}")
+    kind = t.get("kind")
     a = Axis(name, kind)
-    a.values = t.get("values", None, list)
-    rng = t.get("range", None, list)
-    a.n = t.get("n", None, int)
-    a.spacing = t.get("spacing", "linear", str)
-    if a.spacing not in ("linear", "log"):
-        raise t.error("spacing", f"{a.spacing!r} is not linear or log")
+    a.values = t.get("values")
+    rng = t.get("range")
+    a.n = t.get("n")
+    a.spacing = t.get("spacing")
     if (a.values is None) == (rng is None):
-        raise CampaignError(f"{t.path}: {t.where}: give values or range")
+        raise t.error("range" if a.values is not None else None,
+                      "give values or range" + (", not both" if a.values is not None else ""))
     if a.values is not None:
         if not a.values:
             raise t.error("values", "is empty")
@@ -143,7 +184,7 @@ def _axis(t):
         if a.n is not None and a.n < 1:
             raise t.error("n", "must be at least 1")
         a.range = (float(rng[0]), float(rng[1]))
-    a.command = t.get("command", None, str)
+    a.command = t.get("command")
     if kind != "parameter":
         if a.values is None and a.n is None:
             raise t.error("kind", f"a {kind} axis is a refinement: give values (or range and n), not a sampled range")
@@ -167,9 +208,7 @@ class Design:
 def _design(t):
     if t is None:
         return Design()
-    d = Design(t.get("type", "product", str), t.get("n", None, int), t.get("seed", 1, int))
-    if d.type not in DESIGNS:
-        raise t.error("type", f"{d.type!r} is not one of {', '.join(DESIGNS)}")
+    d = Design(t.get("type"), t.get("n"), t.get("seed"))
     if d.type == "product":
         if d.n is not None:
             raise t.error("n", "is for sampled designs; a product has every combination")
@@ -224,40 +263,48 @@ def load(path):
     path = os.path.abspath(path)
     try:
         data = tomlio.load(path)
-    except (OSError, ValueError) as e:
-        raise CampaignError(str(e)) from None
+    except OSError as e:
+        raise CampaignError(f"cannot read it: {e.strerror}", path) from None
+    except ValueError as e:
+        err = CampaignError(str(e).removeprefix(f"{path}: "), path)
+        line = re.search(r"\(at line (\d+)", str(e))
+        err.errors[0]["line"] = int(line.group(1)) if line else None
+        raise err from None
     top = Table(data, "", path)
     c = Campaign(path, os.path.dirname(path))
-    c.base = top.get("base", None, str)
-    c.template = top.get("template", None, str)
+    c.base = top.get("base")
+    c.template = top.get("template")
     if (c.base is None) == (c.template is None):
-        raise CampaignError(f"{path}: give base (an input file) or template (a mallard new template)")
-    c.quick = top.get("quick", False, bool)
+        raise top.error("template" if c.base is not None else "base",
+                        "give base (an input file) or template (a mallard new template)"
+                        + (", not both" if c.base is not None else ""))
+    c.quick = top.get("quick")
     if c.quick and c.template is None:
         raise top.error("quick", "goes with template")
-    c.prepare = top.get("prepare", None, str)
-    c.directory = top.get("directory", "points", str)
-    c.links = top.get("links", None, list)
+    c.prepare = top.get("prepare")
+    c.directory = top.get("directory")
+    c.links = top.get("links")
     if c.links is not None and not all(isinstance(x, str) for x in c.links):
         raise top.error("links", "must be a list of file names or patterns")
-    c.axes = [_axis(t) for t in top.tables("axis")]
+    tables = top.tables("axis")
+    c.axes = [_axis(t) for t in tables]
     if not c.axes:
-        raise CampaignError(f"{path}: no [[axis]]")
+        raise CampaignError("no [[axis]]", path, "axis")
     seen = set()
-    for a in c.axes:
+    for a, t in zip(c.axes, tables):
         if a.name in seen:
-            raise CampaignError(f"{path}: two axes named {a.name!r}")
+            raise t.error("name", f"two axes named {a.name!r}")
         seen.add(a.name)
-    c.design = _design(top.table("design"))
-    for a in c.axes:
+    design = top.table("design")
+    c.design = _design(design)
+    for a, t in zip(c.axes, tables):
         if a.range is not None:
             if c.design.type == "product" and a.n is None:
-                raise CampaignError(f"{path}: axis {a.name!r}: a range needs n in a product design")
+                raise t.error("n", f"axis {a.name!r}: a range needs n in a product design")
             if c.design.type != "product" and a.n is not None:
-                raise CampaignError(f"{path}: axis {a.name!r}: a {c.design.type} design samples the range; "
-                                    "leave n out")
+                raise t.error("n", f"axis {a.name!r}: a {c.design.type} design samples the range; leave n out")
     if c.design.type != "product" and not any(a.sampled for a in c.axes):
-        raise CampaignError(f"{path}: a {c.design.type} design needs an axis with a range to sample")
+        raise design.error("type", f"a {c.design.type} design needs an axis with a range to sample")
     for section in SECTIONS:
         section(c, top)
     top.check_unused()
@@ -290,6 +337,7 @@ def combinations(campaign):
 
 
 def _resolve(value, variables, where):
+    """`where`: (file, section, key) of the value, for its error."""
     if isinstance(value, list):
         return [_resolve(v, variables, where) for v in value]
     if isinstance(value, dict):
@@ -303,7 +351,7 @@ def _resolve(value, variables, where):
             return value
         return expr.evaluate(value, variables)
     except expr.ExpressionError as e:
-        raise CampaignError(f"{where}: {e}") from None
+        raise CampaignError(str(e), *where) from None
 
 
 def is_expression(text, variables):
@@ -333,13 +381,28 @@ def settings(campaign, values, base=None):
     axes' or the QoIs' expressions read), or without one the key the axis is named after (a mesh or time axis:
     the keys of the base input it scales)."""
     out = {}
-    for a in campaign.axes:
+    for i, a in enumerate(campaign.axes):
         if a.set is None:
             if a.kind in DEFAULT_SETTINGS:
-                out.update(DEFAULT_SETTINGS[a.kind](a, values[a.name], base or {}))
+                try:
+                    out.update(DEFAULT_SETTINGS[a.kind](a, values[a.name], base or {}))
+                except CampaignError as e:
+                    raise e.at(campaign.path, f"axis[{i}]", "kind") from None
             else:
                 out[a.name] = values[a.name]
             continue
         for key, v in a.set.items():
-            out[key] = _resolve(v, values, f"{campaign.path}: axis {a.name!r}: set {key!r}")
+            out[key] = _resolve(v, values, (campaign.path, f"axis[{i}].set", key))
     return out
+
+
+def origin(campaign, key):
+    """(section, key) of the campaign file that sets a solver key: an axis's `set`, or the axis it is named by or
+    scales (a mesh or time axis)."""
+    for i, a in enumerate(campaign.axes):
+        if (a.set is not None and key in a.set) or (a.set is None and a.name == key):
+            return (f"axis[{i}].set", key) if a.set is not None else (f"axis[{i}]", "name")
+    for i, a in enumerate(campaign.axes):
+        if a.set is None and a.kind != "parameter":
+            return f"axis[{i}]", "kind"
+    return None, None
