@@ -50,6 +50,7 @@
 #include "scratch.h"
 #include "gmsh_fixtures.h"
 #include "solver.h"
+#include "statistics.h"
 #include "test_fixtures.h"
 #include "test_utils.h"
 #include "verification.h"
@@ -2491,6 +2492,138 @@ TEST(ProbesTest, ProbesOfMovingSurfacesAndCurvesSampleThemWhereTheyAreAtEachWrit
     ASSERT_EQ(mean.size(), 1u);
     EXPECT_NEAR(mean[0].at(measure), exact, rounding_or(1e-9) * exact);
     EXPECT_NEAR(mean[0].at("MEAN_MEAN_RHO"), 1.0 + 0.5 * 0.55, rounding_or(1e-5));
+}
+
+TEST(ProbesTest, MovingPointsAndCurvesSampleTheFieldWhereTheyAreAtEachWrite) {
+    // Through rho = 1 + 0.5 x, which barely changes over four steps of 1e-6: ten points translating at 1e5 along x
+    // leave the domain at x = 1 one by one (10, 10, 9, 8, 7 inside), and a line rotating 90 degrees about its middle.
+    // At each write every sample is where the motion puts it, with rho there, or NaN outside; the reductions count
+    // and average the samples written inside, and the line keeps its length and mean
+    const std::string dir = fresh_dir("moving_probes");
+    const std::string z = N_DIM == 3 ? ", 0.5" : "";
+    std::string points;
+    for (int i = 0; i < 10; i++) points += std::string(i ? ", " : "") + "[" + std::to_string(0.1 + 0.08 * i) + ", 0.5" + z + "]";
+    const std::string probes =
+        "[[probes]]\nname = \"points\"\ntype = \"points\"\npoints = [" + points + "]\ntranslate = [\"1e5 * t\", 0" +
+        (N_DIM == 3 ? ", 0" : "") + "]\nfields = [\"RHO\"]\nsampling = \"point\"\nreductions = [\"mean\", \"max\"]\n"
+        "file = \"" + dir + "/points.csv\"\nreductions_file = \"" + dir + "/points_red.csv\"\n"
+        "[[probes]]\nname = \"line\"\nstart = [0.3, 0.5" + z + "]\nend = [0.7, 0.5" + z + "]\nn_points = 5\n" +
+        (N_DIM == 2 ? "rotate = \"2.25e7 * t\"\n" : "rotate = {axis = [0, 0, 1], angle = \"2.25e7 * t\"}\n") +
+        "pivot = [0.5, 0.5" + z + "]\nfields = [\"RHO\"]\nsampling = \"point\"\nreductions = [\"mean\"]\n"
+        "file = \"" + dir + "/line.csv\"\nreductions_file = \"" + dir + "/line_red.csv\"\n";
+    Solver solver;
+    solver.init(parse_toml(box_case(32, "1.0 + 0.5 * x", "type = \"MUSCL\"\n", probes, "n_steps = 4\ndt = 1.0e-6\n")));
+    run(solver);
+    if (!comm::is_root()) return;
+    const double tol = rounding_or(1e-5);
+    std::map<double, std::pair<size_t, double>> inside;  // per write: the samples inside and their sum of rho
+    for (const auto & row : read_csv(dir + "/points.csv")) {
+        const double t = row.at("t"), x = 0.1 + 0.08 * row.at("point") + 1e5 * t;
+        EXPECT_NEAR(row.at("x"), x, 1e-12) << "t " << t;
+        EXPECT_EQ(row.at("y"), 0.5);
+        auto & [n, sum] = inside[t];
+        if (x > 1.0) {
+            EXPECT_TRUE(std::isnan(row.at("RHO"))) << "x " << x;
+            continue;
+        }
+        n++;
+        // Written to the digits that round-trip the build's precision: the value the reductions summed
+        sum += double(static_cast<rtype>(row.at("RHO")));
+        // Away from the jump of rho across the periodic boundary at x = 1
+        if (x < 0.9) {
+            EXPECT_NEAR(row.at("RHO"), 1.0 + 0.5 * x, tol) << "x " << x;
+        }
+    }
+    const auto reduced = read_csv(dir + "/points_red.csv");
+    ASSERT_EQ(reduced.size(), 5u);
+    const std::vector<size_t> counts = {10, 10, 9, 8, 7};
+    for (size_t k = 0; k < reduced.size(); k++) {
+        const auto & row = reduced[k];
+        const auto & [n, sum] = inside.at(row.at("t"));
+        EXPECT_EQ(n, counts[k]) << "write " << k;
+        EXPECT_EQ(row.at("COUNT"), double(counts[k])) << "write " << k;
+        EXPECT_NEAR(row.at("MEAN_RHO"), sum / double(n), 1e-14) << "write " << k;
+        EXPECT_FALSE(std::isnan(row.at("MAX_RHO"))) << "write " << k;
+    }
+    const auto line = read_csv(dir + "/line.csv");
+    ASSERT_EQ(line.size(), 25u);
+    for (const auto & row : line) {
+        const double angle = 2.25e7 * row.at("t") * std::numbers::pi / 180.0, o = -0.2 + 0.1 * row.at("point");
+        const double x = 0.5 + o * std::cos(angle), y = 0.5 + o * std::sin(angle);
+        EXPECT_NEAR(row.at("x"), x, 1e-12) << "t " << row.at("t");
+        EXPECT_NEAR(row.at("y"), y, 1e-12) << "t " << row.at("t");
+        EXPECT_NEAR(row.at("RHO"), 1.0 + 0.5 * x, tol) << "t " << row.at("t");
+    }
+    for (const auto & row : read_csv(dir + "/line_red.csv")) {
+        EXPECT_NEAR(row.at("LENGTH"), 0.4, 1e-12) << "t " << row.at("t");
+        EXPECT_NEAR(row.at("MEAN_RHO"), 1.25, tol) << "t " << row.at("t");
+    }
+}
+
+TEST(ProbesTest, MovingProbesRejectWhatTheyDoNotWriteSoFar) {
+    const std::string z = N_DIM == 3 ? ", 0.5" : "";
+    const std::string moving = "[[probes]]\nname = \"p\"\npoint = [0.2, 0.5" + z + "]\ntranslate = [\"t\", 0" +
+                               (N_DIM == 3 ? ", 0" : "") + "]\nfields = [\"RHO\"]\n";
+    for (const auto & [extra, message] : std::vector<std::pair<std::string, std::string>>{
+             {"average = true\n[statistics]\ninterval = 1\n", "average = true"},
+             {"format = \"vtp\"\nfile = \"moving.pvd\"\n", "format = \"vtp\""},
+             {"continuity = \"C0\"\nsampling = \"point\"\n", "continuity"}}) {
+        Solver solver;
+        try {
+            solver.init(parse_toml(box_case(8, "1.0", "type = \"MUSCL\"\n", moving + extra)));
+            ADD_FAILURE() << extra;
+        } catch (const InputError & e) {
+            EXPECT_NE(std::string(e.what()).find(message), std::string::npos) << e.what();
+            EXPECT_NE(std::string(e.what()).find("moves"), std::string::npos) << e.what();
+        }
+    }
+    Solver plane;
+    EXPECT_THROW(plane.init(parse_toml(box_case(8, "1.0", "type = \"MUSCL\"\n",
+                                                "[[probes]]\nname = \"p\"\ntype = \"plane\"\npoint = [0.5, 0.5" + z +
+                                                    "]\nnormal = [1, 0" + (N_DIM == 3 ? ", 0" : "") +
+                                                    "]\nn_points = 4\ntranslate = [\"t\", 0" + (N_DIM == 3 ? ", 0" : "") +
+                                                    "]\nfields = [\"RHO\"]\n"))),
+                 InputError);
+}
+
+TEST(ProbesTest, PointLocatorFindsTheCellsLocatePointsDoes) {
+    // Cell vertices, face centers (ties between cells, to the lowest global id), random points and points outside
+    // (the nearest centroid) on quadrilaterals and triangles (3D: hexahedra and mixed cells)
+    for (const char * type : {"cartesian", N_DIM == 2 ? "cartesian_tri" : "cartesian_mixed"}) {
+        std::string input = box_case(6, "1.0", "type = \"MUSCL\"\n", "");
+        input.replace(input.find("\"cartesian\""), 11, std::string("\"") + type + "\"");
+        Solver solver;
+        solver.set_distributed(false);
+        solver.init(parse_toml(input));
+        const Mesh & mesh = *solver.get_mesh();
+        std::vector<std::array<double, N_DIM>> points;
+        for (uint32_t n = 0; n < mesh.n_nodes; n++) {
+            std::array<double, N_DIM> x;
+            for (size_t d = 0; d < N_DIM; d++) x[d] = double(mesh.h_node_coords(n, d));
+            points.push_back(x);
+        }
+        for (uint32_t f = 0; f < mesh.n_faces; f++) {
+            std::array<double, N_DIM> x;
+            for (size_t d = 0; d < N_DIM; d++) x[d] = double(mesh.h_face_coords(f, d));
+            points.push_back(x);
+        }
+        uint64_t state = 12345;
+        const auto uniform = [&]() {
+            state = state * 6364136223846793005ull + 1442695040888963407ull;
+            return double(state >> 11) / double(1ull << 53);
+        };
+        for (int i = 0; i < 500; i++) {
+            std::array<double, N_DIM> x;
+            for (size_t d = 0; d < N_DIM; d++) x[d] = -0.3 + 1.6 * uniform();
+            points.push_back(x);
+        }
+        std::vector<uint8_t> a_in, b_in;
+        const std::vector<int32_t> a = locate_points(mesh, points, &a_in);
+        const std::vector<int32_t> b = PointLocator(mesh).locate(points, &b_in);
+        EXPECT_EQ(a, b) << type;
+        EXPECT_EQ(a_in, b_in) << type;
+        EXPECT_GT(std::count(a_in.begin(), a_in.end(), uint8_t(0)), 50) << type;
+    }
 }
 
 TEST(ProbesTest, RegionsOfTheSolutionCoveringNoCellMeasureZero) {

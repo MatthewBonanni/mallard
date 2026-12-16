@@ -1,0 +1,8 @@
+{
+ "description": "For records larger than device memory: the planes each device holds at once (at least 4), a window read from the files ahead of the run's time; the run is bitwise the same as with the whole record. It must hold the planes of a few time steps. Default: the whole record",
+ "dims": [
+  3
+ ],
+ "docs": "docs/input.md#precursor-inflow-boundariesprecursor",
+ "set_in": []
+}

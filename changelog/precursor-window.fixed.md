@@ -1,0 +1,1 @@
+- Precursor inflow: the planes of a single-precision precursor, whose times carry its float rounding, are no longer rejected as unevenly spaced; the tolerance scales with the time's single-precision rounding, and the error prints both times in full.

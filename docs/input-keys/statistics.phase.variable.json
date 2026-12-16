@@ -1,5 +1,5 @@
 {
- "description": "The trigger point `[x, y(, z)]`, its variable and the level of its upward crossings (default 0)",
+ "description": "Variable at `probe` whose upward crossings of `level` start each cycle",
  "dims": [
   2
  ],
