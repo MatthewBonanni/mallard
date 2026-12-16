@@ -487,7 +487,7 @@ TEST_P(ScalarLimiters, ChemistryNoiseTraceKeepsTheOtherScalarsSecondOrder) {
         const std::string what = GetParam() + " trace " + std::to_string(trace);
         const FaceStates face = reconstruct(GetParam(), trace_composition(NX, trace, background));
         expect_he_linear(*mesh, face.Y, what);
-        const double tol = 4.0 * std::numeric_limits<rtype>::epsilon() * trace;
+        const double tol = 4.0 * double(std::numeric_limits<rtype>::epsilon()) * trace;
         for (uint32_t f = 0; f < mesh->n_faces; f++) {
             for (uint8_t side = 0; side < 2; side++) {
                 if (mesh->h_cells_of_face(f, side) < 0) continue;
