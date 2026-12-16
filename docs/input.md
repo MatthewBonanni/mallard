@@ -1669,7 +1669,7 @@ when it enters ([Settings that vary](guide/particles.md#injectors)).
 | `start`, `end` | Times it injects between, default 0 and for ever (`count` and `mass`: `start` only) |
 | `velocity` | Velocity of the particles (`"solid"`; components are *expressions*), default the gas velocity where each enters |
 | `speed` | Their speed (`"solid"`; *expression*), along `direction`, default the gas velocity where each enters |
-| `direction` | Direction of their velocity with `speed` (components are *expressions*), default the inward normal on boundary zones (required elsewhere) |
+| `direction` | Direction of their velocity with `speed` (components are *expressions*), default the inward normal on boundary zones: the face's, or on [curved boundaries](#curved-boundaries-meshcurved) the curve's or surface's where each particle enters, on it (required elsewhere) |
 | `cone_angle` | Half angle in degrees, in [0, 90], of the cone about the direction the velocities fill (uniformly in angle in 2D, in solid angle in 3D; *expression*), default 0 |
 | `weighting` | How the faces of boundary zones share the parcels: `"area"` (uniformly over the faces), or `"mass_flux"` (in proportion to the gas's inflow `rho u . n` times the area of each, recomputed every step; none where the gas leaves, by area where none enters), default `"area"` |
 | `diameter` | A diameter (*expression*), or a size distribution `{distribution, basis, ...}` (`"solid"`), default `[particles] diameter` |

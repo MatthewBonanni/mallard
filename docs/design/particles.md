@@ -297,7 +297,16 @@ sums them in entry order, the same on every rank. All of it is capturable, so
 the weights follow the flow at every step of a graphed run. Points use `locate_points`. Within an
 element a parcel is uniform in a simplex (a face is a fan of triangles, a cell
 of tetrahedra) chosen by volume; an analytic region rejects points outside its
-signed distance. A cell's tries succeed at the rate of its fraction, so the
+signed distance. A curved face (`curved::Geometry`) is placed on the curve
+itself: setup fits a Chebyshev interpolant to the face's map from its
+reference box, doubling the degree from 4 until it reproduces the map to
+round-off between its nodes (at most 64 in 2D, 32 in 3D), and weighs the face
+by the interpolant's area; on the device a parcel draws reference
+coordinates uniformly and keeps them with probability of the area element
+over a bound of it (rejection, so uniform in the true area), and its
+direction along the normal is the interpolant's normal there. The device
+never evaluates the curve's own description (closed-form projections,
+closest-point iterations, Gmsh nodes), only these coefficients. A cell's tries succeed at the rate of its fraction, so the
 mean cost per particle is the cut cells' volume over the region's, bounded; a
 particle whose 1024 tries all miss (cells the region barely touches) takes a
 point of the cell in the region found at setup, and cells where none of many
