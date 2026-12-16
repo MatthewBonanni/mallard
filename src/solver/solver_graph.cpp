@@ -1042,10 +1042,11 @@ void Solver::allocate_monitors() {
     if (monitor_results.is_allocated()) return;
     monitor_offsets.assign(1, 0);
     for (size_t k = 0; k < force_monitors.size(); k++) monitor_offsets.push_back(monitor_offsets.back() + 2 * N_DIM + 1);
-    monitor_offsets.push_back(monitor_offsets.back() + N_FLOW_STATISTICS + 2 + (integral_monitor.budget ? N_BUDGET : 0));
+    const size_t n_rates = (integral_monitor.budget ? N_BUDGET : 0) + (integral_monitor.entropy ? N_ENTROPY : 0);
+    monitor_offsets.push_back(monitor_offsets.back() + N_FLOW_STATISTICS + 2 + n_rates);
     monitor_results = Kokkos::View<double *>("step_monitor_results", monitor_offsets.back());
     monitor_sums = Kokkos::View<rtype *>("step_monitor_sums", std::max<size_t>(2 * N_DIM + 1, N_FLOW_STATISTICS));
-    if (integral_monitor.budget) allocate_budget();
+    if (integral_monitor.budget || integral_monitor.entropy) allocate_budget();
 }
 
 void Solver::monitor_reductions(const size_t k) {
@@ -1063,17 +1064,25 @@ void Solver::monitor_reductions(const size_t k) {
         out[N_FLOW_STATISTICS] = has_state ? state(0) : C;
         out[N_FLOW_STATISTICS + 1] = has_state ? state(2) : 0.0;
     });
-    if (!integral_monitor.budget) return;
+    const bool budget = integral_monitor.budget, entropy = integral_monitor.entropy;
+    if (!budget && !entropy) return;
     enqueue_kinetic_energy_budget();
     const Kokkos::View<rtype *> b = budget_rates;
     gated::parallel_for("integrals_budget", 1, KOKKOS_LAMBDA(const int) {
-        // The exact convective rate is the pressure work; the rest is numerical
-        double * const budget = out + N_FLOW_STATISTICS + 2;
-        budget[0] = double(b(0));
-        budget[1] = double(b(1));
-        budget[2] = double(b(2));
-        budget[3] = double(b(3) - b(0));
-        budget[4] = double(b(3));
+        double * columns = out + N_FLOW_STATISTICS + 2;
+        if (budget) {
+            // The exact convective rate is the pressure work; the rest is numerical
+            columns[0] = double(b(0));
+            columns[1] = double(b(1));
+            columns[2] = double(b(2));
+            columns[3] = double(b(3) - b(0));
+            columns[4] = double(b(3));
+            columns += N_BUDGET;
+        }
+        if (entropy) {
+            columns[0] = double(b(5));
+            columns[1] = double(b(4));
+        }
     });
 }
 
@@ -1246,9 +1255,9 @@ void Solver::begin_device_steps() {
             const uint32_t at = static_cast<uint32_t>(monitor_offsets[n_forces]);
             std::vector<std::pair<uint32_t, uint32_t>> columns;  // column, rounded
             for (uint32_t i = 0; i < N_FLOW_STATISTICS; i++) columns.emplace_back(at + i, 1u);
-            if (integral_monitor.budget) {
-                for (uint32_t i = 0; i < N_BUDGET; i++) columns.emplace_back(at + N_FLOW_STATISTICS + 2 + i, 0u);
-            }
+            const uint32_t n_rates = (integral_monitor.budget ? uint32_t(N_BUDGET) : 0u) +
+                                     (integral_monitor.entropy ? uint32_t(N_ENTROPY) : 0u);
+            for (uint32_t i = 0; i < n_rates; i++) columns.emplace_back(at + N_FLOW_STATISTICS + 2 + i, 0u);
             if (les_on && les.dynamic) columns.emplace_back(at + N_FLOW_STATISTICS, 1u);
             if (dynamic_efficiency()) columns.emplace_back(at + N_FLOW_STATISTICS + 1, 0u);
             for (const auto & [column, rounded] : columns) sources.push_back({v++, n_forces, column, rounded});

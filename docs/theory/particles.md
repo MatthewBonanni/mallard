@@ -388,8 +388,8 @@ which in gas at rest under gravity is the buoyancy $-\rho\,\mathbf{g}$:
   adds $(\rho/\rho_p)\,\mathrm{D}\mathbf{u}/\mathrm{D}t$ to the
   acceleration.
 
-$\nabla p$ is the least-squares gradient of the particle's cell
-([numerics](../numerics/particles.md#gradients-for-the-forces)).
+$\nabla p$ is the gradient at the particle of the polynomial its gas is read
+from ([numerics](../numerics/particles.md#gradients-for-the-forces)).
 
 ### Added mass
 
@@ -433,7 +433,7 @@ $$
 \end{equation}
 $$
 
-with the vorticity from the cell's least-squares velocity gradient (in 2D,
+with the vorticity from the velocity gradient at the particle (in 2D,
 $\boldsymbol{\omega} = \omega_z\,\mathbf{e}_z$), and no lift where
 $\boldsymbol{\omega} = 0$. Saffman's analysis assumes
 $Re_p \ll Re_G^{1/2} \ll 1$, with the shear Reynolds number
@@ -518,7 +518,8 @@ with $\nu = \mu / \rho$, the conductivity ratio $K = k / k_p$ of the gas
 $Kn = 2\lambda / d$ of the mean free path
 $\lambda = \nu \sqrt{\pi / (2 R T)}$, $C_s = 1.17$, $C_t = 2.18$ and
 $C_m = 1.14$. The gradient $\nabla T / T = \nabla p / p - \nabla\rho / \rho$
-comes from the cell's least-squares gradients of $p$ and $\rho$. Against
+comes from the gradients of $p$ and $\rho$ at the particle, those of the polynomial
+its gas is read from. Against
 Stokes drag the force gives the thermophoretic velocity
 $-2 C_s \nu (K + C_t Kn) / ((1 + 3 C_m Kn)(1 + 2K + 2 C_t Kn))\,\nabla T / T$;
 against the free-molecular drag of `"singh"` it tends to
@@ -644,7 +645,8 @@ averages:
 The derived values the particle reads (the temperature, the viscosity, the
 sound speed, the particle expressions of the quantities) are computed from
 this $\mathbf{W}$; the gradients the pressure-gradient, added-mass and lift
-forces read are the cell's least-squares gradients. Every stage of a step
+forces read are those of the same polynomial at the particle, an error
+$O(h^{k-1})$ with TENO and $O(h)$ with the linear fit. Every stage of a step
 evaluates the polynomial of the cell that held the particle at the start of
 the step, so that the right-hand side is one smooth function of the position
 within the step:

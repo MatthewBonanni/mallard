@@ -169,6 +169,8 @@ Commands:
     mallard campaign convergence  Observed order, extrapolated value and GCI of
                                   each quantity of interest along a refinement
                                   axis
+    mallard campaign keys         Every key of a campaign file: its type,
+                                  default, accepted values and where it applies
   Set up
     mallard new                   Create a ready-to-run case from a template
     mallard input upgrade         Bring an input file from an older release up
@@ -411,6 +413,8 @@ Commands:
   mallard campaign convergence    Observed order, extrapolated value and GCI of
                                   each quantity of interest along a refinement
                                   axis
+  mallard campaign keys           Every key of a campaign file: its type,
+                                  default, accepted values and where it applies
 
 mallard campaign <command> --help shows the page of a command.
 
@@ -420,13 +424,14 @@ Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-
 ### mallard campaign plan
 
 ```text
-Usage: mallard campaign plan campaign.toml [--force] [--format text|json]
+Usage: mallard campaign plan campaign.toml [--force] [--dry-run] [--format text|json]
 
 Reads the campaign file: a base case, the axes it varies and how they are
 combined or sampled. Writes one case directory per point, its input.toml the
 base with the point's settings, and lists the points, running nothing. A point
 that already ran keeps its directory; one whose input the campaign changed is an
-error until --force moves it aside.
+error until --force moves it aside. --dry-run lists the points, their solver
+keys and t_stop and writes nothing.
 
 Runs the campaign driver, python -m mallard.campaign, with the Python package
 this install has (share/mallard/tools) and this mallard for the runs. It needs
@@ -436,13 +441,16 @@ campaign file is described in docs/guide/campaigns.md.
 Options:
   --force             Start afresh the points that already ran whose input the
                       campaign changed (their directories are moved aside).
-  --format text|json  text: a table; json: one JSON object, for scripts.
-                      Default: text.
+  --dry-run           List the points, their solver keys and t_stop without
+                      writing anything.
+  --format text|json  text: a table; json: one JSON object, for scripts, and an
+                      error as one too (its file, table, key and line). Default:
+                      text.
   -h, --help          Show this page.
 
 Examples:
   $ mallard campaign plan sweep.toml
-  $ mallard campaign plan sweep.toml --format json
+  $ mallard campaign plan sweep.toml --dry-run --format json
 
 Exit status:
   0  planned
@@ -456,7 +464,7 @@ Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-
 
 ```text
 Usage: mallard campaign run campaign.toml [--only PATTERN] [--retry] [--concurrency N] [--no-wait]
-                           [--force] [--format text|json]
+                           [--force] [--format text|json|jsonl]
 
 Plans the campaign and runs every point that is not done, at most [run]
 concurrency at a time, on this machine or through Slurm, PBS or Kubernetes
@@ -471,24 +479,29 @@ Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The
 campaign file is described in docs/guide/campaigns.md.
 
 Options:
-  --force             Start afresh the points that already ran whose input the
-                      campaign changed (their directories are moved aside).
-  --only PATTERN      Only the points whose names match this shell pattern;
-                      repeat for several.
-  --retry             Run again the points that failed every attempt in an
-                      earlier run of the campaign.
-  --concurrency N     Points at a time. Default: [run] concurrency.
-  --no-wait           Return once the points that can start have started
-                      (submitted, with a scheduler); mallard campaign status
-                      follows them, and run again starts the rest.
-  --format text|json  text: a table; json: one JSON object, for scripts.
-                      Default: text.
-  -h, --help          Show this page.
+  --force                   Start afresh the points that already ran whose input
+                            the campaign changed (their directories are moved
+                            aside).
+  --only PATTERN            Only the points whose names match this shell
+                            pattern; repeat for several.
+  --retry                   Run again the points that failed every attempt in an
+                            earlier run of the campaign.
+  --concurrency N           Points at a time. Default: [run] concurrency.
+  --no-wait                 Return once the points that can start have started
+                            (submitted, with a scheduler); mallard campaign
+                            status follows them, and run again starts the rest.
+  --format text|json|jsonl  text: progress lines on stderr and a table; json:
+                            one JSON object, for scripts; jsonl: one JSON event
+                            per line on stdout as it happens (a point started,
+                            its progress, finished or failed), the last the
+                            status; errors as in json. Default: text.
+  -h, --help                Show this page.
 
 Examples:
   $ mallard campaign run sweep.toml
   $ mallard campaign run sweep.toml --only 'Re-1*' --concurrency 4
   $ mallard campaign run sweep.toml --no-wait
+  $ mallard campaign run sweep.toml --format jsonl
 
 Exit status:
   0  every point is done (with --no-wait: none failed)
@@ -503,9 +516,9 @@ Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-
 ```text
 Usage: mallard campaign status campaign.toml [--only PATTERN] [--format text|json]
 
-Lists each point with its state, attempts, simulated time, wall time and
-outcome, from the point directories and the run records in them, without
-starting anything.
+Lists each point with its axis values, state, attempts, simulated time (and the
+t_stop it runs to), wall time and outcome, from the point directories and the
+run records in them, without starting anything.
 
 Runs the campaign driver, python -m mallard.campaign, with the Python package
 this install has (share/mallard/tools) and this mallard for the runs. It needs
@@ -515,8 +528,9 @@ campaign file is described in docs/guide/campaigns.md.
 Options:
   --only PATTERN      Only the points whose names match this shell pattern;
                       repeat for several.
-  --format text|json  text: a table; json: one JSON object, for scripts.
-                      Default: text.
+  --format text|json  text: a table; json: one JSON object, for scripts, and an
+                      error as one too (its file, table, key and line). Default:
+                      text.
   -h, --help          Show this page.
 
 Examples:
@@ -551,8 +565,9 @@ Options:
                       repeat for several.
   --output FILE       The table: .csv, or .parquet with pyarrow. Default:
                       NAME.results.csv next to the campaign file NAME.toml.
-  --format text|json  text: a table; json: one JSON object, for scripts.
-                      Default: text.
+  --format text|json  text: a table; json: one JSON object, for scripts, and an
+                      error as one too (its file, table, key and line). Default:
+                      text.
   -h, --help          Show this page.
 
 Examples:
@@ -587,8 +602,9 @@ Options:
                       time axis.
   --order P           The design order to compare with (mallard post convergence
                       --order). Default: the runs' scheme's.
-  --format text|json  text: a table; json: one JSON object, for scripts.
-                      Default: text.
+  --format text|json  text: a table; json: one JSON object, for scripts, and an
+                      error as one too (its file, table, key and line). Default:
+                      text.
   -h, --help          Show this page.
 
 Examples:
@@ -601,6 +617,40 @@ Exit status:
   2  usage error
 
 Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-campaign-convergence
+```
+
+### mallard campaign keys
+
+```text
+Usage: mallard campaign keys [--format text|json]
+
+Lists the tables and keys of a campaign file, for an editor or a form: each
+key's type, default (or what leaving it out means), accepted values, whether it
+is required, and when it applies (the launchers a [run] key is for, the design
+or the other key it goes with). The campaign driver reads the keys from the same
+declaration, so the list is what it accepts.
+
+Runs the campaign driver, python -m mallard.campaign, with the Python package
+this install has (share/mallard/tools). It needs Python 3 with numpy: python3,
+or the interpreter MALLARD_PYTHON names. The campaign file is described in
+docs/guide/campaigns.md.
+
+Options:
+  --format text|json  text: a table; json: one JSON object, for scripts, and an
+                      error as one too (its file, table, key and line). Default:
+                      text.
+  -h, --help          Show this page.
+
+Examples:
+  $ mallard campaign keys
+  $ mallard campaign keys --format json
+
+Exit status:
+  0  listed
+  1  Python cannot be run
+  2  usage error
+
+Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-campaign-keys
 ```
 
 ### mallard new
@@ -1640,6 +1690,7 @@ Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-
 Usage: mallard post extract FILE... [-i input.toml] [--probe NAMES] [-o DIR]
        mallard post extract FILE... --region REGION [--fields LIST] [--reductions LIST]
        mallard post extract FILE... --snapshot vtkhdf|vtu [--fields LIST] [--region REGION]
+       mallard post extract FILE... --snapshot vtu --region SURFACE [--triangles N] [-o DIR|-]
 
 Sets up the case of a restart file, snapshot or series and writes probes of its
 stored state, without rerunning: the input's [[probes]] (points, curves, cut
@@ -1663,6 +1714,10 @@ run's files are never overwritten. The report lists each file with its times and
 fields, and every reduction of the last snapshot with its units. Under mpirun -n
 N the probes are evaluated on N ranks.
 
+For viewing far from the data, --triangles decimates a surface or slice to a
+triangle budget, and -o - writes it to standard output instead of a file, to
+stream over ssh.
+
 Options:
   -i FILE                   The input file of the case: its mesh, physics,
                             numerics, [regions] and [[probes]]. Default: the
@@ -1679,8 +1734,13 @@ Options:
                             or cell zone), or an inline TOML table, a region
                             ('{type = "rectangle", center = [0.5, 0.5], size =
                             [0.4, 0.2]}') or a probe type ('{type = "line",
-                            start = [0, 0], end = [1, 0], n_points = 50}').
-                            Default: none.
+                            start = [0, 0], end = [1, 0], n_points = 50}'). A
+                            boundary zone of the input's [[boundaries]] is a
+                            boundary probe (boundary = ZONE): one sample per
+                            face, its face values as the run's boundary probes
+                            write them, with x, y(, z), s (2D), the normal and
+                            AREA, and the face quantities (CP, CF, Y_PLUS,
+                            TAU_W, Q_W, ...). Default: none.
   --name NAME               The name of the --region probe and of --snapshot:
                             probe_NAME.csv, probe_NAME_reductions.csv,
                             NAME.vtkhdf. Default: extract.
@@ -1688,15 +1748,24 @@ Options:
                             commas, as [[probes]] and [[write_data]] take them
                             (RHO,U,P,T,MASS_FLUX). Default: RHO,U,P,T.
   --reductions LIST         The reductions of --region, separated by commas:
-                            integral, mean, favre, rms, min, max. Default:
-                            integral, mean, min and max of a region; none of a
-                            probe type.
+                            integral, mean, favre, rms, min, max, and of a
+                            boundary zone moment. Default: integral, mean, min
+                            and max of a region; none of a probe type.
   --sampling cell|point     Whether --region samples cell averages or the
                             reconstruction's point values. Default: cell.
   --snapshot vtkhdf|vtu     Also write a snapshot of --fields (of --region, if
                             given) at each step extracted, as [[write_data]]
                             writes it: OUTPUT/NAME.vtkhdf, or .vtu files with a
                             .pvd index. Default: none.
+  --triangles N             Decimate the --snapshot vtu of a surface --region to
+                            at most N triangles, for viewing over slow links:
+                            OUTPUT/NAME_<step>.vtp and NAME.pvd. The points kept
+                            are points of the snapshot, with their exact values;
+                            each triangle's cell values are the AREA-weighted
+                            means of the faces it stands for, its AREA their
+                            sum, so integrals over it are those of the snapshot
+                            (docs/guide/output.md#decimated-surfaces). Default:
+                            none, every face.
   --high-order on|off       With a TENO input, also write NAME_high_order: the
                             reconstruction's polynomials at the nodes of VTK
                             Lagrange cells, as [[write_data]] high_order does
@@ -1720,7 +1789,10 @@ Options:
   --latest                  Extract only the last snapshot selected.
   -o, --output DIR          The directory the files go to, under the names the
                             input gives them (a probe's file and
-                            reductions_file). Default: extract.
+                            reductions_file); -: the one snapshot of a surface
+                            --snapshot vtu --region, as VTP, to standard output
+                            and no file (ssh host mallard post extract ... -o -
+                            > wall.vtp). Default: extract.
   --format text|json        text: sections and tables, with the units of every
                             quantity; json: the same as one JSON object, for
                             scripts. Default: text.
@@ -1736,6 +1808,8 @@ Examples:
   $ mallard post extract solut/flow.xmf --times 0.1:0.5 --fields MASS_FLUX --reductions integral \
         --region '{type = "cut_plane", point = [0.5, 0, 0], normal = [1, 0, 0]}'
   $ mallard post extract solut/flow.vtkhdf --latest --snapshot vtkhdf --fields P,T
+  $ ssh hpc mallard post extract run/solut/flow.vtkhdf --latest --snapshot vtu --region wall \
+        --fields P,T --triangles 200000 -o - > wall.vtp
 
 Exit status:
   0  every snapshot was extracted
@@ -1799,6 +1873,15 @@ Options:
                             without HDF5.
   --name NAME               The name of the snapshots: NAME.vtkhdf. Default:
                             derived.
+  --triangles N             Decimate the --snapshot vtu of a surface --region to
+                            at most N triangles, for viewing over slow links:
+                            OUTPUT/NAME_<step>.vtp and NAME.pvd. The points kept
+                            are points of the snapshot, with their exact values;
+                            each triangle's cell values are the AREA-weighted
+                            means of the faces it stands for, its AREA their
+                            sum, so integrals over it are those of the snapshot
+                            (docs/guide/output.md#decimated-surfaces). Default:
+                            none, every face.
   --high-order on|off       With a TENO input, also write NAME_high_order: the
                             reconstruction's polynomials at the nodes of VTK
                             Lagrange cells, as [[write_data]] high_order does
