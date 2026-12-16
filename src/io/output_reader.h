@@ -125,15 +125,22 @@ struct Contents {
 bool is_mesh_file(const std::string & path);
 
 /**
+ * @brief A restart file of a format version newer than this build reads:
+ *        refused like any other file, or described by its version alone, so
+ *        that restart_incompatibilities() names the version (mallard info).
+ */
+enum class NewerRestart { refuse, describe };
+
+/**
  * @brief Reads what a file holds, not its field values: snapshots
  *        (.vtkhdf, .vtu, .pvtu, .vtp, .h5 and their series indexes
  *        .vtkhdf.series, .pvd, .xmf), restart files, probe files (.csv,
  *        .h5, .vtkhdf, .vtp, .pvd), CSV tables and mesh files.
  * @throws std::runtime_error naming the file: unreadable, not a Mallard file,
- *         a format version newer than this build reads, or (mesh files) of the
- *         other dimension
+ *         a format version newer than this build reads (except a restart file
+ *         with NewerRestart::describe), or (mesh files) of the other dimension
  */
-Contents open(const std::string & path);
+Contents open(const std::string & path, NewerRestart newer = NewerRestart::refuse);
 
 /**
  * @brief The whole mesh of a mesh file, read by this rank alone: what open()
