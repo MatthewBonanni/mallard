@@ -676,11 +676,12 @@ TEST(DropletTest, InjectedDropletsCarryTheLiquidStateOfASeedOfTheirDiameter) {
             EXPECT_EQ(records[1].d, records[0].d) << at_gas << n_steps;
             EXPECT_EQ(records[1].w, records[0].w) << at_gas << n_steps;
             if (n_steps == 1) {
-                // Within a step of 5 us of their start: the seed's velocity or the gas's, and each its temperature
+                // Within a step of 5 us of their start (heating about 1 K in it): the seed's velocity or the gas's,
+                // and each its temperature
                 const double u = at_gas ? 5.0 * std::sin(2.0 * PI * p[0] / 0.1) * std::cos(2.0 * PI * p[1] / 0.1) : 9.0;
                 EXPECT_NEAR(records[1].v[0], u, 0.3) << at_gas;
-                EXPECT_NEAR(records[0].T, 320.0, 0.5);
-                EXPECT_NEAR(records[2].T, 290.0, 0.5);
+                EXPECT_NEAR(records[0].T, 320.0, 3.0);
+                EXPECT_NEAR(records[2].T, 290.0, 3.0);
                 EXPECT_NEAR(records[2].m, m0, 1e-3 * m0);
                 EXPECT_EQ(records[2].w, 50.0);
             } else {
