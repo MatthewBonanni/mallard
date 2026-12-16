@@ -649,15 +649,15 @@ std::array<double, 2> mixture_wall_residual_errors(const std::string & mesh, uin
     double lambda_ref, rho_D_ref;
     coefficients(300.0, 0.55, lambda_ref, rho_D_ref);
     // [energy, first species] fluxes into the cell's face: lambda grad T . n, rho D grad Y . n
-    auto flux = [&](const double * x, const double * n) {
+    auto flux = [&](const double * x, const double * normal) {
         Dual T, Y;
         exact_mixture_walls(x, T, Y);
         double lambda, rho_D;
         coefficients(T.v, Y.v, lambda, rho_D);
         std::array<double, N_CONSERVATIVE> F{};
         for (size_t i = 0; i < N_DIM; i++) {
-            F[0] += rho_D * Y.d[i] * n[i];
-            F[1] += lambda * T.d[i] * n[i];
+            F[0] += rho_D * Y.d[i] * normal[i];
+            F[1] += lambda * T.d[i] * normal[i];
         }
         return F;
     };

@@ -5843,9 +5843,10 @@ void TENO::init_wall_fits() {
     if (boundaries.face_state_index.is_allocated()) {
         h_state_index = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), boundaries.face_state_index);
     }
+    // Gas mixtures fit no modeled walls, whose outer flow has no wall state
     auto is_wall = [&](const int32_t f) {
         const int32_t b = h_face_bc(static_cast<size_t>(f));
-        return b >= 0 && h_bcs(static_cast<size_t>(b)).is_wall();
+        return b >= 0 && h_bcs(static_cast<size_t>(b)).is_wall() && !(primitive && h_bcs(static_cast<size_t>(b)).modeled);
     };
     const auto h_boundary_faces = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), boundary_faces);
     const auto h_scale = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), scale);
