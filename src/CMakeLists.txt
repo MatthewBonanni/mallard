@@ -156,6 +156,7 @@ add_library(MallardCore STATIC
     io/file_format.cpp
     io/inflow_plane.cpp
     io/output_reader.cpp
+    io/surface_decimate.cpp
     io/data_writer.cpp
     io/data_writer_hdf5.cpp
     io/data_writer_vtkhdf.cpp
