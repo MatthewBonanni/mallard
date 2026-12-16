@@ -44,12 +44,12 @@ std::string numbers(double x, double y, double z) {
     return s.str();
 }
 
-/** @brief Gas at rest at pressure p in the unit box (depth 0.25 in 3D, periodic across it), 8 cells a side. */
+/** @brief Gas at rest at pressure p in the unit box (depth 0.375 in 3D, periodic across it), cells of 1/8. */
 std::string box(uint32_t n_steps, double p, bool walls) {
     std::ostringstream s;
     s.precision(17);
     s << "[run]\nn_steps = " << n_steps << "\ndt = 0.002\n[mesh]\ntype = \"cartesian\"\nNx = 8\nNy = 8\nLx = 1.0\nLy = 1.0\n";
-    if (N_DIM == 3) s << "Nz = 2\nLz = 0.25\n" << periodic_sides("z");
+    if (N_DIM == 3) s << "Nz = 3\nLz = 0.375\n" << periodic_sides("z");
     if (walls) {
         for (const char * side : {"left", "right", "bottom", "top"}) {
             s << "[[boundaries]]\nname = \"" << side << "\"\ntype = \"wall_adiabatic\"\n";
@@ -71,7 +71,7 @@ std::string box(uint32_t n_steps, double p, bool walls) {
  */
 std::string spheres(const std::string & coupling, double phi, const std::array<double, 2> & lo,
                     const std::array<double, 2> & hi, const std::array<uint32_t, 2> & n, double width) {
-    const double box_volume = N_DIM == 3 ? 0.25 : 1.0;
+    const double box_volume = N_DIM == 3 ? 0.375 : 1.0;
     const double count = n[0] * n[1] * (N_DIM == 3 ? 2.0 : 1.0);
     std::ostringstream s;
     s.precision(17);
@@ -79,7 +79,7 @@ std::string spheres(const std::string & coupling, double phi, const std::array<d
       << "diameter = " << D << "\nweight = " << phi * box_volume / count / (PI / 6.0 * D * D * D)
       << "\ndeposition_width = " << width << "\nvelocity = " << numbers(0.0, 0.0, 0.0) << "\n";
     return s.str() + "[particles.lattice]\nlo = " + numbers(lo[0], lo[1], 0.0625) + "\nhi = " +
-           numbers(hi[0], hi[1], 0.1875) + "\nn = " +
+           numbers(hi[0], hi[1], 0.3125) + "\nn = " +
            (N_DIM == 3 ? "[" + std::to_string(n[0]) + ", " + std::to_string(n[1]) + ", 2]"
                        : "[" + std::to_string(n[0]) + ", " + std::to_string(n[1]) + "]") +
            "\n";
@@ -104,13 +104,13 @@ double largest_solid_fraction(Solver & solver) {
     return phi;
 }
 
-/** @brief The largest particle volume fraction of the box's 8 x 8 (x 2) cells, counting each particle in its own. */
+/** @brief The largest particle volume fraction of the box's 8 x 8 (x 3) cells, counting each particle in its own. */
 double largest_cell_fraction(const std::vector<particles::Record> & records) {
-    std::vector<double> volume(N_DIM == 3 ? 128 : 64, 0.0);
+    std::vector<double> volume(N_DIM == 3 ? 192 : 64, 0.0);
     for (const auto & r : records) {
         size_t c = static_cast<size_t>(std::min(7.0, std::floor(r.x[0] * 8.0))) +
                    8 * static_cast<size_t>(std::min(7.0, std::floor(r.x[1] * 8.0)));
-        if (N_DIM == 3) c += 64 * static_cast<size_t>(std::min(1.0, std::floor(r.x[N_DIM - 1] * 8.0)));
+        if (N_DIM == 3) c += 64 * static_cast<size_t>(std::min(2.0, std::floor(r.x[N_DIM - 1] * 8.0)));
         volume[c] += r.w * PI / 6.0 * r.d * r.d * r.d;
     }
     const double cell = N_DIM == 3 ? 0.125 * 0.125 * 0.125 : 0.125 * 0.125;
