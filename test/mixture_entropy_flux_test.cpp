@@ -17,7 +17,6 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -323,7 +322,6 @@ TEST(EntropyBudget, MixtureProductionVanishesForGouasmisFluxAndIsTheRateOfItsDis
     const EntropyBudget d = es->entropy_budget();
     EXPECT_GT(double(d.production), 1e-4 * e.scale);
     EXPECT_NEAR(double(d.production), -e.entropy, tol(1e-12, 1e-4) * e.scale);
-    std::filesystem::remove("mixture_entropy_budget.csv");
 }
 
 TEST(EntropyBudget, NeedsTheMixturesEnergyConserved) {

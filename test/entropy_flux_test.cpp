@@ -16,7 +16,6 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <sstream>
@@ -588,7 +587,6 @@ TEST(EntropyBudget, ProductionIsTheEntropyRateOfAPeriodicMeshAndVanishesForTheEn
     const EntropyBudget e = es->entropy_budget();
     EXPECT_GT(double(e.production), 1e-4 * es_scale);
     EXPECT_NEAR(double(e.production), -es_rate, precision_tol<double>(1e-12, 1e-5) * es_scale);
-    std::filesystem::remove(file);
 }
 
 TEST(EntropyBudget, ProductionLeavesOutTheEntropyThatCrossesTheBoundaries) {
@@ -608,7 +606,6 @@ TEST(EntropyBudget, ProductionLeavesOutTheEntropyThatCrossesTheBoundaries) {
     const EntropyBudget b = solver->entropy_budget();
     EXPECT_GT(std::abs(rate), 1e-3 * scale);
     EXPECT_NEAR(double(b.production), 0.0, precision_tol<double>(1e-12, 1e-5) * scale);
-    std::filesystem::remove(file);
 }
 
 TEST(EntropyBudget, IntegralsWriteItsColumnsAfterTheKineticEnergyBudget) {
@@ -643,5 +640,4 @@ TEST(EntropyBudget, IntegralsWriteItsColumnsAfterTheKineticEnergyBudget) {
         EXPECT_NEAR(column("KE_RATE_CONVECTIVE"), double(k.convective), tol * std::abs(double(k.convective)));
         EXPECT_GT(double(e.production), 0.0);
     }
-    std::filesystem::remove(file);
 }
