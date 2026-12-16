@@ -1004,7 +1004,7 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::Forces(i)` | `[[forces]]`, element `i` | `file`, `interval`, `zone` |
 | `config::Frame()` | `[frame]` | `angular_velocity`, `origin` |
 | `config::Initialize()` | `[initialize]` | `C`, `T`, `X`, `Y`, `Z`, `balance`, `data`, `degree`, `file`, `limiter`, `mesh`, `n_subdivisions`, `p`, `periodic`, `regions`, `rho`, `time`, `turbulence`, `type`, `u` |
-| `config::Integrals()` | `[integrals]` | `budget`, `file`, `interval` |
+| `config::Integrals()` | `[integrals]` | `budget`, `entropy`, `file`, `interval` |
 | `config::Les()` | `[les]` | `C`, `Pr_t`, `Sc_t`, `combustion`, `dynamic`, `filter_width`, `gradients`, `model` |
 | `config::Mesh()` | `[mesh]` | `Lx`, `Ly`, `Lz`, `Nr`, `Ntheta`, `Nx`, `Ny`, `Nz`, `angle`, `cell_order`, `curved`, `curved_geometry`, `filename`, `r_inner`, `r_outer`, `stretching`, `transform`, `type` |
 | `config::Numerics()` | `[numerics]` | `check_nan`, `convective_flux`, `double_flux`, `error_control`, `face_reconstruction`, `hybrid`, `low_mach_cutoff`, `positivity_limiter`, `preset`, `riemann_solver`, `time_integrator`, `viscous_gradients` |

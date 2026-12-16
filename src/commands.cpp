@@ -305,7 +305,10 @@ constexpr Option EXTRACT_OPTIONS[] = {
      "Extract a region as a [[probes]] entry of --fields with this region: the name of a region of the input's "
      "[regions] or of the mesh (domain, a boundary or cell zone), or an inline TOML table, a region "
      "('{type = \"rectangle\", center = [0.5, 0.5], size = [0.4, 0.2]}') or a probe type ('{type = \"line\", "
-     "start = [0, 0], end = [1, 0], n_points = 50}'). Default: none."},
+     "start = [0, 0], end = [1, 0], n_points = 50}'). A boundary zone of the input's [[boundaries]] is a boundary "
+     "probe (boundary = ZONE): one sample per face, its face values as the run's boundary probes write them, with "
+     "x, y(, z), s (2D), the normal and AREA, and the face quantities (CP, CF, Y_PLUS, TAU_W, Q_W, ...). Default: "
+     "none."},
     {"--name", "", "NAME",
      "The name of the --region probe and of --snapshot: probe_NAME.csv, probe_NAME_reductions.csv, "
      "NAME.vtkhdf. Default: extract."},
@@ -313,13 +316,19 @@ constexpr Option EXTRACT_OPTIONS[] = {
      "The fields of --region and --snapshot, separated by commas, as [[probes]] and [[write_data]] take "
      "them (RHO,U,P,T,MASS_FLUX). Default: RHO,U,P,T."},
     {"--reductions", "", "LIST",
-     "The reductions of --region, separated by commas: integral, mean, favre, rms, min, max. Default: integral, "
-     "mean, min and max of a region; none of a probe type."},
+     "The reductions of --region, separated by commas: integral, mean, favre, rms, min, max, and of a boundary "
+     "zone moment. Default: integral, mean, min and max of a region; none of a probe type."},
     {"--sampling", "", "cell|point",
      "Whether --region samples cell averages or the reconstruction's point values. Default: cell."},
     {"--snapshot", "", "vtkhdf|vtu",
      "Also write a snapshot of --fields (of --region, if given) at each step extracted, as [[write_data]] "
      "writes it: OUTPUT/NAME.vtkhdf, or .vtu files with a .pvd index. Default: none."},
+    {"--triangles", "", "N",
+     "Decimate the --snapshot vtu of a surface --region to at most N triangles, for viewing over slow links: "
+     "OUTPUT/NAME_<step>.vtp and NAME.pvd. The points kept are points of the snapshot, with their exact "
+     "values; each triangle's cell values are the AREA-weighted means of the faces it stands for, its AREA "
+     "their sum, so integrals over it are those of the snapshot (docs/guide/output.md#decimated-surfaces). "
+     "Default: none, every face."},
     {"--high-order", "", "on|off",
      "With a TENO input, also write NAME_high_order: the reconstruction's polynomials at the nodes of VTK "
      "Lagrange cells, as [[write_data]] high_order does (docs/guide/output.md#high-order-view); the whole mesh "
@@ -337,7 +346,8 @@ constexpr Option EXTRACT_OPTIONS[] = {
     {"--latest", "", "", "Extract only the last snapshot selected."},
     {"--output", "-o", "DIR",
      "The directory the files go to, under the names the input gives them (a probe's file and "
-     "reductions_file). Default: extract."},
+     "reductions_file); -: the one snapshot of a surface --snapshot vtu --region, as VTP, to standard output "
+     "and no file (ssh host mallard post extract ... -o - > wall.vtp). Default: extract."},
     {"--format", "", "text|json",
      "text: sections and tables, with the units of every quantity; json: the same as one JSON object, for "
      "scripts. Default: text."},
@@ -366,6 +376,12 @@ constexpr Option DERIVE_OPTIONS[] = {
      "The format of the snapshots: OUTPUT/NAME.vtkhdf, the series of a file per snapshot, or .vtu files with a "
      ".pvd index. Default: vtkhdf, or vtu in builds without HDF5."},
     {"--name", "", "NAME", "The name of the snapshots: NAME.vtkhdf. Default: derived."},
+    {"--triangles", "", "N",
+     "Decimate the --snapshot vtu of a surface --region to at most N triangles, for viewing over slow links: "
+     "OUTPUT/NAME_<step>.vtp and NAME.pvd. The points kept are points of the snapshot, with their exact "
+     "values; each triangle's cell values are the AREA-weighted means of the faces it stands for, its AREA "
+     "their sum, so integrals over it are those of the snapshot (docs/guide/output.md#decimated-surfaces). "
+     "Default: none, every face."},
     {"--high-order", "", "on|off",
      "With a TENO input, also write NAME_high_order: the reconstruction's polynomials at the nodes of VTK "
      "Lagrange cells, as [[write_data]] high_order does (docs/guide/output.md#high-order-view); the whole mesh "
@@ -1567,7 +1583,8 @@ constexpr Command COMMANDS[] = {
         .summary = "Probes, region integrals and snapshots of existing output, as the run would have written them",
         .synopsis = "mallard post extract FILE... [-i input.toml] [--probe NAMES] [-o DIR]\n"
                     "mallard post extract FILE... --region REGION [--fields LIST] [--reductions LIST]\n"
-                    "mallard post extract FILE... --snapshot vtkhdf|vtu [--fields LIST] [--region REGION]",
+                    "mallard post extract FILE... --snapshot vtkhdf|vtu [--fields LIST] [--region REGION]\n"
+                    "mallard post extract FILE... --snapshot vtu --region SURFACE [--triangles N] [-o DIR|-]",
         .description =
             "Sets up the case of a restart file, snapshot or series and writes probes of its stored state, without "
             "rerunning: the input's [[probes]] (points, curves, cut planes, surfaces with their fluxes, region "
@@ -1585,7 +1602,10 @@ constexpr Command COMMANDS[] = {
             "\n"
             "Files go to the output directory under the names the input gives them, so a run's files are never "
             "overwritten. The report lists each file with its times and fields, and every reduction of the last "
-            "snapshot with its units. Under mpirun -n N the probes are evaluated on N ranks.",
+            "snapshot with its units. Under mpirun -n N the probes are evaluated on N ranks.\n"
+            "\n"
+            "For viewing far from the data, --triangles decimates a surface or slice to a triangle budget, and "
+            "-o - writes it to standard output instead of a file, to stream over ssh.",
         .options = EXTRACT_OPTIONS,
         .arguments = FILES_ARGUMENTS,
         .examples = "$ mallard post extract solut/flow.vtkhdf      # every [[probes]] of the run\n"
@@ -1593,7 +1613,9 @@ constexpr Command COMMANDS[] = {
                     "$ mallard post extract solut/flow.vtkhdf --latest --region domain --fields RHO,RHOE\n"
                     "$ mallard post extract solut/flow.xmf --times 0.1:0.5 --fields MASS_FLUX --reductions integral \\\n"
                     "      --region '{type = \"cut_plane\", point = [0.5, 0, 0], normal = [1, 0, 0]}'\n"
-                    "$ mallard post extract solut/flow.vtkhdf --latest --snapshot vtkhdf --fields P,T",
+                    "$ mallard post extract solut/flow.vtkhdf --latest --snapshot vtkhdf --fields P,T\n"
+                    "$ ssh hpc mallard post extract run/solut/flow.vtkhdf --latest --snapshot vtu --region wall \\\n"
+                    "      --fields P,T --triangles 200000 -o - > wall.vtp",
         .exit_status = "0  every snapshot was extracted\n"
                        "1  a file cannot be read, the case cannot be set up, or the file is not of its mesh\n"
                        "2  usage error",
