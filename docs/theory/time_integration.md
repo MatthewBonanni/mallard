@@ -4,7 +4,7 @@ Mallard advances the semi-discrete equations (1) of [Finite-volume discretizatio
 $\mathrm{d}\overline{\mathbf{U}}/\mathrm{d}t = \mathbf{L}(\overline{\mathbf{U}}, t)$,
 with explicit Runge-Kutta methods and a global time step from per-cell
 spectral radii. Chemistry is split from this step and advanced by a stiff
-integrator ([Splitting within a step](#splitting-within-a-step)). Usage:
+integrator, RODAS or BDF ([Splitting within a step](#splitting-within-a-step)). Usage:
 [Numerics](../guide/numerics.md); measured stability and accuracy limits:
 [Numerical studies](../numerics/overview.md#time-step).
 
@@ -235,7 +235,7 @@ A time step of a reacting run is (`Solver::take_step`):
 1. Strang splitting: chemistry over $\Delta t/2$ (fused with the previous
     step's second half by default, `fuse_half_steps`); SIMPLER: the transport
     tendency, then chemistry over $\Delta t$ ([below](#strang-splitting), integrated by
-    [RODAS](#stiff-integration-rodas));
+    [RODAS](#stiff-integration-rodas) or [BDF](#stiff-integration-bdf));
 2. with double flux, freezing each cell's $(\gamma, e_0)$
     ([Numerical fluxes](fluxes.md#double-flux));
 3. one Runge-Kutta step over $\Delta t$ (SIMPLER: over the second half step,
@@ -379,3 +379,109 @@ singular or the state inadmissible. Each cell keeps its last proposed $h$
 for its next call (first guess $10^{-7}$ s); a call fails after `max_steps`
 (default $10^5$) accepted and rejected sub-steps, or when $h$ falls below
 $10^{-14}$ of the interval.
+
+## Stiff integration: BDF
+
+With `[chemistry] integrator = "bdf"` the reactor equations are integrated
+instead by a variable-order (1 to 5) backward differentiation formula
+(`integrate_bdf`, `src/chemistry/bdf.h`), with the backward-difference form
+and step changes of [Shampine & Reichelt 1997](../references.md#shampine-reichelt-1997)
+and the Newton iteration, Jacobian reuse and failure handling of CVODE
+([Hindmarsh et al. 2005](../references.md#hindmarsh-2005)). It shares
+RODAS's system, error norm, admissibility test, linear solvers, options and
+first step, so a reactor runs with either.
+
+The method keeps the backward differences $\mathbf{D}_0 = \mathbf{y}_n$,
+$\mathbf{D}_k = \nabla^k\mathbf{y}_n$ ($k \le q + 2$) of the solution at
+the current step $h$. A step of order $q$ predicts
+$\mathbf{y}^{(0)} = \sum_{k=0}^{q}\mathbf{D}_k$ and solves the BDF for the
+correction $\mathbf{d} = \mathbf{y}_{n+1} - \mathbf{y}^{(0)}$,
+
+$$
+\begin{equation}
+\mathbf{d} - c\,\mathbf{f}\big(\mathbf{y}^{(0)} + \mathbf{d}\big) + \boldsymbol{\psi} = 0, \qquad
+c = \frac{h}{\alpha_q}, \quad
+\boldsymbol{\psi} = \frac{1}{\alpha_q}\sum_{k=1}^{q}\gamma_k\,\mathbf{D}_k, \quad
+\gamma_k = \alpha_k = \sum_{j=1}^{k}\frac{1}{j},
+\label{eq:stiff-integration-bdf-1}
+\end{equation}
+$$
+
+by a simplified Newton iteration from $\mathbf{d} = 0$ with the matrix
+factored at an earlier $c_f$:
+
+$$
+\begin{equation}
+\Delta\mathbf{d} = \frac{2}{1 + c/c_f}\,\left(\mathbf{I} - c_f\,\mathbf{J}\right)^{-1}\left(c\,\mathbf{f}\big(\mathbf{y}^{(0)} + \mathbf{d}\big) - \boldsymbol{\psi} - \mathbf{d}\right),
+\label{eq:stiff-integration-bdf-2}
+\end{equation}
+$$
+
+the factor correcting for the drift of $c$ since the factorization. With
+$\lVert\cdot\rVert$ the weighted RMS norm of eq. $\eqref{eq:stiff-integration-rodas-2}$, weights from $\mathbf{y}_n$,
+the iteration converges when
+$\lVert\Delta\mathbf{d}\rVert\min(1, \rho) \le 0.1\,(q + 1)$, a tenth of
+the error test's budget, with the rate
+$\rho = \max(0.3\,\rho_\mathrm{prev},\ \lVert\Delta\mathbf{d}_m\rVert/\lVert\Delta\mathbf{d}_{m-1}\rVert)$
+carried across steps and reset to 1 at each factorization. It fails
+after 3 iterations, when an increment exceeds twice the previous one, or
+when it is not finite.
+
+**Jacobian and factorization reuse.** $\mathbf{J}$ is the analytical
+Jacobian of eq. (9) of [Chemistry and radiation](chemistry_radiation.md#reactor-equations), evaluated at the start of a call and
+again every 50 accepted steps; $\mathbf{I}/c - \mathbf{J}$ is refactored
+(dense or sparse LU, as for RODAS) only when $\lvert c/c_f - 1\rvert > 0.3$
+after $\mathbf{J}$ changes or Newton fails. When Newton fails, a Jacobian older than the last
+accepted state is re-evaluated there and the step retried; with a current
+one, $h$ is divided by 4.
+
+**Error test.** A converged step is accepted when the new state is
+admissible and
+
+$$
+\begin{equation}
+\mathrm{err}_q = \frac{\lVert\mathbf{d}\rVert}{q + 1} \le 1,
+\label{eq:stiff-integration-bdf-3}
+\end{equation}
+$$
+
+with the weights of eq. $\eqref{eq:stiff-integration-rodas-2}$ from $\max(\lvert\mathbf{y}_n\rvert, \lvert\mathbf{y}_{n+1}\rvert)$.
+On acceptance the differences are updated
+($\mathbf{D}_{q+2} = \mathbf{d} - \mathbf{D}_{q+1}$, $\mathbf{D}_{q+1} = \mathbf{d}$,
+then $\mathbf{D}_k \mathrel{+}= \mathbf{D}_{k+1}$ for $k = q, \dots, 0$).
+
+**Step and order.** A step of order $k$ whose error estimate is
+$\mathrm{err}_k$ allows the step factor
+
+$$
+\begin{equation}
+\eta_k = \frac{1}{(b_k\,\mathrm{err}_k)^{1/(k+1)} + 10^{-6}}, \qquad
+\mathrm{err}_{q-1} = \frac{\lVert\mathbf{D}_q\rVert}{q}, \quad
+\mathrm{err}_{q+1} = \frac{\lVert\mathbf{D}_{q+2}\rVert}{q + 2},
+\label{eq:stiff-integration-bdf-4}
+\end{equation}
+$$
+
+with biases $b = 2$ for orders $q - 1$ and $q$ and $b = 3$ for $q + 1$
+(CVODE's are 6, 6 and 10; the smaller ones took less time on large
+mechanisms). After each accepted step the method takes $\eta_q$; once
+$q + 1$ steps have been taken at the same $h$, whichever of $q - 1$, $q$
+and $q + 1$ (within 1 to 5) allows the largest step. The factor is capped
+at 10, and $h$ and the order change only when it reaches 1.5
+(quasi-constant steps); the differences are then rescaled to the new step,
+$\mathbf{D} \leftarrow (\mathbf{R}\mathbf{U})^T\mathbf{D}$, with
+$R_{ij} = \prod_{m=1}^{i}(m - 1 - \eta j)/m$ and $\mathbf{U}$ the same at
+$\eta = 1$. A rejected step takes $\max(\eta_q, \eta_{q-1})$, moving to
+order $q - 1$ if that is larger, within $[0.2, 0.9]$ ($1/4$ if the error
+is not finite); three failed error tests in a row restart at order 1. An accurate but inadmissible step (a few mass
+fractions below $-\mathrm{atol}$, which the RMS norm lets through) retries
+at order 1 with $h/2$: order 1 damps the decaying species that overshoot
+zero at higher orders. A call starts at order 1 with
+$\mathbf{D}_1 = h\,\mathbf{f}(\mathbf{y}_0)$, shortens its last step to end
+exactly at the end of the interval, and returns the step it would have
+taken otherwise, which the cell keeps for its next call; it fails as RODAS
+does.
+
+The error estimate of eq. $\eqref{eq:stiff-integration-bdf-3}$ is that of the solution kept, so at the
+same tolerances BDF is less accurate than RODAS where trace species matter
+([Thermochemistry](../guide/thermochemistry.md#finite-rate-chemistry)).

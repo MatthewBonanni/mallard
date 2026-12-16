@@ -60,6 +60,7 @@ beta = [0.64, -0.31, 0.04]
 
 [integrals]
 interval = 10
+entropy = true
 
 [statistics]
 fields = ["U_X", "U_Y"]
