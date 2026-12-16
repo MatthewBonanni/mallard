@@ -483,6 +483,11 @@ constexpr Option FLAME_OPTIONS[] = {
     {"--reference-speed", "", "S_L",
      "A laminar flame speed to compare with, in m/s (Cantera's): the report gives the errors of the "
      "consumption and displacement speeds. Default: none."},
+    {"--surface", "", "",
+     "Also the flame surface, the isotherm of X_F cut watertight from the cells' linear temperature averaged at "
+     "the mesh nodes: its area A_F (2D: "
+     "length; axisymmetric: per radian), its projection A_P along --direction, the wrinkling A_F / A_P and the "
+     "consumption speed per unit area S_C A_P / A_F."},
     {"--rtol", "", "R",
      "Cells share a row of the profile where their centers agree to R times the mesh's extent along "
      "--direction. Default: 1e-6."},
@@ -1216,8 +1221,8 @@ constexpr Command COMMANDS[] = {
             "or integrals, or a mesh file (Gmsh or Fluent .msh, .cas, .cgns, an OpenFOAM case, a Mallard HDF5 "
             "mesh). Output files are read by any build, of any dimension and precision; a mesh file by the solver "
             "of its dimension, which also reports its quality as mallard check does. For a restart file it says "
-            "whether this build continues from it, and if not why (precision, dimension, flow variables, "
-            "compression without zlib): continuable and incompatibilities in --format json (mallard-file-info).\n"
+            "whether this build continues from it, and if not why (a newer format version, precision, dimension, "
+            "flow variables, compression without zlib): continuable and incompatibilities in --format json (mallard-file-info).\n"
             "\n"
             "RUN_DIR is a directory a run wrote to: its start from mallard.jsonl and, from the same records as its "
             "report.html, its outcome, health (lowest values, repairs, conservation), cost and warnings, each with "
@@ -1236,9 +1241,9 @@ constexpr Command COMMANDS[] = {
                     "$ mallard info runs/cylinder\n"
                     "$ mallard info runs/cylinder --html            # rebuild runs/cylinder/report.html",
         .exit_status = "0  the file was read\n"
-                       "1  a file cannot be read (missing, not Mallard's, newer, its write unfinished), a run "
-                       "directory's file differs from its output record, --input finds no run block, or --html no "
-                       "mallard.jsonl\n"
+                       "1  a file cannot be read (missing, not Mallard's, newer but for a restart file, its write "
+                       "unfinished), a run directory's file differs from its output record, --input finds no run "
+                       "block, or --html no mallard.jsonl\n"
                        "2  usage error",
         .dim = Case::file,
         .run = info_main,
@@ -1702,7 +1707,7 @@ constexpr Command COMMANDS[] = {
         .summary = "Position, thermal thickness, consumption and displacement speed of a premixed flame in saved "
                    "snapshots",
         .synopsis = "mallard post flame FILE... [--direction x|y|z] [--species NAME] [--burnt-temperature T] "
-                    "[--reference-speed S_L] [-o DIR]",
+                    "[--reference-speed S_L] [--surface] [-o DIR]",
         .description =
             "Sets up the case of a series of restart files or snapshots of a premixed flame, planar on average, and "
             "measures the flame in each: its profile along --direction (each row the mean over the other "
@@ -1711,7 +1716,8 @@ constexpr Command COMMANDS[] = {
             "T_b (the peak, or --burnt-temperature); its thermal thickness DELTA_T = (T_b - T_u) / max |dT/dx|, "
             "and max |dT/dx| itself; its consumption speed S_C = -int omega_k "
             "dx / (rho_u (Y_k,u - Y_k,b)) of the deficient reactant k, which in a steady flame is the flame speed, "
-            "in any frame; and its displacement speed S_D, the speed of X_F relative to the fresh gas.\n"
+            "in any frame; and its displacement speed S_D, the speed of X_F relative to the fresh gas. With "
+            "--surface, also the area of the flame surface, the isotherm of X_F, and its wrinkling.\n"
             "\n"
             "The production rates are the run's own: the OMEGA_* fields of snapshots that hold them with T, RHO, "
             "the velocity and Y_* (read on the mesh alone), else computed from each stored state by the case's "
@@ -1727,6 +1733,7 @@ constexpr Command COMMANDS[] = {
         .arguments = FILES_ARGUMENTS,
         .examples = "$ mallard post flame solut/flame.vtkhdf\n"
                     "$ mallard post flame solut/flame.vtkhdf --reference-speed 2.33237\n"
+                    "$ mallard post flame solut/flame.vtkhdf --surface\n"
                     "$ mallard post flame solut/restart_*.restart --species O2 --times 2e-4:6e-4\n"
                     "$ mallard post flame solut/flame.vtkhdf --format json | jq .summary",
         .exit_status = "0  the flame was measured in every snapshot\n"

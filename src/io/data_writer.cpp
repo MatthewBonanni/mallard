@@ -1727,22 +1727,29 @@ void DataWriter::write_restart_distributed(const std::string & filename, const B
 #endif
 }
 
-RestartHeader read_restart_header(std::ifstream & in, const std::string & filename) {
+uint32_t read_restart_version(std::ifstream & in, const std::string & filename) {
     char magic[16];
+    uint32_t version = 0;
+    in.read(magic, sizeof(magic));
+    in.read(reinterpret_cast<char *>(&version), sizeof(version));
+    magic[sizeof(magic) - 1] = '\0';
+    if (!in.good() || std::string(magic) != RESTART_MAGIC) {
+        throw std::runtime_error("Not a Mallard restart file: " + filename + ".");
+    }
+    return version;
+}
+
+RestartHeader read_restart_header(std::ifstream & in, const std::string & filename) {
     uint64_t n_vars = 0;
     RestartHeader h;
-    in.read(magic, sizeof(magic));
-    in.read(reinterpret_cast<char *>(&h.version), sizeof(h.version));
+    h.version = read_restart_version(in, filename);
+    file_format::check_version(file_format::RESTART, filename, h.version);
     in.read(reinterpret_cast<char *>(&h.real_size), sizeof(h.real_size));
     in.read(reinterpret_cast<char *>(&h.n_cells), sizeof(h.n_cells));
     in.read(reinterpret_cast<char *>(&n_vars), sizeof(n_vars));
     in.read(reinterpret_cast<char *>(&h.step), sizeof(h.step));
     in.read(reinterpret_cast<char *>(&h.t), sizeof(h.t));
-    magic[sizeof(magic) - 1] = '\0';
-    if (!in.good() || std::string(magic) != RESTART_MAGIC) {
-        throw std::runtime_error("Not a Mallard restart file: " + filename + ".");
-    }
-    file_format::check_version(file_format::RESTART, filename, h.version);
+    if (!in.good()) throw std::runtime_error("Not a Mallard restart file: " + filename + ".");
     if (h.real_size != 4 && h.real_size != 8) {
         throw std::runtime_error("Restart file " + filename + " has a corrupt header.");
     }
@@ -1834,6 +1841,9 @@ RestartHeader read_restart_header(std::ifstream & in, const std::string & filena
 }
 
 std::vector<std::string> restart_incompatibilities(const RestartHeader & h, const std::string & filename) {
+    if (std::string newer = file_format::version_problem(file_format::RESTART, filename, h.version); !newer.empty()) {
+        return {newer};
+    }
     std::vector<std::string> why;
     if (h.real_size != sizeof(rtype)) {
         why.push_back("Restart file " + filename + " was written with a different floating-point precision.");

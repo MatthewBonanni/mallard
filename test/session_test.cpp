@@ -31,6 +31,7 @@
 #include "comm.h"
 #include "common_typedef.h"
 #include "data_paths.h"
+#include "file_format.h"
 #include "json.h"
 #include "json_schema.h"
 #include "provenance.h"
@@ -572,6 +573,42 @@ TEST(SessionTest, FileInfoAnswersAsInfoJsonWithWhetherThisBuildContinuesARestart
     for (size_t k = 0; k < expected.size(); k++) EXPECT_EQ(info["incompatibilities"].array[k].string, expected[k]);
     const Result text = run({"info", restart});
     EXPECT_NE(text.out.find(expected.empty() ? "yes, by this build" : "no, by this build"), std::string::npos) << text.out;
+}
+
+TEST(SessionTest, FileInfoReportsARestartOfANewerFormatAsNotContinuable) {
+    SKIP_UNDER_MPI();
+    const std::string restart = "newer.restart";
+    fs::copy_file(source_dir() + "/test/data/formats/v0.10.0/gas_000002.restart", restart,
+                  fs::copy_options::overwrite_existing);
+    const uint32_t version = static_cast<uint32_t>(file_format::RESTART.version) + 1;
+    {
+        std::fstream out(restart, std::ios::in | std::ios::out | std::ios::binary);
+        out.seekp(16);
+        out.write(reinterpret_cast<const char *>(&version), sizeof(version));
+    }
+    const Result session = run({"session"}, request(1, "file.info", "{\"file\":" + json::quote(restart) + "}") +
+                                                request(2, "shutdown"));
+    ASSERT_EQ(session.status, 0) << session.err;
+    const std::vector<json::Value> list = messages(session.out);
+    expect_conforms(list, {{1, "mallard-file-info"}});
+    const json::Value info = response(list, 1)["result"];
+    EXPECT_EQ(info["version"].number, version);
+    EXPECT_FALSE(info["continuable"].boolean);
+    ASSERT_EQ(info["notes"].array.size(), 1u) << session.out;
+    EXPECT_NE(info["notes"].array[0].string.find("only the version is read"), std::string::npos);
+    ASSERT_EQ(info["incompatibilities"].array.size(), 1u) << session.out;
+    EXPECT_EQ(info["incompatibilities"].array[0].string, file_format::version_problem(file_format::RESTART, restart, version));
+    const Result one_shot = run({"info", restart, "--format", "json"});
+    ASSERT_EQ(one_shot.status, 0) << one_shot.err;
+    EXPECT_EQ(json::dump(json::parse(one_shot.out)), json::dump(info));
+    const Result text = run({"info", restart});
+    ASSERT_EQ(text.status, 0) << text.err;
+    EXPECT_NE(text.out.find("no, by this build: " + restart + ": restart format version"), std::string::npos) << text.out;
+    // Commands that read the file still refuse it
+    const Result diff = run({"diff", restart, restart});
+    EXPECT_EQ(diff.status, 3);
+    EXPECT_NE((diff.out + diff.err).find("is from a newer Mallard"), std::string::npos) << diff.out << diff.err;
+    fs::remove(restart);
 }
 
 TEST(SessionTest, CaseFilesAnswersAsFilesJsonWithEveryFileTheSetupRead) {

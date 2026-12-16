@@ -133,6 +133,13 @@ struct RestartHeader {
 };
 
 /**
+ * @brief Reads a restart file's magic and format version, which every version
+ *        begins with, and leaves in after them.
+ * @throws std::runtime_error for a file that is not a restart file
+ */
+uint32_t read_restart_version(std::ifstream & in, const std::string & filename);
+
+/**
  * @brief Reads a restart file's header and provenance trailer, and leaves in
  *        at data_offset.
  * @throws std::runtime_error for a file that is not a restart file, of a newer
@@ -142,7 +149,9 @@ RestartHeader read_restart_header(std::ifstream & in, const std::string & filena
 
 /**
  * @brief Why this build cannot continue from a restart file with this header, as read_restart would refuse it
- *        (precision, dimension, missing flow variables, compression without zlib); empty if it can.
+ *        (a format version it does not read, precision, dimension, missing flow variables, compression without zlib);
+ *        empty if it can. A header of a newer format holds its version alone (output::open with
+ *        NewerRestart::describe).
  */
 std::vector<std::string> restart_incompatibilities(const RestartHeader & h, const std::string & filename);
 
