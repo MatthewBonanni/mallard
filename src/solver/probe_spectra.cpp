@@ -61,11 +61,25 @@ void fft(const Complex * in, size_t stride, size_t n, Complex * out) {
 
 } // namespace
 
+const char * window_name(Window w) {
+    switch (w) {
+        case Window::HANN: return "hann";
+        case Window::RECTANGULAR: return "rectangular";
+        case Window::HAMMING: return "hamming";
+        case Window::BLACKMAN: return "blackman";
+    }
+    return "";
+}
+
 std::vector<double> window(Window w, uint32_t m) {
     std::vector<double> values(m, 1.0);
-    if (w == Window::HANN) {
-        for (uint32_t i = 0; i < m; i++) {
-            values[i] = 0.5 - 0.5 * std::cos(2.0 * std::numbers::pi * static_cast<double>(i) / static_cast<double>(m));
+    for (uint32_t i = 0; i < m; i++) {
+        const double a = 2.0 * std::numbers::pi * static_cast<double>(i) / static_cast<double>(m);
+        switch (w) {
+            case Window::HANN: values[i] = 0.5 - 0.5 * std::cos(a); break;
+            case Window::HAMMING: values[i] = 0.54 - 0.46 * std::cos(a); break;
+            case Window::BLACKMAN: values[i] = 0.42 - 0.5 * std::cos(a) + 0.08 * std::cos(2.0 * a); break;
+            case Window::RECTANGULAR: break;
         }
     }
     return values;

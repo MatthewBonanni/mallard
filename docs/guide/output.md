@@ -1886,11 +1886,13 @@ That is the wake probe of
   compute it: segments of `--segment` (a time, default the whole signal)
   overlapping by `--overlap` (default 0.5), the last ending at the last sample,
   each with its mean (`--detrend constant`), line (`linear`) or nothing (`none`)
-  removed and windowed (`--window hann`, or `rectangular`), as a density whose
-  sum times the bin width `1 / segment` is the variance. The peak frequency is
+  removed and windowed (`--window hann`, `hamming`, `blackman` or
+  `rectangular`), as a density whose sum times the bin width `1 / segment` is
+  the variance. The peak frequency is
   refined by a parabola through the logarithms of the largest bin and its
-  neighbors; its amplitude, `sqrt(2 df sum P)` over the 2 bins on each side, is
-  a sine's amplitude to 0.1% with the Hann window. `--strouhal L,U` adds
+  neighbors; its amplitude, `sqrt(2 df sum P)` over the window's main lobe (the
+  2 bins on each side, 3 with Blackman's), is a sine's amplitude to 0.1% with
+  the Hann window. `--strouhal L,U` adds
   `St = f L / U`. The spectrum needs equally spaced samples (a probe's
   `time_interval`); a file that has none gets the statistics and
   autocorrelation alone. `[[forces]]` writes every `interval` steps, which a
@@ -1900,7 +1902,12 @@ That is the wake probe of
 - **Force coefficients:** for a `[[forces]]` file, `--reference '{rho, u,
   length}'` (2D; `area` in 3D) adds the columns `CD` and `CL`, the total force
   (pressure plus viscous) along `u` and across it (`u` turned by +90 degrees in
-  2D, or `lift = [x, y, z]`) over `rho |u|^2 / 2` times the length or area.
+  2D, or `lift = [x, y, z]`) over `rho |u|^2 / 2` times the length or area;
+  `CD_PRESSURE`, `CD_VISCOUS`, `CL_PRESSURE` and `CL_VISCOUS` are those of the
+  pressure or the viscous force alone.
+- **Running mean:** `--running N` adds the mean of the analyzed samples up to
+  each of N checkpoints, from twice `--batches` samples to all of them, with
+  its batch-means interval and its number of samples: how the mean settled.
 - A probe file of several samples has a row per sample at each time:
   `--point K` takes the K-th, from 0 (its `point`, `face` or `cell` column).
   `--times T1:T2` keeps a window (`60:` from t = 60 on). Rows a restarted run
@@ -1912,7 +1919,8 @@ RMS the column's, the variance its square, frequencies the inverse of `t`'s,
 the PSD the column's squared times `t`'s (`m2 s-1` for a velocity); a
 nondimensional run's, `1`, give `1`. `-o DIR` writes `DIR/statistics.csv`,
 `DIR/autocorrelation.csv` (`lag` in samples, `t_lag`, `rho`) and
-`DIR/spectrum.csv` (`f`, `St`, `PSD_<column>`), each with its units line;
+`DIR/spectrum.csv` (`f`, `St`, `PSD_<column>`), and with `--running`
+`DIR/running.csv` (`t`, `samples`, `mean`, `mean_ci`), each with its units line;
 `--format json` prints everything (schema `mallard-signal`), the spectrum and
 autocorrelation included, and `mallard.post.signal(file, column, ...)` returns
 it in Python.

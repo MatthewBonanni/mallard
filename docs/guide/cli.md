@@ -2120,7 +2120,7 @@ Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-
 
 ```text
 Usage: mallard post signal FILE --column NAME [--point K] [--times T1:T2] [--segment T] [--strouhal L,U] [-o DIR]
-       mallard post signal FORCES.csv --column CD|CL --reference TABLE
+       mallard post signal FORCES.csv --column CD|CL[_PRESSURE|_VISCOUS] --reference TABLE
 
 Analyzes a column of a CSV file a run wrote ([[probes]], [[forces]],
 [integrals], and the tables of mallard post extract) after the run, by the run's
@@ -2139,13 +2139,16 @@ the column's squared, the PSD in its squared per frequency; a nondimensional
 run's units are 1. The spectrum needs samples equally spaced in time (a probe's
 time_interval); other signals (forces, written every interval steps) get the
 statistics and the autocorrelation alone. A probe file of several samples needs
---point; a [[forces]] file with --reference also has the coefficients CD and CL.
-It reads the file where it is and runs on one rank.
+--point; a [[forces]] file with --reference also has the coefficients CD and CL
+and their pressure and viscous parts. It reads the file where it is and runs on
+one rank.
 
 Options:
   --column NAME             The column to analyze, as the file's header names it
                             (U_Y, INTEGRAL_P, F_Y_PRESSURE), or with --reference
-                            the force coefficient CD or CL. Required.
+                            the force coefficient CD or CL, or its pressure or
+                            viscous part (CD_PRESSURE, CD_VISCOUS, CL_PRESSURE,
+                            CL_VISCOUS). Required.
   --point K                 In a probe file of several samples (one row per
                             sample at each time), the K-th row of each time,
                             from 0: the value of its point, face or cell column.
@@ -2154,7 +2157,7 @@ Options:
                             units; either may be left out (T1:). Default: every
                             row. Rows a restarted run appended replace those of
                             the same and later times.
-  --window hann|rectangular
+  --window hann|hamming|blackman|rectangular
                             The window of each segment of the spectrum. Default:
                             hann.
   --segment T               The length of each segment of Welch's spectrum, in
@@ -2171,6 +2174,10 @@ Options:
   --max-lag T               The autocorrelation up to lag T, in time units.
                             Default: up to Sokal's window, where the integrated
                             autocorrelation time stops.
+  --running N               Also the running mean: the mean of the analyzed
+                            samples up to each of N checkpoints, from twice the
+                            batches to all of them, with its batch-means
+                            interval and its number of samples. Default: none.
   --batches B               The batches of the batch-means confidence intervals.
                             Default: 20.
   --confidence C            The confidence level of the intervals. Default:
@@ -2189,8 +2196,9 @@ Options:
                             degrees in 2D), or along lift = [x, y, z]. Default:
                             none.
   -o, --output DIR          Also write DIR/statistics.csv,
-                            DIR/autocorrelation.csv and DIR/spectrum.csv, each
-                            with a units line. Default: none.
+                            DIR/autocorrelation.csv and DIR/spectrum.csv (and
+                            with --running DIR/running.csv), each with a units
+                            line. Default: none.
   --format text|json        text: sections and tables, with the units of every
                             quantity; json: everything as one JSON object, the
                             spectrum and autocorrelation included, for scripts.
