@@ -1,0 +1,1 @@
+- `mallard post extract --triangles N` decimates a surface or slice (`--snapshot vtu --region`) to at most N triangles for viewing over slow links, keeping its points exact and its `AREA`-weighted integrals; `-o -` writes it to standard output, to stream over SSH (#1319).
