@@ -1,5 +1,6 @@
 """Continuation: a point starts from the final state of its nearest point, remapped onto its own mesh
-(`[initialize] type = "remap"`), instead of from the base input's initial state."""
+(`[initialize] type = "remap"`), instead of from the base input's initial state; at t = 0 (`time = "zero"`), so
+that its windows, triggers and `t_stop` mean what they do for a point that is not continued."""
 import copy
 import json
 import math
@@ -21,21 +22,19 @@ def _read(c, top):
     c.continuation = None
     if t is None:
         return
-    source = t.get("from", "nearest", str)
-    if source not in ("nearest", "none"):
-        raise t.error("from", f"{source!r} is not nearest or none")
+    source = t.get("from")
     weights = t.table("weights")
     cont = Continuation()
     if weights is not None:
         for name in list(weights.data):
-            w = weights.get(name, types=(int, float))
+            w = weights.value(name, (int, float))
             if name not in {a.name for a in c.axes}:
                 raise weights.error(name, "is not an axis")
             if w < 0:
                 raise weights.error(name, "must be at least 0")
             cont.weights[name] = float(w)
-    cont.degree = t.get("degree", None, int)
-    cont.limiter = t.get("limiter", None, str)
+    cont.degree = t.get("degree")
+    cont.limiter = t.get("limiter")
     if source == "nearest":
         c.continuation = cont
 
@@ -113,7 +112,9 @@ def _ready(campaign, point, statuses):
         return True
     state = statuses.get(src)
     if state is None:
-        state, _, _, _ = runner.point_status(points.Point(src, -1, {}, {}, os.path.join(campaign.points_dir, src)))
+        launcher = runner.LAUNCHERS[campaign.run.launcher](campaign.run)
+        state, _, _, _ = runner.point_status(points.Point(src, -1, {}, {}, os.path.join(campaign.points_dir, src)),
+                                             launcher)
     return state in (runner.DONE, runner.FAILED, runner.WAITING)
 
 
@@ -138,7 +139,7 @@ def _launch(campaign, point):
     mesh = copy.deepcopy(src_input.get("mesh", {}))
     if isinstance(mesh.get("filename"), str) and not os.path.isabs(mesh["filename"]):
         mesh["filename"] = os.path.join(rel, mesh["filename"])
-    init = {"type": "remap", "file": os.path.join(rel, last["path"]), "mesh": mesh}
+    init = {"type": "remap", "file": os.path.join(rel, last["path"]), "mesh": mesh, "time": "zero"}
     if "periodic" in src_input:
         init["periodic"] = src_input["periodic"]
     if campaign.continuation.degree is not None:

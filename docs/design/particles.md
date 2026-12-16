@@ -118,8 +118,10 @@ already builds:
   cell is smooth by TENO's measure and the value admissible.
 - Elsewhere (troubled cells, first-order and MUSCL schemes), the cell's linear
   least-squares fit (`LSQVertexGradientFunctor`, the gradient of the viscous
-  fluxes and probes), computed only in the cells that hold particles, with the
-  cell average where the linear value is not admissible.
+  fluxes and probes), with the cell average where the linear value is not
+  admissible. Viscous runs and the hybrid flux compute these gradients in
+  every stage, and the particles read them; elsewhere they are computed only
+  in the cells that hold particles.
 
 Both evaluate W = [rho, u, p], so the temperature, species and derived fields
 of later layers take the same path (#511).
@@ -149,8 +151,9 @@ scheme's order in space.
 ## Time integration within the step graph
 
 On the step path, per stage: the offsets from the start cells (one kernel),
-gradients of the marked cells (one kernel over the owned cells), the linear
-values, `point_values`, the velocity (one kernel each). After the step, `Particles::relocate` walks each
+gradients of the marked cells where the stage computes none (one kernel over
+the owned cells), the linear values, `point_values`, the velocity (one kernel
+each). After the step, `Particles::relocate` walks each
 particle to its new cell, applies reflections and removals, and writes the
 position in the new cell's frame. All are plain kernels over fixed sizes,
 captured in the step graph (`record_step`) and checked by `StepGraphGuard` in
@@ -294,7 +297,16 @@ sums them in entry order, the same on every rank. All of it is capturable, so
 the weights follow the flow at every step of a graphed run. Points use `locate_points`. Within an
 element a parcel is uniform in a simplex (a face is a fan of triangles, a cell
 of tetrahedra) chosen by volume; an analytic region rejects points outside its
-signed distance. A cell's tries succeed at the rate of its fraction, so the
+signed distance. A curved face (`curved::Geometry`) is placed on the curve
+itself: setup fits a Chebyshev interpolant to the face's map from its
+reference box, doubling the degree from 4 until it reproduces the map to
+round-off between its nodes (at most 64 in 2D, 32 in 3D), and weighs the face
+by the interpolant's area; on the device a parcel draws reference
+coordinates uniformly and keeps them with probability of the area element
+over a bound of it (rejection, so uniform in the true area), and its
+direction along the normal is the interpolant's normal there. The device
+never evaluates the curve's own description (closed-form projections,
+closest-point iterations, Gmsh nodes), only these coefficients. A cell's tries succeed at the rate of its fraction, so the
 mean cost per particle is the cut cells' volume over the region's, bounded; a
 particle whose 1024 tries all miss (cells the region barely touches) takes a
 point of the cell in the region found at setup, and cells where none of many
@@ -360,10 +372,44 @@ and velocity. tau = m d^2 / (18 mu f) with m = rho_p (+ rho / 2 with added
 mass), the viscosity at the particle's temperature and the drag correlation f.
 The force per volume is rho_p g, then -rho g (buoyancy) or -grad p, then
 (rho g - grad p) / 2 for added mass, then Saffman lift, all divided by m.
-Pressure and velocity gradients come from the cell's LSQ gradient, which the
-gas evaluation copies per particle only when a force reads it. The Basset
-force needs the history of the slip, a convolution over the path, and is left
-out.
+Pressure and velocity gradients are those of the polynomial the particle reads
+W from, at its position: `point_gradients` differentiates the central polynomial
+it has just evaluated (no other pass, field or fit), and the linear fit gives
+its gradient, the stage's LSQ gradient. The gas evaluation writes them per
+particle only when a force reads them.
+
+**History force.** The Basset force is a convolution of the slip over the
+path. Its kernel 1 / sqrt(t) is a sum of 29 exponentials (trapezoidal rule on
+its integral representation, two rates per decade from 1e-7 to 1e7 / t_ref,
+t_ref the particle's Stokes time at its first step), so the history is 29
+vectors z_k per particle, kept in `aux` after the quantities' columns with
+the slip and time of the last step start and t_ref. Three choices shape it:
+
+- *Advanced once per step, not integrated by the stages.* As stage
+  components the z_k would put 29 N_DIM values into every stage buffer of
+  every integrator, and their fast rates (lambda dt up to 1e7) would need the
+  exponential path. Instead the slip is linear in time over a step, so the
+  first stage of the next step advances every z_k exactly from the slips at
+  the two step starts. That stage writes aux, like the extrema: a retried
+  step starts at the same time and advances nothing (the time it last
+  advanced to is kept), so rejection needs no restore.
+- *The pre-step history by its mean over the step.* Each stage sees
+  sum a_k phi1(lambda_k dt) z_k, a constant the integrators put into v
+  exactly. The value at the stage time would sample e^{-lambda_k tau_s}, of
+  order-one error for lambda_k dt >> 1, and is unbounded at an impulsive
+  start's first stage.
+- *The step's own slip change by the stage's slip*, sum a_k phi1(lambda_k
+  tau_s) (w - w_0): no derivative of the gas velocity along the path (which
+  Du/Dt ~ g - grad p / rho would get wrong in viscous flow, by a force
+  growing with the memory's length), and the force stays explicit with a gain
+  of (18 rho dt / (pi m tau c))^(1/2), small for particles in gas.
+
+The cost is 58 exponentials per stage and 31 N_DIM + 2 values per particle,
+only with the force. The history is a vector field carried by the particle:
+migration moves it as bits with aux, restart files carry it
+(`PARTICLE_HISTORY`), and across rotational periodic sides relocation walks
+the N_DIM axes with the particle and turns the history by them. An injector
+(#759) must clear the history of a reused slot (t_ref = 0 starts it anew).
 
 **Drag.** Stokes and Schiller-Naumann are functions of Re_p.
 Singh et al. (2022, Appendix C) also reads the slip Mach number, the Knudsen
@@ -662,7 +708,7 @@ Restart files carry the particles as named arrays (version 6), written by rank
 0 sorted by id (every rank gathers them, since each lays out the header): `PARTICLE_ID`, `PARTICLE_CELL` (the global id of the cell
 holding each particle), `PARTICLE_X` (positions, exact in double precision),
 `PARTICLE_V` (velocities of solid particles), `PARTICLE_T` (their temperatures, with heat transfer), `PARTICLE_M`, `PARTICLE_P`
-and `PARTICLE_E` (the block values of droplets, restored exactly), `PARTICLE_Q_<name>` (quantities)
+and `PARTICLE_E` (the block values of droplets, restored exactly), `PARTICLE_Q_<name>` (quantities), `PARTICLE_HISTORY` (the Basset history, 31 N_DIM + 2 values per particle)
 and `PARTICLE_REMOVED` (the counts of particles that left the domain, that
 were lost, that stuck to walls, and of droplets that evaporated; files with
 the first two or three counts restart too). The device copies them into pinned host mirrors with the other restart
@@ -751,7 +797,9 @@ each output.
   Parcel splitting and merging (#291).
 - **Particle fields in the registry** (#502) and Lagrangian statistics (#764).
 - **Further models** (#757 follow-ups): thermophoresis of droplets, the
-  Basset force, splashing, drag and heat transfer of solid particles in mixtures,
+  compressible unsteady force and the history force at finite Re_p (#1462),
+  the history force on droplets, splashing, drag and heat transfer of solid
+  particles in mixtures,
   and validation against DNS of particle-laden flow.
 - **Of #758:** four-way coupling (collisions), statistics and probes of the
   dispersed-phase fields, and run-health warnings.

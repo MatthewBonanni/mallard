@@ -1,0 +1,4 @@
+- A continued campaign point starts at t = 0 (`[initialize] time = "zero"`), as the design intended: it no longer inherits its source's time, which shifted its QoI windows and triggers and, along a chain of sources, could start it at or past `t_stop` with no steps run and empty QoIs ([#1865](https://github.com/MatthewBonanni/mallard/issues/1865)).
+- A campaign QoI's `value` applies its functions (`sqrt`, `abs`, `min`, ...) and `a if c else b` row by row to the file's columns, where they were an error ([#1865](https://github.com/MatthewBonanni/mallard/issues/1865)).
+- `mallard campaign status` shows a continued point whose source has not finished as `waiting`, as its help says ([#1865](https://github.com/MatthewBonanni/mallard/issues/1865)).
+- A continued point whose source runs as a Slurm, PBS or Kubernetes job outside `run --only` waits for that job instead of starting from the base input's state ([#1865](https://github.com/MatthewBonanni/mallard/issues/1865)).
