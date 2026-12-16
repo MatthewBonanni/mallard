@@ -36,10 +36,13 @@
 #include "common_typedef.h"
 #include "data_paths.h"
 #include "expression.h"
+#include "file_hash.h"
 #include "interfaces.h"
 #include "json.h"
+#include "json_schema.h"
 #include "liquid_library.h"
 #include "output_reader.h"
+#include "provenance.h"
 
 #ifdef Mallard_HAS_HDF5
 #include "hdf5_util.h"
@@ -829,6 +832,170 @@ TEST(CliTest, PackReproducesARunBitForBit) {
     EXPECT_FALSE(fs::exists("changed.tar.partial"));
 }
 
+namespace {
+
+/** @brief The entries of a manifest of mallard files RUN_DIR --format json, by path and role. */
+std::map<std::string, json::Value> manifest_entries(const json::Value & manifest) {
+    std::map<std::string, json::Value> out;
+    for (const json::Value & e : manifest["files"].array) {
+        out[e["path"].string + (e["role"].is_null() ? "" : " " + e["role"].string)] = e;
+    }
+    return out;
+}
+
+} // namespace
+
+TEST(CliTest, FilesOfARunDirectoryIdentifiesEachFileForACopyToBePlannedResumedAndVerified) {
+    SKIP_UNDER_MPI();
+    write_pack_case();
+    {
+        // A run, then one rewound to its first restart file: the files of step 4 are set aside, then written again
+        const InDirectory in("study/run");
+        ASSERT_EQ(run({"-i", "input.toml", "--kokkos-num-threads=1"}, true).status, 0) << read_file("err.txt");
+        ASSERT_EQ(run({"-i", "input.toml", "--restart", "solut/restart_000002.restart", "--kokkos-num-threads=1"}, true)
+                      .status,
+                  0);
+    }
+    fs::copy_file("study/run/solut/flow_000004.vtu", "study/run/solut/flow_000006.vtu.partial");
+    std::ofstream("study/run/notes.txt") << "not the run's\n";
+    const Result r = run({"files", "study/run", "--format", "json"}, true);
+    ASSERT_EQ(r.status, 0) << r.out << r.err;
+    const json::Value manifest = json::parse(r.out);
+    const json_schema::Schemas schemas(source_dir() + "/schemas");
+    for (const std::string & e : schemas.validate("mallard-run-files.v1.schema.json", manifest)) ADD_FAILURE() << e;
+    EXPECT_FALSE(manifest["running"].boolean);
+    const std::map<std::string, json::Value> entries = manifest_entries(manifest);
+    const auto entry = [&](const std::string & key) {
+        const auto it = entries.find(key);
+        return it == entries.end() ? json::Value{} : it->second;
+    };
+    const auto sha256_of = [](const std::string & file) { return provenance::sha256_file("study/run/" + file); };
+
+    // Objects by the hash their records give, each record one object: as the file is
+    for (const std::string file : {"solut/restart_000004.restart", "solut/flow_000004.vtu", "solut/flow_000000.vtu"}) {
+        const json::Value e = entry(file + " output");
+        ASSERT_EQ(e["type"].string, "object") << file << "\n" << r.out;
+        EXPECT_EQ(e["sha256"].string, sha256_of(file)) << file;
+        EXPECT_EQ(e["bytes"].number, static_cast<double>(fs::file_size("study/run/" + file))) << file;
+        EXPECT_EQ(e["state"].string, "present") << file;
+        EXPECT_EQ(e["pieces"].number, 1.0) << file;
+    }
+    EXPECT_EQ(entry("solut/restart_000004.restart output")["step"].number, 4.0);
+    // What the rewind set aside is found where it went
+    size_t rewound = 0;
+    for (const auto & [key, e] : entries) {
+        if (!contains(key, ".rewound/")) continue;
+        rewound++;
+        EXPECT_EQ(e["state"].string, "present") << key;
+        EXPECT_EQ(e["sha256"].string, sha256_of(e["path"].string)) << key;
+    }
+    EXPECT_GE(rewound, 2u) << r.out;
+    // The files the runs read, with their roles; the restart the second read is also one the first wrote
+    EXPECT_EQ(entry("input.toml input")["sha256"].string, sha256_of("input.toml"));
+    EXPECT_EQ(entry("../data/cyl.msh mesh")["sha256"].string, sha256_of("../data/cyl.msh"));
+    EXPECT_EQ(entry("points.txt read")["state"].string, "present");
+    EXPECT_EQ(entry("solut/restart_000002.restart read")["kind"].string, "restart");
+    // Streams by their length and the SHA-256 of that prefix, which --hash of a range gives too
+    for (const std::string file : {"mallard.jsonl", "solut/forces.csv", "probe_pts.csv"}) {
+        const json::Value e = entry(file + (file == "mallard.jsonl" ? " run_log" : " output"));
+        ASSERT_EQ(e["type"].string, "stream") << file << "\n" << r.out;
+        const auto bytes = static_cast<uint64_t>(e["bytes"].number);
+        const Result prefix = run({"files", "--hash", "study/run/" + file + ":0:" + std::to_string(bytes), "--format",
+                                   "json"}, true);
+        ASSERT_EQ(prefix.status, 0) << prefix.err;
+        EXPECT_EQ(json::parse(prefix.out)["hashes"].array.at(0)["sha256"].string, e["prefix_sha256"].string) << file;
+    }
+    // What the run log does not record: derived, partial, and hashed here
+    EXPECT_EQ(entry("solut/flow.pvd")["type"].string, "derived");
+    EXPECT_EQ(entry("solut/flow_000006.vtu.partial")["type"].string, "partial");
+    EXPECT_EQ(entry("notes.txt")["type"].string, "object");
+    EXPECT_EQ(entry("notes.txt")["sha256"].string, sha256_of("notes.txt"));
+
+    // Selections priced without the list, each file once
+    const Result restarts = run({"files", "study/run", "--summary", "--kinds", "restart", "--format", "json"}, true);
+    ASSERT_EQ(restarts.status, 0) << restarts.err;
+    const json::Value summary = json::parse(restarts.out);
+    EXPECT_FALSE(summary.has("files"));
+    uint64_t bytes = 0, files = 0;
+    for (const auto & [key, e] : entries) {
+        if (e.has("kind") && e["kind"].string == "restart" && e["role"].string == "output") {
+            bytes += static_cast<uint64_t>(e["bytes"].number);
+            files++;
+        }
+    }
+    EXPECT_EQ(summary["summary"]["files"].number, static_cast<double>(files));
+    EXPECT_EQ(summary["summary"]["bytes"].number, static_cast<double>(bytes));
+    const Result step4 = run({"files", "study/run", "--steps", "4", "--roles", "output", "--format", "jsonl", "--pieces"}, true);
+    ASSERT_EQ(step4.status, 0) << step4.err;
+    std::istringstream lines(step4.out);
+    std::string line;
+    std::getline(lines, line);
+    EXPECT_EQ(json::parse(line)["schema"].string, "mallard-run-files");
+    size_t n = 0;
+    for (; std::getline(lines, line); n++) {
+        const json::Value e = json::parse(line);
+        EXPECT_EQ(e["step"].number, 4.0) << line;
+        ASSERT_EQ(e["files"].array.size(), 1u) << line;
+        EXPECT_EQ(e["files"].array[0]["sha256"].string, e["sha256"].string) << line;
+    }
+    EXPECT_GE(n, 2u) << step4.out;
+
+    // A recorded output that is gone, or cut short, fails the manifest
+    fs::resize_file("study/run/solut/flow_000002.vtu", fs::file_size("study/run/solut/flow_000002.vtu") - 1);
+    fs::remove("study/run/solut/flow_000004.vtu");
+    const Result damaged = run({"files", "study/run", "--format", "json"}, true);
+    EXPECT_EQ(damaged.status, 1);
+    const std::map<std::string, json::Value> after = manifest_entries(json::parse(damaged.out));
+    EXPECT_EQ(after.at("solut/flow_000004.vtu output")["state"].string, "missing");
+    EXPECT_EQ(after.at("solut/flow_000002.vtu output")["state"].string, "differs");
+    EXPECT_TRUE(has_row(run({"files", "study/run"}, true).out, {"object", "output", "solut/flow_000004.vtu"}));
+}
+
+TEST(CliTest, FilesHashGivesTheChunkTreeOfRecordsAndTheChunksOfARangeToVerifyACopyByChunk) {
+    SKIP_UNDER_MPI();
+    std::string bytes;
+    for (int i = 0; i < 5000; i++) bytes += static_cast<char>('a' + i % 26);
+    std::ofstream("data.bin", std::ios::binary) << bytes;
+    const Result whole = run({"files", "--hash", "data.bin", "--chunk-bytes", "1000", "--format", "json"}, true);
+    ASSERT_EQ(whole.status, 0) << whole.err;
+    const json::Value file = json::parse(whole.out)["hashes"].array.at(0);
+    const json_schema::Schemas schemas(source_dir() + "/schemas");
+    for (const std::string & e : schemas.validate("mallard-run-files.v1.schema.json", json::parse(whole.out))) ADD_FAILURE() << e;
+    std::vector<std::string> chunks;
+    for (const json::Value & c : file["chunks"].array) chunks.push_back(c.string);
+    ASSERT_EQ(chunks.size(), 5u);
+    EXPECT_EQ(file["sha256_tree"].string, file_hash::tree(chunks));
+    EXPECT_EQ(file["sha256_tree"].string, file_hash::of_file("data.bin", 1000).sha256_tree);
+    EXPECT_FALSE(file.has("sha256"));
+
+    // A range from a chunk boundary: its SHA-256 and its chunks, the last cut by its end
+    const Result range = run({"files", "--hash", "data.bin:2000:1500", "--chunk-bytes", "1000", "--format", "jsonl"}, true);
+    ASSERT_EQ(range.status, 0) << range.err;
+    const json::Value part = json::parse(range.out);
+    EXPECT_EQ(part["sha256"].string, provenance::sha256(bytes.substr(2000, 1500)));
+    EXPECT_EQ(part["first_chunk"].number, 2.0);
+    ASSERT_EQ(part["chunks"].array.size(), 2u);
+    EXPECT_EQ(part["chunks"].array[0].string, chunks[2]);
+    EXPECT_EQ(part["chunks"].array[1].string, provenance::sha256(bytes.substr(3000, 500)));
+    const Result unaligned = run({"files", "--hash", "data.bin:10:20", "--format", "json"}, true);
+    EXPECT_EQ(json::parse(unaligned.out)["hashes"].array.at(0)["sha256"].string, provenance::sha256(bytes.substr(10, 20)));
+    EXPECT_FALSE(json::parse(unaligned.out)["hashes"].array.at(0).has("chunks"));
+
+    // A range past the end, or a file that is not there, is an error of its own line
+    const Result past = run({"files", "--hash", "data.bin:4000:2000", "missing.bin", "data.bin", "--format", "json"}, true);
+    EXPECT_EQ(past.status, 1);
+    const json::Value results = json::parse(past.out)["hashes"];
+    ASSERT_EQ(results.array.size(), 3u);
+    EXPECT_TRUE(contains(results.array[0]["error"].string, "5,000 bytes")) << past.out;
+    EXPECT_TRUE(results.array[1].has("error"));
+    EXPECT_EQ(results.array[2]["sha256"].string, provenance::sha256(bytes));
+
+    EXPECT_EQ(run({"files", "--hash", "data.bin", "--steps", "1"}, true).status, 2);
+    EXPECT_EQ(run({"files", "--hash", "data.bin", "--chunk-bytes", "0"}, true).status, 2);
+    EXPECT_EQ(run({"files", ".", "--sha256"}, true).status, 2);
+    EXPECT_EQ(run({"files", ".", "--format", "yaml"}, true).status, 2);
+}
+
 TEST(CliTest, RunSetChangesSettingsAsCtlSetDoesAndPackRepeatsThem) {
     SKIP_UNDER_MPI();
     fs::create_directories("set_run");
@@ -1236,6 +1403,8 @@ TEST(CliTest, VersionJsonGivesTheBuildAndTheSchemaOfEveryInterface) {
     expect_listed("run_block", start["provenance"]);
     const Result directory = run({"info", ".", "--format", "json"}, true);
     expect_listed("run_directory", json::parse(directory.out));
+    const Result files = run({"files", ".", "--format", "json"}, true);
+    expect_listed("run_files", json::parse(files.out));
 }
 
 TEST(CliTest, ListKeysGivesTheCatalogOrOneCasesKeys) {

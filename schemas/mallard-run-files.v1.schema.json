@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://matthewbonanni.github.io/mallard/schemas/mallard-run-files.v1.schema.json",
+  "title": "A run directory's manifest, mallard files RUN_DIR --format json, and hashes, mallard files --hash FILE... --format json",
+  "oneOf": [{"$ref": "#/$defs/manifest"}, {"$ref": "#/$defs/hashes"}],
+  "$defs": {
+    "manifest": {
+      "type": "object",
+      "required": ["schema", "version", "directory", "run_id", "running", "summary"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "mallard-run-files"},
+        "version": {"const": 1},
+        "directory": {"type": "string"},
+        "run_id": {"type": ["string", "null"], "description": "of the last run the run log starts"},
+        "running": {"type": "boolean", "description": "the last run has no end record: running, or killed"},
+        "summary": {"$ref": "#/$defs/summary"},
+        "files": {"type": "array", "items": {"$ref": "#/$defs/entry"}, "description": "none with --summary"}
+      }
+    },
+    "totals": {
+      "type": "object",
+      "required": ["entries", "files", "bytes"],
+      "additionalProperties": false,
+      "properties": {
+        "entries": {"type": "integer", "minimum": 0},
+        "files": {"type": "integer", "minimum": 0, "description": "each file once, an object's pieces each"},
+        "bytes": {"type": "integer", "minimum": 0}
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["entries", "files", "bytes", "by_type"],
+      "additionalProperties": false,
+      "properties": {
+        "entries": {"type": "integer", "minimum": 0},
+        "files": {"type": "integer", "minimum": 0},
+        "bytes": {"type": "integer", "minimum": 0},
+        "by_type": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "object": {"$ref": "#/$defs/totals"},
+            "stream": {"$ref": "#/$defs/totals"},
+            "live": {"$ref": "#/$defs/totals"},
+            "derived": {"$ref": "#/$defs/totals"},
+            "partial": {"$ref": "#/$defs/totals"}
+          }
+        }
+      }
+    },
+    "hex": {"type": "string"},
+    "piece": {
+      "type": "object",
+      "required": ["path", "bytes"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"type": "string"},
+        "bytes": {"type": "integer", "minimum": 0},
+        "sha256": {"$ref": "#/$defs/hex"},
+        "sha256_tree": {"$ref": "#/$defs/hex"},
+        "chunk_bytes": {"type": "integer", "minimum": 1},
+        "chunks": {"type": "array", "items": {"$ref": "#/$defs/hex"}}
+      }
+    },
+    "entry": {
+      "type": "object",
+      "required": ["type", "role", "path", "bytes"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"enum": ["object", "stream", "live", "derived", "partial"]},
+        "role": {"enum": ["output", "run_log", "input", "mesh", "read", null], "description": "null: a file the run log does not record"},
+        "path": {"type": "string", "description": "relative to the run directory, as recorded"},
+        "kind": {"type": "string"},
+        "writer": {"type": "string"},
+        "step": {"type": "integer", "minimum": 0},
+        "t": {"type": "number"},
+        "reason": {"type": "string"},
+        "run_id": {"type": "string"},
+        "bytes": {"type": ["integer", "null"], "description": "an object's as recorded, in all its files; else on disk"},
+        "state": {"enum": ["present", "missing", "differs"], "description": "recorded objects and files read"},
+        "pieces": {"type": "integer", "minimum": 1, "description": "the files of an output object"},
+        "sha256": {"$ref": "#/$defs/hex"},
+        "sha256_tree": {"$ref": "#/$defs/hex"},
+        "chunk_bytes": {"type": "integer", "minimum": 1},
+        "chunks": {"type": "array", "items": {"$ref": "#/$defs/hex"}},
+        "files": {"type": "array", "items": {"$ref": "#/$defs/piece"}, "description": "with --pieces"},
+        "prefix_sha256": {"$ref": "#/$defs/hex", "description": "a stream: SHA-256 of its first bytes"}
+      }
+    },
+    "hash": {
+      "type": "object",
+      "required": ["path"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"type": "string"},
+        "bytes": {"type": "integer", "minimum": 0, "description": "the file's"},
+        "offset": {"type": "integer", "minimum": 0},
+        "length": {"type": "integer", "minimum": 0},
+        "sha256": {"$ref": "#/$defs/hex"},
+        "sha256_tree": {"$ref": "#/$defs/hex"},
+        "chunk_bytes": {"type": "integer", "minimum": 1},
+        "first_chunk": {"type": "integer", "minimum": 0},
+        "chunks": {"type": "array", "items": {"$ref": "#/$defs/hex"}},
+        "error": {"type": "string"}
+      }
+    },
+    "hashes": {
+      "type": "object",
+      "required": ["schema", "version", "hashes"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "mallard-run-files"},
+        "version": {"const": 1},
+        "hashes": {"type": "array", "items": {"$ref": "#/$defs/hash"}}
+      }
+    }
+  }
+}

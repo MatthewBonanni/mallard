@@ -335,6 +335,22 @@ int list_units_main(const cli::Args & args) {
 }
 
 int files_main(const cli::Args & args) {
+    const cli::Command & command = *cli::command("files");
+    std::error_code error;
+    const bool hash = args.has("--hash");
+    const bool run_dir = !hash && std::filesystem::is_directory(args.positional[0], error);
+    if (!hash && args.positional.size() > 1) return cli::usage_error(command, "unexpected argument " + args.positional[1]);
+    for (const char * option : {"--pieces", "--summary", "--steps", "--times", "--kinds", "--writers", "--roles",
+                                "--types"}) {
+        if (!run_dir && args.has(option)) {
+            return cli::usage_error(command, std::string(option) + " takes a run directory, not " + args.positional[0]);
+        }
+    }
+    if (!hash && args.has("--chunk-bytes")) return cli::usage_error(command, "--chunk-bytes goes with --hash");
+    if ((hash || run_dir) && args.has("--sha256")) {
+        return cli::usage_error(command, "--sha256 takes an input file; a run directory's files have their hashes");
+    }
+    if (hash || run_dir) return run_files_main(args);
     int argc = args.argc;
     char ** argv = args.argv;
     comm::Session session(argc, argv);

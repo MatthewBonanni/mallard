@@ -138,43 +138,6 @@ std::string json_list(const std::vector<std::string> & items) {
     return out + "]";
 }
 
-/**
- * @brief The files the resolved input names as the run's small outputs (forces, integrals, CSV probes, probe
- *        spectra), and the prefixes of its snapshot writers.
- */
-std::vector<std::string> small_outputs(const std::string & resolved, std::set<std::string> & snapshot_writers) {
-    std::vector<std::string> files;
-    const Input input = parse_input_string(resolved, "the resolved input");
-    const auto string_of = [](const Input & table, const char * key) {
-        return table.is_table() && table.contains(key) && table.at(key).is_string() ? table.at(key).as_string()
-                                                                                       : std::string();
-    };
-    const auto tables = [&](const char * key) {
-        std::vector<Input> out;
-        if (input.contains(key) && input.at(key).is_array()) {
-            for (const Input & t : input.at(key).as_array()) out.push_back(t);
-        } else if (input.contains(key) && input.at(key).is_table()) {
-            out.push_back(input.at(key));
-        }
-        return out;
-    };
-    for (const Input & f : tables("forces")) files.push_back(string_of(f, "file"));
-    for (const Input & i : tables("integrals")) files.push_back(string_of(i, "file"));
-    for (const Input & p : tables("probes")) {
-        if (string_of(p, "format") == "csv") {
-            files.push_back(string_of(p, "file"));
-            files.push_back(string_of(p, "reductions_file"));
-        }
-        if (p.contains("spectra")) {
-            files.push_back(string_of(p.at("spectra"), "file"));
-            files.push_back(string_of(p.at("spectra"), "reductions_file"));
-        }
-    }
-    for (const Input & w : tables("write_data")) snapshot_writers.insert(string_of(w, "prefix"));
-    std::erase(files, std::string());
-    return files;
-}
-
 /** @brief The initialize.type and file of an input's text, or "" (an input this build cannot read). */
 std::pair<std::string, std::string> initialize_of(const std::string & toml) {
     try {
@@ -575,6 +538,39 @@ int verify(const cli::Args & args) {
 }
 
 } // namespace
+
+std::vector<std::string> small_outputs(const std::string & resolved, std::set<std::string> & snapshot_writers) {
+    std::vector<std::string> files;
+    const Input input = parse_input_string(resolved, "the resolved input");
+    const auto string_of = [](const Input & table, const char * key) {
+        return table.is_table() && table.contains(key) && table.at(key).is_string() ? table.at(key).as_string()
+                                                                                       : std::string();
+    };
+    const auto tables = [&](const char * key) {
+        std::vector<Input> out;
+        if (input.contains(key) && input.at(key).is_array()) {
+            for (const Input & t : input.at(key).as_array()) out.push_back(t);
+        } else if (input.contains(key) && input.at(key).is_table()) {
+            out.push_back(input.at(key));
+        }
+        return out;
+    };
+    for (const Input & f : tables("forces")) files.push_back(string_of(f, "file"));
+    for (const Input & i : tables("integrals")) files.push_back(string_of(i, "file"));
+    for (const Input & p : tables("probes")) {
+        if (string_of(p, "format") == "csv") {
+            files.push_back(string_of(p, "file"));
+            files.push_back(string_of(p, "reductions_file"));
+        }
+        if (p.contains("spectra")) {
+            files.push_back(string_of(p.at("spectra"), "file"));
+            files.push_back(string_of(p.at("spectra"), "reductions_file"));
+        }
+    }
+    for (const Input & w : tables("write_data")) snapshot_writers.insert(string_of(w, "prefix"));
+    std::erase(files, std::string());
+    return files;
+}
 
 int pack_main(const cli::Args & args) {
     int argc = args.argc;
