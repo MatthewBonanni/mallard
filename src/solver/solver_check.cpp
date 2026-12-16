@@ -699,15 +699,21 @@ Model model(const CheckReport & r, const memory::Bytes & b) {
 }
 
 /**
- * @brief The steady state's bytes as the sized run holds them: a host build
- *        sizing a GPU leaves out what device builds free after setup.
+ * @brief Bytes held after the setup freed the mesh's node lists, as the sized
+ *        run holds them: a host build sizing a GPU leaves out what device builds free.
  */
-memory::Bytes sized_steady(const CheckReport & r) {
-    memory::Bytes b = r.steady_bytes;
+memory::Bytes sized(const CheckReport & r, memory::Bytes b) {
     if (r.sizing_gpu && !r.device_memory) {
         for (size_t c = 0; c < memory::N_CATEGORIES; c++) b[c] -= std::min(b[c], r.released_on_devices[c]);
     }
     return b;
+}
+
+/** @brief The setup's phases as the sized run holds them: the last, still open, starts by freeing the node lists. */
+std::vector<memory::Bytes> sized_phases(const CheckReport & r) {
+    std::vector<memory::Bytes> phases = r.setup_phases;
+    if (!phases.empty()) phases.back() = sized(r, phases.back());
+    return phases;
 }
 
 /** @brief The rank's bytes that device builds free after setup but this host build keeps, by category. */
@@ -720,8 +726,8 @@ memory::Bytes released_on_devices(const CheckReport & r, const Mesh & mesh) {
 } // namespace
 
 double predicted_peak(const CheckReport & r, const double local_cells) {
-    double peak = model(r, sized_steady(r)).at(local_cells);
-    for (const memory::Bytes & phase : r.setup_phases) peak = std::max(peak, model(r, phase).at(local_cells));
+    double peak = model(r, sized(r, r.steady_bytes)).at(local_cells);
+    for (const memory::Bytes & phase : sized_phases(r)) peak = std::max(peak, model(r, phase).at(local_cells));
     return peak;
 }
 
@@ -832,8 +838,8 @@ void Solver::check_sizing(CheckReport & r, const CheckOptions & options) const {
     auto peak = [&](const double n) { return predicted_peak(r, n) + overhead; };
     const double usable = (1.0 - SIZING_MARGIN) * static_cast<double>(r.sizing_memory);
     double n_max = std::numeric_limits<double>::infinity();
-    std::vector<memory::Bytes> snapshots = r.setup_phases;
-    snapshots.push_back(sized_steady(r));
+    std::vector<memory::Bytes> snapshots = sized_phases(r);
+    snapshots.push_back(sized(r, r.steady_bytes));
     for (size_t k = 0; k < snapshots.size(); k++) {
         const Model m = model(r, snapshots[k]);
         const double n_fit = (usable - overhead - m.fixed) / m.per_cell;
@@ -1220,6 +1226,7 @@ void Solver::check_particles(CheckReport & r) {
                       "): the point-particle model takes the gas at a particle to be undisturbed by it; coarsen "
                       "the mesh there or use smaller particles");
     }
+    if (particles->droplets()) check_superheat(r);
     update_particle_fields();
     double largest = particle_fields.is_allocated() ? largest_in_column(particle_fields, mesh->n_owned(), 0) : 0.0;
     if (is_distributed()) largest = comm::allreduce(largest, comm::Op::MAX);
@@ -1230,6 +1237,51 @@ void Solver::check_particles(CheckReport & r) {
                                   "the model leaves out, matter there",
                                   largest, particles::VOLUME_FRACTION_LIMIT));
     }
+}
+
+namespace {
+
+/** @brief The lowest pressure of the first n cells' primitive state. */
+double lowest_pressure(const Kokkos::View<rtype *[N_CONSERVATIVE]> & W, const uint32_t n) {
+    rtype p_low = std::numeric_limits<rtype>::max();
+    gated::parallel_reduce("lowest_pressure", n, KOKKOS_LAMBDA(const uint32_t c, rtype & m) {
+        m = Kokkos::fmin(m, W(c, N_DIM + 1));
+    }, Kokkos::Min<rtype>(p_low));
+    return static_cast<double>(p_low);
+}
+
+} // namespace
+
+void Solver::check_superheat(CheckReport & r) {
+    compute_cell_W();
+    const particles::Superheat h = particles->superheat(W_cells, true);
+    double p_min = lowest_pressure(W_cells, mesh->n_owned());
+    if (is_distributed()) p_min = comm::allreduce(p_min, comm::Op::MIN);
+    const std::string boiling = "the boiling temperature is " + logging::format("%.4g", particles->boiling_temperature(p_min)) +
+                                " K at the lowest gas pressure, " + logging::format("%.4g", p_min) + " Pa";
+    const std::string regime = std::string(particles->flash_boiling() ? "flash boiling (Adachi et al.)"
+                                                                      : "no flash boiling (flash_boiling = \"none\")") +
+                               (particles->flash_breakup() ? " and flash breakup (Senda et al.)" : "");
+    CheckEstimate e;
+    e.id = "droplet_superheat";
+    e.quantity = "droplet superheat T_p - T_b(p)";
+    e.units = "K";
+    if (h.droplets == 0) {
+        e.basis = "no droplets at the start; droplets above the boiling temperature at their gas pressure "
+                  "boil, with " + regime + "; " + boiling;
+    } else if (h.superheated == 0) {
+        e.value = 0.0;
+        e.basis = "no droplet above the boiling temperature at its cell's pressure: surface evaporation; " + boiling;
+    } else {
+        e.value = h.largest;
+        e.basis = logging::count(h.superheated, "droplet") + " of " + std::to_string(h.droplets) +
+                  " above the boiling temperature at their cell's pressure: " + regime;
+        if (particles->flash_breakup()) {
+            e.basis += ", the most superheated bursting into droplets of " +
+                       logging::format("%.3g", particles->flash_burst_diameter(h.largest)) + " m";
+        }
+    }
+    r.resolution.push_back(std::move(e));
 }
 
 namespace {

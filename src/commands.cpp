@@ -658,14 +658,19 @@ constexpr std::string_view INPUT_ARGUMENT[] = {"INPUT"};
 constexpr std::string_view CAMPAIGN_ARGUMENT[] = {"campaign.toml"};
 
 constexpr Option CAMPAIGN_FORMAT = {"--format", "", "text|json",
-                                   "text: a table; json: one JSON object, for scripts. Default: text."};
+                                   "text: a table; json: one JSON object, for scripts, and an error as one too (its "
+                                   "file, table, key and line). Default: text."};
 constexpr Option CAMPAIGN_FORCE = {"--force", "", "",
                                   "Start afresh the points that already ran whose input the campaign changed (their "
                                   "directories are moved aside)."};
 constexpr Option CAMPAIGN_ONLY = {"--only", "", "PATTERN",
                                  "Only the points whose names match this shell pattern; repeat for several."};
 
-constexpr Option CAMPAIGN_PLAN_OPTIONS[] = {CAMPAIGN_FORCE, CAMPAIGN_FORMAT};
+constexpr Option CAMPAIGN_PLAN_OPTIONS[] = {
+    CAMPAIGN_FORCE,
+    {"--dry-run", "", "", "List the points, their solver keys and t_stop without writing anything."},
+    CAMPAIGN_FORMAT,
+};
 constexpr Option CAMPAIGN_RUN_OPTIONS[] = {
     CAMPAIGN_FORCE,
     CAMPAIGN_ONLY,
@@ -674,7 +679,10 @@ constexpr Option CAMPAIGN_RUN_OPTIONS[] = {
     {"--no-wait", "", "",
      "Return once the points that can start have started (submitted, with a scheduler); mallard campaign status "
      "follows them, and run again starts the rest."},
-    CAMPAIGN_FORMAT,
+    {"--format", "", "text|json|jsonl",
+     "text: progress lines on stderr and a table; json: one JSON object, for scripts; jsonl: one JSON event per "
+     "line on stdout as it happens (a point started, its progress, finished or failed), the last the status; "
+     "errors as in json. Default: text."},
 };
 constexpr Option CAMPAIGN_STATUS_OPTIONS[] = {CAMPAIGN_ONLY, CAMPAIGN_FORMAT};
 constexpr Option CAMPAIGN_RESULTS_OPTIONS[] = {
@@ -683,6 +691,7 @@ constexpr Option CAMPAIGN_RESULTS_OPTIONS[] = {
      "The table: .csv, or .parquet with pyarrow. Default: NAME.results.csv next to the campaign file NAME.toml."},
     CAMPAIGN_FORMAT,
 };
+constexpr Option CAMPAIGN_KEYS_OPTIONS[] = {CAMPAIGN_FORMAT};
 constexpr Option CAMPAIGN_CONVERGENCE_OPTIONS[] = {
     {"--axis", "", "NAME", "The refinement axis. Default: the campaign's only mesh or time axis."},
     {"--order", "", "P",
@@ -910,18 +919,19 @@ constexpr Command COMMANDS[] = {
         .name = "campaign plan",
         .group = "Run",
         .summary = "Write the case directory of every point of a campaign (sweep, sample or refinement study)",
-        .synopsis = "mallard campaign plan campaign.toml [--force] [--format text|json]",
+        .synopsis = "mallard campaign plan campaign.toml [--force] [--dry-run] [--format text|json]",
         .description =
             "Reads the campaign file: a base case, the axes it varies and how they are combined or sampled. "
             "Writes one case directory per point, its input.toml the base with the point's settings, and lists "
             "the points, running nothing. A point that already ran keeps its directory; one whose input the "
-            "campaign changed is an error until --force moves it aside.\n"
+            "campaign changed is an error until --force moves it aside. --dry-run lists the points, their solver "
+            "keys and t_stop and writes nothing.\n"
             "\n"
             "Runs the campaign driver, python -m mallard.campaign, with the Python package this install has (share/mallard/tools) and this mallard for the runs. It needs Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The campaign file is described in docs/guide/campaigns.md.",
         .options = CAMPAIGN_PLAN_OPTIONS,
         .arguments = CAMPAIGN_ARGUMENT,
         .examples = "$ mallard campaign plan sweep.toml\n"
-                    "$ mallard campaign plan sweep.toml --format json",
+                    "$ mallard campaign plan sweep.toml --dry-run --format json",
         .exit_status = "0  planned\n"
                        "1  an error in the campaign file, or Python cannot be run\n"
                        "2  usage error",
@@ -933,7 +943,7 @@ constexpr Command COMMANDS[] = {
         .group = "Run",
         .summary = "Run the points of a campaign that are not done, with retries; running it again resumes",
         .synopsis = "mallard campaign run campaign.toml [--only PATTERN] [--retry] [--concurrency N] [--no-wait]\n"
-                    "                    [--force] [--format text|json]",
+                    "                    [--force] [--format text|json|jsonl]",
         .description =
             "Plans the campaign and runs every point that is not done, at most [run] concurrency at a time, on "
             "this machine or through Slurm, PBS or Kubernetes ([run] launcher). A failed point is retried from "
@@ -946,7 +956,8 @@ constexpr Command COMMANDS[] = {
         .arguments = CAMPAIGN_ARGUMENT,
         .examples = "$ mallard campaign run sweep.toml\n"
                     "$ mallard campaign run sweep.toml --only 'Re-1*' --concurrency 4\n"
-                    "$ mallard campaign run sweep.toml --no-wait",
+                    "$ mallard campaign run sweep.toml --no-wait\n"
+                    "$ mallard campaign run sweep.toml --format jsonl",
         .exit_status = "0  every point is done (with --no-wait: none failed)\n"
                        "1  a point failed, an error in the campaign file, or Python cannot be run\n"
                        "2  usage error",
@@ -959,8 +970,9 @@ constexpr Command COMMANDS[] = {
         .summary = "The state of every point of a campaign: done, running, failed, waiting or pending",
         .synopsis = "mallard campaign status campaign.toml [--only PATTERN] [--format text|json]",
         .description =
-            "Lists each point with its state, attempts, simulated time, wall time and outcome, from the point "
-            "directories and the run records in them, without starting anything.\n"
+            "Lists each point with its axis values, state, attempts, simulated time (and the t_stop it runs to), "
+            "wall time and outcome, from the point directories and the run records in them, without starting "
+            "anything.\n"
             "\n"
             "Runs the campaign driver, python -m mallard.campaign, with the Python package this install has (share/mallard/tools) and this mallard for the runs. It needs Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The campaign file is described in docs/guide/campaigns.md.",
         .options = CAMPAIGN_STATUS_OPTIONS,
@@ -1014,6 +1026,28 @@ constexpr Command COMMANDS[] = {
                        "2  usage error",
         .dim = Case::front_end,
         .run = campaign_convergence_main,
+    },
+    {
+        .name = "campaign keys",
+        .group = "Run",
+        .summary = "Every key of a campaign file: its type, default, accepted values and where it applies",
+        .synopsis = "mallard campaign keys [--format text|json]",
+        .description =
+            "Lists the tables and keys of a campaign file, for an editor or a form: each key's type, default (or "
+            "what leaving it out means), accepted values, whether it is required, and when it applies (the "
+            "launchers a [run] key is for, the design or the other key it goes with). The campaign driver reads "
+            "the keys from the same declaration, so the list is what it accepts.\n"
+            "\n"
+            "Runs the campaign driver, python -m mallard.campaign, with the Python package this install has (share/mallard/tools). It needs Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The campaign file is described in docs/guide/campaigns.md.",
+        .options = CAMPAIGN_KEYS_OPTIONS,
+        .arguments = {},
+        .examples = "$ mallard campaign keys\n"
+                    "$ mallard campaign keys --format json",
+        .exit_status = "0  listed\n"
+                       "1  Python cannot be run\n"
+                       "2  usage error",
+        .dim = Case::front_end,
+        .run = campaign_keys_main,
     },
     {
         .name = "new",
@@ -1249,7 +1283,9 @@ constexpr Command COMMANDS[] = {
             "Without an input file, lists the key catalog docs/input-keys/: every key the examples and "
             "tutorials read, by table, with its type, units (of a number with a physical dimension), default "
             "(or required, or for a key with no default what leaving it out means: unset: no wall-clock limit) "
-            "and accepted values; (2D) or (3D) marks a key only that dimension reads.\n"
+            "and accepted values, each with its cost (cheap, moderate or expensive) where setup rates it; (2D) or "
+            "(3D) marks a key only that dimension reads. --format json also gives what each described value does "
+            "and why it costs what it does (value_notes).\n"
             "\n"
             "With an input file, runs the setup's input phase, which reads every key without the mesh (as mallard "
             "input resolve does), and lists the keys it reads, the same columns and whether the input sets each: "
