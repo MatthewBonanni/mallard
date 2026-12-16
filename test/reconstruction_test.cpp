@@ -311,12 +311,12 @@ AirCells air_cells(const Mesh & mesh, const HostThermo & thermo, const AirCompos
 
 double he_linear(double x, double y) { return 0.2 + 0.05 * x + 0.02 * y; }
 
-/** @brief HE linear in space, N2 = trace in every third column of cells (zero elsewhere), O2 the rest. */
-AirComposition trace_composition(const uint32_t nx, const double trace) {
+/** @brief HE linear in space, N2 = trace in every third column of cells (background elsewhere), O2 the rest. */
+AirComposition trace_composition(const uint32_t nx, const double trace, const double background = 0.0) {
     return [=](const double x, const double y) -> std::array<double, N_AIR> {
         std::array<double, N_AIR> Y;
         Y[HE] = he_linear(x, y);
-        Y[N2] = static_cast<uint32_t>(x * nx) % 3 == 0 ? trace : 0.0;
+        Y[N2] = static_cast<uint32_t>(x * nx) % 3 == 0 ? trace : background;
         Y[O2] = 1.0 - Y[HE] - Y[N2];
         return Y;
     };
@@ -477,11 +477,32 @@ TEST_P(ScalarLimiters, RoundOffTraceSpeciesKeepsTheOtherScalarsSecondOrder) {
     expect_face_state_of_face_composition(*mesh, host, face, 1.0e-5, std::max(1.0e-6, roundoff(1.0e-12)), GetParam());
 }
 
+TEST_P(ScalarLimiters, ChemistryNoiseTraceKeepsTheOtherScalarsSecondOrder) {
+    // Traces above round-off, as chemistry leaves them in burnt gas (1e-14
+    // next to 1e-19) or at the frozen-chemistry boundary (1e-11 next to 0):
+    // Barth-Jespersen keeps them within their neighbors' range by their own
+    // slopes, so the linear HE stays exact at its faces and N2 stays within
+    // its range to round-off
+    for (const auto & [trace, background] : {std::pair{1.0e-14, 1.0e-19}, std::pair{1.0e-11, 0.0}}) {
+        const std::string what = GetParam() + " trace " + std::to_string(trace);
+        const FaceStates face = reconstruct(GetParam(), trace_composition(NX, trace, background));
+        expect_he_linear(*mesh, face.Y, what);
+        const double tol = 4.0 * std::numeric_limits<rtype>::epsilon() * trace;
+        for (uint32_t f = 0; f < mesh->n_faces; f++) {
+            for (uint8_t side = 0; side < 2; side++) {
+                if (mesh->h_cells_of_face(f, side) < 0) continue;
+                EXPECT_GE(double(face.Y(f, side, N2)), background - tol) << what << " face " << f;
+                EXPECT_LE(double(face.Y(f, side, N2)), trace + tol) << what << " face " << f;
+            }
+        }
+    }
+}
+
 TEST_F(AirScalars, TraceSpeciesAtItsBoundLimitsOnlyItself) {
-    // N2 = 1e-6 next to 0 needs its slope cut at the faces toward the zeros,
-    // and O2 takes it: HE keeps its slope, and the face state follows the
-    // face composition
-    for (const char * limiter : {"none", "venkatakrishnan"}) {
+    // N2 = 1e-6 next to 0 needs its slope cut at the faces toward the zeros
+    // (Barth-Jespersen: toward its neighbors' range), and O2 takes it: HE
+    // keeps its slope, and the face state follows the face composition
+    for (const char * limiter : {"none", "venkatakrishnan", "barth_jespersen"}) {
         const FaceStates face = reconstruct(limiter, trace_composition(NX, 1.0e-6));
         expect_he_linear(*mesh, face.Y, limiter);
         expect_face_state_of_face_composition(*mesh, host, face, 1.0e-5, std::max(1.0e-6, roundoff(1.0e-12)), limiter);
@@ -547,7 +568,7 @@ TEST_F(AirScalars, FaceValuesAreContinuousAsACutCrossesFromOwnToShared) {
 
 TEST_P(ScalarLimiters, MassFractionsStayInBoundsWithTheirThermodynamics) {
     // N2 = 0.5 next to 0 is cut beyond OWN_CUT_HI, which limits all scalars;
-    // Barth-Jespersen limits a trace (1e-6) without any cut at all
+    // Barth-Jespersen also cuts a trace (1e-6) to its neighbors' range
     std::vector<double> traces = {0.5};
     if (GetParam() == "barth_jespersen") traces.push_back(1.0e-6);
     for (const double trace : traces) {
@@ -562,7 +583,7 @@ TEST_P(ScalarLimiters, SlopeGivenToAMajorSpeciesBesidesTheComplementCarriesItsTh
     // HE = 1e-6 in every third column against N2 = 0.3 - HE, in O2 = 0.7: a
     // cut HE gives its slope to O2, the most abundant species, and not to its
     // complement N2, so the face gamma, e0 and density must move from HE's
-    // to O2's. Barth-Jespersen keeps HE between its neighbors, so it never cuts.
+    // to O2's (Barth-Jespersen: cut to HE's neighbors' range).
     SKIP_IN_SINGLE_PRECISION("O2 = 0.7 moves by less than its round-off");
     constexpr double TRACE = 1.0e-6;
     const AirComposition composition = [](const double x, double) -> std::array<double, N_AIR> {
@@ -582,11 +603,7 @@ TEST_P(ScalarLimiters, SlopeGivenToAMajorSpeciesBesidesTheComplementCarriesItsTh
             O2_moved = std::max(O2_moved, std::abs(double(face.Y(f, side, O2)) - 0.7));
         }
     }
-    if (GetParam() == "barth_jespersen") {
-        EXPECT_LT(O2_moved, roundoff(1e-15));
-    } else {
-        EXPECT_GT(O2_moved, 0.1 * TRACE);
-    }
+    EXPECT_GT(O2_moved, 0.1 * TRACE);
 }
 
 INSTANTIATE_TEST_SUITE_P(Reconstruction, ScalarLimiters,
