@@ -4974,29 +4974,29 @@ bool TENO::point_values(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::
 bool TENO::point_gradients(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<uint32_t *> cells,
                            Kokkos::View<rtype *[N_DIM]> offsets, Kokkos::View<rtype *[N_CONSERVATIVE]> out,
                            Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients, Kokkos::View<uint8_t *> exact,
-                           const bool by_cell) {
+                           const bool by_cell, const bool select_troubled) {
     if (cells.extent(0) == 0) return true;
 #if N_DIM == 3
     if (single_tables) {
         switch (degree) {
-            case 2: launch_points<2, false, float>(solution, cells, offsets, out, gradients, exact, true, by_cell); break;
-            case 3: launch_points<3, false, float>(solution, cells, offsets, out, gradients, exact, true, by_cell); break;
-            case 4: launch_points<4, false, float>(solution, cells, offsets, out, gradients, exact, true, by_cell); break;
-            case 5: launch_points<5, false, float>(solution, cells, offsets, out, gradients, exact, true, by_cell); break;
+            case 2: launch_points<2, false, float>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
+            case 3: launch_points<3, false, float>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
+            case 4: launch_points<4, false, float>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
+            case 5: launch_points<5, false, float>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
             default: throw std::runtime_error("TENO: unsupported degree.");
         }
         return true;
     }
 #endif
     switch (degree * 2 + primitive) {
-        case 4: launch_points<2, false, rtype>(solution, cells, offsets, out, gradients, exact, true, by_cell); break;
-        case 6: launch_points<3, false, rtype>(solution, cells, offsets, out, gradients, exact, true, by_cell); break;
-        case 8: launch_points<4, false, rtype>(solution, cells, offsets, out, gradients, exact, true, by_cell); break;
-        case 10: launch_points<5, false, rtype>(solution, cells, offsets, out, gradients, exact, true, by_cell); break;
-        case 5: launch_points<2, true, rtype>(solution, cells, offsets, out, gradients, exact, true, by_cell); break;
-        case 7: launch_points<3, true, rtype>(solution, cells, offsets, out, gradients, exact, true, by_cell); break;
-        case 9: launch_points<4, true, rtype>(solution, cells, offsets, out, gradients, exact, true, by_cell); break;
-        case 11: launch_points<5, true, rtype>(solution, cells, offsets, out, gradients, exact, true, by_cell); break;
+        case 4: launch_points<2, false, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
+        case 6: launch_points<3, false, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
+        case 8: launch_points<4, false, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
+        case 10: launch_points<5, false, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
+        case 5: launch_points<2, true, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
+        case 7: launch_points<3, true, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
+        case 9: launch_points<4, true, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
+        case 11: launch_points<5, true, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
         default: throw std::runtime_error("TENO: unsupported degree.");
     }
     return true;
@@ -5099,8 +5099,10 @@ namespace {
 // version 26 has shared tables fitted once per stencil shape (#986), which differ from version 25's at round-off;
 // version 27 gives a stencil shape's cells its fitted cell's moments (#1166);
 // version 28 stores each distinct table once, after the cells, which refer to it (#935);
-// version 29 weights the central fits of order 4 by the inverse centroid distance (#1136)
-constexpr char TENO_CACHE_MAGIC[16] = "MALLARD-TENO-29";
+// version 29 weights the central fits of order 4 by the inverse centroid distance (#1136);
+// version 30 ranks order 4's candidates in the spacing metric where physical distance leaves the
+// central stencil short on one side of an axis (REACH_MARGIN, #975)
+constexpr char TENO_CACHE_MAGIC[16] = "MALLARD-TENO-30";
 constexpr char TENO_CACHE_END[8] = {'T', 'E', 'N', 'O', '-', 'E', 'N', 'D'};
 constexpr char TENO_CACHE_FAMILY[] = "MALLARD-TENO-";
 
@@ -5399,7 +5401,7 @@ void TENO::place_scratch(void * storage) {
 std::array<double, 9> TENO::stencil_metric(const uint32_t i) const {
     auto h_face_bc = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), boundaries.face_bc);
     auto h_bcs = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), boundaries.bcs);
-    return teno_setup::ranking_metric(*mesh, h_face_bc, h_bcs, i);
+    return teno_setup::ranking_metric(*mesh, h_face_bc, h_bcs, i).metric;
 }
 
 namespace {

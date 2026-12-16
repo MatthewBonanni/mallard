@@ -19,9 +19,11 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "boundary_fields.h"
@@ -275,14 +277,19 @@ auto record_mean(const F & f, double y, double z, uint32_t n, double t0, double 
     return m;
 }
 
-/** @brief Writes n planes of record_u, record_T and record_rho, dt apart from t0, into dir. */
-void write_record(const std::string & dir, uint32_t n, double t0, double dt) {
+/**
+ * @brief Writes n planes of record_u, record_T and record_rho, dt apart from t0, into dir; with single_time, at times
+ *        a single-precision run reaches by adding dt in float.
+ */
+void write_record(const std::string & dir, uint32_t n, double t0, double dt, bool single_time = false) {
     std::filesystem::remove_all(dir);
     const inflow_plane::Grid g = section_grid(7, 5);
+    float t_single = static_cast<float>(t0);
     for (uint32_t k = 0; k < n; k++) {
         inflow_plane::Plane p;
         p.step = k;
-        p.time = t0 + k * dt;
+        p.time = single_time ? double(t_single) : t0 + k * dt;
+        t_single += static_cast<float>(dt);
         p.grid = g;
         p.fields = {"U_X", "U_Y"};
         if constexpr (N_DIM == 3) p.fields.push_back("U_Z");
@@ -630,6 +637,7 @@ TEST(PrecursorInflowTest, InvalidInputIsRejected) {
           "center of rotate");
     fails(main_input(dir, uniform_init(), 1, "fields = [\"U\", \"T\", \"RHO\"]\n"), "both T and RHO");
     fails(main_input(dir, uniform_init(), 1, "fields = [\"T\"]\n"), "has no \"U\"");
+    fails(main_input(dir, uniform_init(), 1, "resident_planes = 3\n"), "at least 4 planes");
     // A missing plane leaves the record unevenly spaced
     std::filesystem::remove(inflow_plane::file_name(dir, 102));
     fails(base, "not evenly spaced");
@@ -776,4 +784,107 @@ TEST(PrecursorInflowTest, ObliqueInletWithTemperatureMatchesSerialOnAnyRanksWith
         }
     }
     expect_matches_serial_with_and_without_step_graphs(s.str());
+}
+
+TEST(PrecursorInflowTest, WindowOfResidentPlanesMatchesTheWholeRecord) {
+    // 21 planes, 6 on the device: the window follows the time forward, across the loop's blend, and back
+    const std::string dir = (rank_scratch_dir() / "mallard_planes_window").string();
+    constexpr uint32_t N = 21;
+    write_record(dir, N, 1.0, 0.05);
+    const std::string mesh = mesh_text("cartesian", 6, 9, 4, false);
+    const std::string table = "planes = \"" + dir + "\"\nblend_time = 0.12\nmean_scale = 1.5\nfluctuation_scale = 0.5\n"
+                              "fields = [\"U\", \"T\"]\n";
+    Inlet whole(mesh, table);
+    Inlet window(mesh, table + "resident_planes = 6\n");
+    EXPECT_EQ(whole.inflow->capacity(), N);
+    EXPECT_EQ(window.inflow->capacity(), 6u);
+    const double P = whole.inflow->period();
+    std::vector<double> times;
+    for (double t = 0.0; t < 2.5 * P; t += 0.0137) times.push_back(t);
+    times.insert(times.end(), {P - 1e-7, P, P + 1e-7, P + 0.12, 2.0 * P + 0.05, 0.3, 0.0});
+    for (const double t : times) {
+        const auto a = whole.at(t), b = window.at(t);
+        const auto ta = whole.thermo_at(t), tb = window.thermo_at(t);
+        for (size_t i = 0; i < a.size(); i++) {
+            for (size_t d = 0; d < N_DIM; d++) ASSERT_EQ(a[i][d], b[i][d]) << "t = " << t << ", face " << i;
+            ASSERT_EQ(ta[i], tb[i]) << "t = " << t << ", face " << i;
+        }
+    }
+    EXPECT_NO_THROW(window.inflow->check());
+    EXPECT_GT(window.inflow->loads(), 2 * N) << "the window moved over the record more than twice";
+
+    // Ahead of steps on the device: every stage up to the returned time reads resident planes ...
+    const double until = window.inflow->prepare(0.4, 0.1);
+    EXPECT_GE(until, 0.5);
+    EXPECT_LT(until, 0.4 + 6 * 0.05);
+    Kokkos::View<rtype> time("time");
+    Kokkos::deep_copy(time, static_cast<rtype>(until));
+    window.inflow->fill(time, window.target);
+    EXPECT_NO_THROW(window.inflow->check());
+    // ... and a stage past it, had the host not moved the window, is an error rather than other planes
+    Kokkos::deep_copy(time, static_cast<rtype>(until + 0.1));
+    window.inflow->fill(time, window.target);
+    EXPECT_THROW(window.inflow->check(), InputError);
+    // Steps longer than the window holds are refused
+    Inlet small(mesh, "planes = \"" + dir + "\"\nresident_planes = 4\n");
+    try {
+        small.inflow->prepare(0.0, 0.2);
+        ADD_FAILURE() << "a reach of 5 planes in a window of 4";
+    } catch (const InputError & e) {
+        EXPECT_NE(std::string(e.what()).find("resident_planes"), std::string::npos) << e.what();
+    }
+}
+
+TEST(PrecursorInflowTest, RunWithResidentPlanesMatchesTheWholeRecordOnAnyRanksWithAndWithoutStepGraphs) {
+    // A run of 120 steps loops over the record twice with 10 of its 21 planes on the device: the window is refilled
+    // between the device's steps, and a stage that read a plane not resident would stop the run with an error
+    const std::string dir = (rank_scratch_dir() / "mallard_planes_window_run").string();
+    std::filesystem::remove_all(dir);
+    run_serial(precursor_input(dir, 0.2));
+    ASSERT_EQ(inflow_plane::list(dir).size(), 21u);
+    const std::string windowed = main_input(dir, uniform_init(), 120, "blend_time = 0.03\nresident_planes = 10\n");
+    auto run = [](std::string input, const std::string & run_keys, const bool graph_path) {
+        input.insert(input.find("[run]\n") + 6, run_keys);
+        auto s = std::make_unique<Solver>();
+        s->set_distributed(false);
+        s->set_uncaptured_step_graphs(graph_path);
+        s->init(parse_toml(input));
+        s->run();
+        s->copy_device_to_host();
+        return s;
+    };
+    const auto whole = run(main_input(dir, uniform_init(), 120, "blend_time = 0.03\n"), "", false);
+    EXPECT_GT(whole->get_time(), 2.0 * 0.2) << "the run loops over the record twice";
+    // Steps by the host (step_queue = 0), and on the device, by kernel and by the step graph's path
+    for (const auto & [keys, graph_path] : {std::pair<std::string, bool>{"step_queue = 0\n", false},
+                                            std::pair<std::string, bool>{"", false}, std::pair<std::string, bool>{"", true}}) {
+        const auto s = run(windowed, keys, graph_path);
+        SCOPED_TRACE(keys + (graph_path ? "with the step graph's path" : ""));
+        ASSERT_EQ(s->get_step(), whole->get_step());
+        EXPECT_EQ(s->get_time(), whole->get_time());
+        uint64_t differ = 0;
+        for (uint32_t i = 0; i < whole->get_mesh()->n_cells; i++) {
+            for (uint8_t v = 0; v < N_CONSERVATIVE; v++) differ += s->h_conservatives(i, v) != whole->h_conservatives(i, v);
+        }
+        EXPECT_EQ(differ, 0u);
+    }
+    expect_matches_serial_with_and_without_step_graphs(windowed);
+}
+
+TEST(PrecursorInflowTest, PlaneTimesOfASinglePrecisionPrecursorAreEvenlySpaced) {
+    // A single-precision precursor's plane times are its float time: within roundings of the even record, which
+    // the inlet reads in any build, while a missing plane is still caught
+    const std::string dir = (rank_scratch_dir() / "mallard_planes_single_time").string();
+    write_record(dir, 101, 0.0, 0.01, true);
+    const std::string mesh = mesh_text("cartesian", 6, 9, 4, false);
+    Inlet inlet(mesh, "planes = \"" + dir + "\"\n");
+    EXPECT_EQ(inlet.inflow->n_planes(), 101u);
+    EXPECT_NEAR(inlet.inflow->spacing(), 0.01, 1e-8);
+    std::filesystem::remove(inflow_plane::file_name(dir, 150));
+    try {
+        Inlet missing(mesh, "planes = \"" + dir + "\"\n");
+        ADD_FAILURE() << "a record without plane 50 accepted";
+    } catch (const InputError & e) {
+        EXPECT_NE(std::string(e.what()).find("not evenly spaced"), std::string::npos) << e.what();
+    }
 }

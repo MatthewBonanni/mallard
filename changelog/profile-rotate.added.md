@@ -1,0 +1,1 @@
+- `rotate` on `[[boundaries.data]]` and `[[initialize.data]]` turns a profile's vector and tensor columns (`MEAN_U_X`, `COV_U_X_U_Y`, ...) into the frame of the inlet or domain, after `scale`, so a precursor's statistics written along one axis feed an inlet facing another; a component the turn needs but the entry does not read is an input error naming it.

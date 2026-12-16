@@ -385,15 +385,57 @@ The design:
     from their initial states) give the same solution with the ramp as with
     the switch, so no cut there falls in the ramp.
 
+    Detailed mechanisms (issue #1243) were checked on 1D stoichiometric
+    flames at 300 K and 1 atm (`tools/setup/flame_restart.py` from Cantera,
+    mixture-averaged transport, MUSCL without limiter, two flame times for
+    CH4 and three for H2): CH4/air with FFCM-2 (`ffcm2.yaml`, 96 species, 4
+    thicknesses upstream and 5 downstream) and H2/air with `h2o2.yaml`
+    (`explicit_step`), against the same run with the ramp at 16 and 32 cells
+    per thermal thickness respectively. Flame speed from the fuel's mass
+    balance over the last flame time (inflow minus the change of the fuel in
+    the domain), front temperature error the largest `|T - T_ref|` with both
+    fronts aligned at their maximum of `dT/dx`, and radical peaks of the last
+    output. "Own" keeps every cut on its species' slope, "shared" sends every
+    cut to the shared limiter (main before #1225):
+
+    | 8 cells per thickness | ramp `3e-5`-`3e-4` | switch `1e-5` | own | shared |
+    |---|---|---|---|---|
+    | CH4: flame speed against the 16-cell run | -1.49% | -2.10% | -1.43% | -3.11% |
+    | CH4: front temperature error [K] | 15.5 | 20.7 | 14.9 | 30.1 |
+    | CH4: peak `CH3` / `HCO` / `CH2` | -0.4% / -1.5% / -0.9% | -2.2% / -3.3% / -3.4% | -0.2% / -1.4% / -0.7% | -8.6% / -7.8% / -7.5% |
+    | CH4: peak `H` / `O` / `H2O2` | -1.0% / -0.8% / +13.2% | -1.7% / -1.6% / +18.4% | -1.0% / -0.8% / +13.3% | -3.7% / -3.9% / +28.1% |
+    | H2: flame speed against the 32-cell run | -3.11% | -2.96% | -3.12% | -2.90% |
+    | H2: peak `HO2` / `H2O2` | -3.4% / +20.8% | -5.6% / +27.3% | -2.8% / +17.7% | -6.7% / +29.3% |
+
+    The ramp is within 0.1% of keeping every cut on its species in flame
+    speed and close to it in every peak, and better than shared bounds or a
+    lower threshold on every quantity of the table for CH4 (of the other
+    peaks, `HO2` and `CH3O` differ by at most 3% between the four). H2's
+    flame speed moves by 0.2% at most between all variants (the switch at
+    `1e-4` and `1e-3` and ramps a decade lower or higher included), well
+    below the 3% the resolution costs; its front temperature error, 160 K
+    against the 32-cell run, is resolution and moves by 7 K. The cuts of
+    `1e-5` and more at 8 cells are those of the fuel and its first
+    intermediates in CH4 (`CH4`, `CH3`, `C2H6`, `C2H4`, `CH3O2`) and of
+    `H`, `O`, `OH`, `HO2` and `H2O` in H2; the scarcer radicals of CH4
+    (`HCO`, `CH2`, `CH3O`) are cut by less than `1e-5`, so always on their
+    own slope. At 5 cells
+    per thickness more cuts enter the ramp: CH4's flame speed is -6.7% with
+    the ramp, -5.6% with every cut kept to its species and -7.6% shared, but
+    H2's is -8.1% with the ramp, -8.8% own and -8.1% shared, and the radical
+    peaks favor neither consistently, so the thresholds stay: raising them
+    would also lose the propane flame's accuracy above.
+
     Three things to know about the thresholds:
 
     - it is absolute, a change of `Y_k` at a face, not relative to `Y_k`:
       whether a cut stays with its species depends on how steeply the species
       vanishes across the cell, not on how abundant it is;
-    - detailed mechanisms are untested with limiter `none`: their radicals
-      (`H`, `O`, `OH`, `HO2`) peak at `1e-5` to `1e-4`, so their cuts at a
-      flame front fall in the ramp or on either side of it, and the two-step
-      propane flames above have no such species (issue #1243);
+    - a cut is at most of the order of the species' largest value over the
+      cell's stencil (a quarter of it on a uniform 1D grid), so the scarcest
+      radicals of a detailed mechanism are always cut on their own slope;
+      which cuts reach the ramp in detailed-mechanism flames, and what the
+      ramp does to them, is above;
     - the ramp is a smoothstep, so the limiter is continuous but varies
       fastest in the middle of the decade, about 1.5 times its mean rate.
 

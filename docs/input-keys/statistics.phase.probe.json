@@ -1,5 +1,5 @@
 {
- "description": "The trigger point `[x, y(, z)]`, its variable and the level of its upward crossings (default 0)",
+ "description": "The trigger point `[x, y(, z)]`, located like a probe point",
  "dimension": "length (m)",
  "dims": [
   2
