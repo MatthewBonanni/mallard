@@ -904,7 +904,8 @@ $\mathbf{S} = [0, \mathbf{S}_{\rho\mathbf{u}}, S_{\rho E}]$ in momentum and
 total energy, with no mass source. This regime of two-way coupling spans
 particle volume fractions from about $10^{-6}$ to $10^{-3}$
 ([Elghobashi 1994](../references.md#elghobashi-1994)); above it collisions
-matter (four-way coupling), which Mallard does not model, and so does the
+matter, which `coupling = "four-way"` adds
+([Collisions](#collisions-the-granular-stress)), and so does the
 volume the particles take from the gas, which `volume_filtered` adds
 ([Volume-filtered gas](#volume-filtered-gas)).
 
@@ -1149,6 +1150,80 @@ gas fraction before these changes over that after them, which keeps
 $\alpha\mathbf{U}$: the gas is compressed where particles appear and expands
 where they leave. A `deposition_width` is needed, as the gas fraction must be
 smooth on the mesh.
+
+### Collisions: the granular stress
+
+With `coupling = "four-way"` the particles also act on one another, as in the
+multiphase particle-in-cell (MP-PIC) method
+([Andrews & O'Rourke 1996](../references.md#andrews-orourke-1996);
+[Snider 2001](../references.md#snider-2001)): rather than resolve each
+collision, which needs a search for each particle's neighbors and a step
+below the contact time, the particle phase carries an isotropic stress of
+its volume fraction $\phi$, that of
+[Harris & Crighton (1994)](../references.md#harris-crighton-1994) in Snider's form,
+
+$$
+\tau(\phi) = \frac{P_s\,\phi^\beta}{\max\left(\phi_{cp} - \phi,\ \epsilon(1 - \phi)\right)},
+\qquad \epsilon = 10^{-7},
+$$
+
+with $P_s$ `granular_pressure`, $\beta$ `granular_exponent` and
+$\phi_{cp}$ `close_packing`. In the particle phase's momentum equation the
+stress enters as $-\nabla\tau$ per volume of the suspension, so a particle of
+volume $V_p$ in a field of volume fraction $\phi$ feels
+
+$$
+\mathbf{F}_s = -\frac{V_p}{\phi}\,\nabla\tau,
+$$
+
+added to the other forces of its equation of motion (`Solid::granular`,
+integrated with them, exponentially where the drag is stiff). The stress is
+internal to the particle phase: the gas does not receive $\mathbf{F}_s$ or its
+work (`Solid::exchange` subtracts them as it subtracts gravity's), and
+$\tau$ diverges as $\phi \to \phi_{cp}$, so a bed under any load stops short
+of close packing, at $\tau = $ its weight per area at the bottom. Past
+$\phi_{cp}$ (an overshoot within a step) the denominator
+$\epsilon(1 - \phi)$ keeps $\tau$ finite and very large, which pushes the
+particles apart.
+
+**Discretization** (`Particles::granular_field`). $\phi$ is the volume
+deposited at each stage (as for the gas fraction,
+[Deposition](#deposition)), $\phi = 1 - \alpha$. The gradient of $\tau$ in a
+cell $c$ is Green-Gauss's, with each face's stress the harmonic mean of its
+two cells', $\tau_f = 2\tau_0\tau_1/(\tau_0 + \tau_1)$, and the cell's own on a
+boundary,
+
+$$
+\nabla\tau_c = \frac{1}{V_c}\sum_f \tau_f\,\mathbf{n}_f A_f,
+$$
+
+and every particle in $c$ feels $\mathbf{F}_s = -V_p\nabla\tau_c / \phi_c$.
+With `deposition_width = 0` the volumes of a cell's particles sum to
+$\phi_c V_c$, so the forces on all particles sum to
+$-\sum_c \sum_f \tau_f \mathbf{n}_f A_f$, in which every interior face
+appears twice with opposite normals. A face between a cell of particles and
+one without carries no stress in the harmonic mean (the arithmetic mean
+would give it half the full cell's, a force on the empty cell that no particle
+receives), so the particles' total momentum is kept to round-off, and changes
+only by the walls' faces, which hold a bed up with the stress of the cells
+beside them. A spread deposit keeps it to the deposit's truncation error. $\phi_c$ in the divisor is floored at 0.01, where $\tau$ is
+negligible ($10^{-6} P_s$), so that a particle alone beside a packed cell is
+not flung out.
+
+The stress is explicit, and as $\phi \to \phi_{cp}$ it stiffens without
+bound: its waves through the particles travel at
+$\sqrt{(\mathrm{d}\tau/\mathrm{d}\phi)/\rho_p}$, and a particle that a step
+carries past $\phi_{cp}$ meets a stress $10^{7}$ times $P_s$. Snider solves
+the stress implicitly with his particle volume fraction; here each cell's
+force per volume is limited instead, to $|\mathbf{f}_s| \le
+\rho_p\,\Delta x_c/(4\Delta t^2)$ ($\Delta x_c = V_c^{1/d}$): within a step it
+moves a particle at most a quarter of its cell, as an implicit stress would
+stop it there. The limit holds only for overshoots past close packing; at
+rest and in smooth compression the stress is the model's.
+
+The field is the cells' values, read and halo-exchanged once
+per stage with the deposit; the gradient needs no further exchange, and the
+results are bitwise the same on any rank count.
 
 ## Evaporating droplets
 

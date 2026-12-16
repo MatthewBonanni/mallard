@@ -1591,7 +1591,10 @@ it); a file without particles seeds them from these keys.
 | `evaporation` | Evaporation model of droplets: `"abramzon_sirignano"` or `"d2_law"`, default `"abramzon_sirignano"` |
 | `flash_boiling` | Flash boiling of superheated droplets ([guide](guide/particles.md#flash-boiling)): `"adachi"` (Adachi et al.'s internal boiling above the boiling temperature at the gas pressure) or `"none"`, default `"adachi"` |
 | `minimum_diameter` | Droplets below this diameter are removed, their remains given to the gas with two-way coupling, default `diameter / 100` |
-| `coupling` | `"one-way"` (the particles feel the gas) or `"two-way"` (the gas feels the mass, momentum and energy they exchange, `"solid"` and `"droplet"`) ([Two-way coupling](guide/particles.md#two-way-coupling)), default `"one-way"` |
+| `coupling` | `"one-way"` (the particles feel the gas), `"two-way"` (the gas feels the mass, momentum and energy they exchange, `"solid"` and `"droplet"`) ([Two-way coupling](guide/particles.md#two-way-coupling)) or `"four-way"` (two-way, and the solid particles feel one another through a granular stress; [Collisions](guide/particles.md#collisions-four-way-coupling)), default `"one-way"` |
+| `granular_pressure` | With `coupling = "four-way"`: $P_s$ (Pa) of the granular stress `tau = P_s phi^beta / max(close_packing - phi, 1e-7 (1 - phi))`, default 100 |
+| `close_packing` | With `coupling = "four-way"`: the volume fraction where the granular stress diverges, between 0 and 1, default 0.64 |
+| `granular_exponent` | With `coupling = "four-way"`: beta of the granular stress, at least 1, default 3 |
 | `weight` | Particles per parcel (`"solid"`, `"droplet"`; per meter of depth in 2D), default 1 |
 | `deposition_width` | Standard deviation of the Gaussian that the coupling sources and dispersed-phase fields spread over (`"solid"`, `"droplet"`), default 0 (each particle's own cell) |
 | `volume_filtered` | `true`: the gas fills only the volume the particles leave it, with the force `p grad(alpha)` of the gas fraction `alpha = 1 - PARTICLE_VOLUME_FRACTION` and its work ([Dense suspensions](guide/particles.md#dense-suspensions)); implies the `"pressure_gradient"` force. Needs `coupling = "two-way"`, `"solid"` particles and a positive `deposition_width`. Default `false` |

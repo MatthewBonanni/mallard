@@ -319,8 +319,11 @@ class Particles {
         void remove_evaporated(const State & state, const std::function<void(const State &)> & exchange,
                                const rtype * accepted = nullptr);
 
-        /** @brief Whether the particles act on the gas (coupling = "two-way"): couple() after velocity(). */
+        /** @brief Whether the particles act on the gas (coupling = "two-way" or "four-way"): couple() after velocity(). */
         bool two_way() const { return coupled; }
+
+        /** @brief Whether the particles also act on one another (coupling = "four-way"): the granular stress. */
+        bool four_way() const { return solid.four_way; }
 
         /** @brief Whether some particles have subgrid dispersion (subgrid_dispersion): give set_subgrid() the LES's fields. */
         bool disperses() const { return dispersion_column > 0; }
@@ -356,9 +359,9 @@ class Particles {
 
         /**
          * @brief Whether the particles read the gas fraction that deposit_gas_fraction() deposits at each stage:
-         *        volume filtered or dense().
+         *        volume filtered, dense() or four_way().
          */
-        bool reads_gas_fraction() const { return filtered_gas || dense(); }
+        bool reads_gas_fraction() const { return filtered_gas || dense() || four_way(); }
 
         /**
          * @brief The gas fraction alpha = 1 - phi of the particles at the stage positions x_stage, deposited as
@@ -789,6 +792,15 @@ class Particles {
         particles::Deposition volume_deposit;  // reads_gas_fraction(): the particles' volume
         State gas_fractions;           // reads_gas_fraction(): (cell, 0) the gas fraction alpha
         Kokkos::View<rtype *> held_fractions;  // volume_filtered: (owned cell) of hold_gas_fraction()
+        particles::GranularStress granular;
+        Kokkos::View<rtype *[N_DIM]> granular_forces;  // four_way(): (owned cell) of granular_field()
+
+        /**
+         * @brief The granular stress's force per particle volume, -grad(tau) / phi, of each owned cell from
+         *        gas_fraction(), limited to move a particle GRANULAR_STEP of its cell in a step dt (the device's
+         *        when dt_device is set; dt = 0: unlimited).
+         */
+        void granular_field(rtype dt, const rtype * dt_device);
         particles::Quantities quantities;
         particles::ParticleProbes probes;
         particles::Injectors injectors;

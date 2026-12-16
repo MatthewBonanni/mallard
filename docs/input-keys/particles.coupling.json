@@ -1,6 +1,6 @@
 {
  "default": "\"one-way\"",
- "description": "`\"one-way\"` (the particles feel the gas) or `\"two-way\"` (the gas feels the mass, momentum and energy they exchange, `\"solid\"` and `\"droplet\"`) ([Two-way coupling](docs/guide/particles.md#two-way-coupling)), default `\"one-way\"`",
+ "description": "`\"one-way\"` (the particles feel the gas), `\"two-way\"` (the gas feels the mass, momentum and energy they exchange, `\"solid\"` and `\"droplet\"`) ([Two-way coupling](docs/guide/particles.md#two-way-coupling)) or `\"four-way\"` (two-way, and the solid particles feel one another through a granular stress; [Collisions](docs/guide/particles.md#collisions-four-way-coupling)), default `\"one-way\"`",
  "dims": [
   2,
   3
@@ -10,10 +10,12 @@
   "examples/droplet_turbulence/input.toml",
   "examples/methane_spray/input.toml",
   "examples/particle_cloud/input.toml",
+  "tools/dev/catalog_inputs/2d/colliding_particles.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml"
  ],
  "type": "string",
  "values": [
+  "four-way",
   "one-way",
   "two-way"
  ]

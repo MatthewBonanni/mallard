@@ -378,6 +378,12 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: `drag = "khalloufi_capecelatro"` of solid particles (Eqs. 3.2–3.4): Singh et al.'s drag in a suspension, at an effective Mach number.
 - <a id="sangani-zhang-prosperetti-1991"></a>A. S. Sangani, D. Z. Zhang and A. Prosperetti, The added mass, Basset, and viscous drag coefficients in nondilute bubbly liquids undergoing small-amplitude oscillatory motion, *Phys. Fluids A* 3, 2955–2970 (1991). [doi:10.1063/1.857838](https://doi.org/10.1063/1.857838)
   Used in: the volume-fraction factor $(1 + 2\phi)/(1 - \phi)^2$ of `drag = "khalloufi_capecelatro"`.
+- <a id="snider-2001"></a>D. M. Snider, An incompressible three-dimensional multiphase particle-in-cell model for dense particle flows, *J. Comput. Phys.* 170, 523–549 (2001). [doi:10.1006/jcph.2001.6747](https://doi.org/10.1006/jcph.2001.6747)
+  Used in: the granular stress of `coupling = "four-way"` (`particles::GranularStress`).
+- <a id="harris-crighton-1994"></a>S. E. Harris and D. G. Crighton, Solitons, solitary waves, and voidage disturbances in gas-fluidized beds, *J. Fluid Mech.* 266, 243–276 (1994). [doi:10.1017/S0022112094000996](https://doi.org/10.1017/S0022112094000996)
+  Used in: the form of the granular stress of `coupling = "four-way"`.
+- <a id="andrews-orourke-1996"></a>M. J. Andrews and P. J. O'Rourke, The multiphase particle-in-cell (MP-PIC) method for dense particulate flows, *Int. J. Multiphase Flow* 22, 379–402 (1996). [doi:10.1016/0301-9322(95)00072-0](https://doi.org/10.1016/0301-9322(95)00072-0)
+  Used in: the particle-phase stress of `coupling = "four-way"`.
 - <a id="gunn-1978"></a>D. J. Gunn, Transfer of heat or mass to particles in fixed and fluidised beds, *Int. J. Heat Mass Transfer* 21, 467–476 (1978). [doi:10.1016/0017-9310(78)90080-7](https://doi.org/10.1016/0017-9310(78)90080-7)
   Used in: `nusselt = "gunn"` of heated solid particles (`particles::gunn_nusselt`).
 - <a id="maxey-riley-1983"></a>M. R. Maxey and J. J. Riley, Equation of motion for a small rigid sphere in a nonuniform flow, *Phys. Fluids* 26, 883–889 (1983). [doi:10.1063/1.864230](https://doi.org/10.1063/1.864230)

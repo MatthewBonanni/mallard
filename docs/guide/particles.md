@@ -732,7 +732,7 @@ second order ([theory](../theory/particles.md#deposition)).*
 
 | Key | Default | Meaning |
 |---|---|---|
-| `coupling` | `"one-way"` | `"one-way"`: the particles feel the gas only; `"two-way"`: the gas feels them too |
+| `coupling` | `"one-way"` | `"one-way"`: the particles feel the gas only; `"two-way"`: the gas feels them too; `"four-way"`: and they feel one another ([Collisions](#collisions-four-way-coupling)) |
 | `weight` | 1 | Particles per parcel (per meter of depth in 2D) |
 | `deposition_width` | 0 | Standard deviation of the Gaussian the sources spread over; 0: each particle's own cell |
 
@@ -744,9 +744,9 @@ CUDA graphs.
 - The point-particle model assumes particles much smaller than the cells and a
   dilute suspension. `mallard check` warns where particles are larger than a
   tenth of their cell (`W-PARTICLE-SIZE`) and where the particle volume
-  fraction exceeds 1% (`W-PARTICLE-VOLUME-FRACTION`): collisions (four-way
-  coupling) are left out, and so is the volume the particles take from the gas
-  unless `volume_filtered = true` ([Dense suspensions](#dense-suspensions)).
+  fraction exceeds 1% (`W-PARTICLE-VOLUME-FRACTION`): collisions are left
+  out unless `coupling = "four-way"`, and so is the volume the particles take
+  from the gas unless `volume_filtered = true` ([Dense suspensions](#dense-suspensions)).
 - Two-way coupling needs solid particles; tracers are massless. Axisymmetric
   runs are refused.
 - A wide `deposition_width` costs spreading passes per stage, about
@@ -799,9 +799,10 @@ fixed `deposition_width`.
   of `alpha rho V`) to the time integrator's accuracy as the particles move,
   enter and leave, not to round-off, so the run's conservation ledger does not
   check the gas.
-- Collisions (four-way coupling) are not modeled: nothing stops particles
-  from packing beyond the random close packing of 64%. `mallard check` still
-  warns above 1% (`W-PARTICLE-VOLUME-FRACTION`).
+- Without `coupling = "four-way"` nothing stops particles from packing
+  beyond the random close packing of 64%
+  ([Collisions](#collisions-four-way-coupling)). `mallard check` warns above
+  1% (`W-PARTICLE-VOLUME-FRACTION`).
 - The drag and heat transfer are the single-particle laws unless `drag` and
   `nusselt` choose the [laws among neighbors](#drag-and-heat-transfer-among-neighbors).
 - Droplets are not volume filtered yet.
@@ -846,6 +847,64 @@ classic for fluidized beds. Check `phi` with the
 [`PARTICLE_VOLUME_FRACTION` field](#dispersed-phase-fields), and $Re_p$ and
 $M$ with `max` [quantities](#per-particle-quantities). Droplets refuse
 these laws: their volume is not deposited yet.
+
+### Collisions (four-way coupling)
+
+```toml
+[particles]
+type = "solid"
+coupling = "four-way"        # two-way, and the particles act on one another
+deposition_width = 1e-3      # m, a few cells (optional)
+granular_pressure = 100.0    # Pa, P_s
+close_packing = 0.64
+```
+
+In a dense suspension the particles collide: a bed settling onto a wall, or a
+curtain compressed by a shock, does not pack beyond close packing. Four-way
+coupling models the collisions as MP-PIC does
+([Snider 2001](../references.md#snider-2001)): as a granular stress, a
+pressure of the deposited volume fraction `phi` on the mesh,
+
+$$
+\tau = \frac{P_s\,\phi^\beta}{\max(\phi_{cp} - \phi,\ 10^{-7}(1 - \phi))},
+$$
+
+which grows without bound toward close packing $\phi_{cp}$, and each particle
+feels $-\nabla\tau/\phi$ over its volume
+([theory](../theory/particles.md#collisions-the-granular-stress)). The force
+acts among the particles and between them and the walls, not on the gas: the
+particles' total momentum changes only at walls. There is no neighbor search,
+so the cost is one deposit of the volume fraction and one gradient per stage,
+however dense the particles. `coupling = "four-way"` is `"two-way"` plus the
+stress, and combines with `volume_filtered` and the
+[laws among neighbors](#drag-and-heat-transfer-among-neighbors).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `granular_pressure` | 100 | $P_s$ (Pa): the stress's scale. The smaller, the closer a bed under its weight packs to `close_packing` |
+| `close_packing` | 0.64 | $\phi_{cp}$, where the stress diverges |
+| `granular_exponent` | 3 | $\beta$: how sharply the stress rises below close packing |
+
+A bed of weight per area $W$ comes to rest where $\tau$ reaches $W$ at its
+bottom, $\phi^\beta / (\phi_{cp} - \phi) = W / P_s$: with the default
+$P_s$, a bed 1 cm deep of sand-like particles (2500 kg/m³, $W \approx$ 150 Pa)
+packs to about 0.54 at its bottom, and $P_s$ = 1 Pa brings it within 0.002 of 0.64.
+
+**Pitfalls.**
+
+- The stress is of the cells' volume fraction, so it pushes the particles of
+  a cell as a group: it keeps the suspension below close packing on the
+  scale of the cells (or of `deposition_width`), not particle by particle,
+  and leaves out the particles' collisional velocity fluctuations (no
+  restitution between particles; `[[particles.walls]]` still sets them at walls).
+- The stress is explicit. Near close packing its force is limited so that a
+  step moves a particle at most a quarter of its cell; a bed packed very
+  close to $\phi_{cp}$ (a tiny `granular_pressure` under a heavy load) then
+  settles at a rate set by the step rather than by the stress.
+- A few parcels per cell make a ragged `phi` that jumps as each one crosses a
+  face: use many parcels per cell, or a `deposition_width` of a cell or two,
+  which smooths `phi` (and a packed bed's peak with it).
+- Droplets are refused: their volume is not deposited yet.
 
 ## Evaporating droplets
 
