@@ -137,14 +137,15 @@ struct ScalarFaceValues {
  *        that the flow block uses:
  *        - first order;
  *        - MUSCL: least-squares gradients and one limiter value per cell, the
- *          minimum over all scalars of the flow block's limiter type (but
- *          for the mass fractions besides the most abundant species with
- *          Barth-Jespersen, whose bounds are their neighbors' range). A mass
- *          fraction that would leave [0, 1] (Barth-Jespersen: that range) at a
- *          face by at most OWN_CUT_LO then scales its own slope to stay in,
- *          the cell's most abundant species taking what the others give up
- *          (the slopes still sum to zero); the slopes of gamma and e0, and the face density, change
- *          with that composition at the cell's p and T, so the face state
+ *          minimum over all scalars of the flow block's limiter type, except
+ *          the mass fractions with Barth-Jespersen. A mass fraction that
+ *          would leave [0, 1] (Barth-Jespersen: its neighbors' range, so
+ *          that chemistry noise does not cut every scalar) at a face by at
+ *          most OWN_CUT_LO then scales its own slope to stay in, the cell's
+ *          most abundant species taking what the others give up (the slopes
+ *          still sum to zero; with Barth-Jespersen that species is bounded by
+ *          [0, 1] only); the slopes of gamma and e0, and the face density,
+ *          change with that composition at the cell's p and T, so the face state
  *          stays that of its composition. A cut from OWN_CUT_HI reduces the
  *          limiter value of all scalars instead (one in between is split
  *          between the two, see shared_cut_weight), as does keeping the most

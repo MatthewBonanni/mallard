@@ -168,8 +168,8 @@ struct ScalarLimiterFunctor {
         for (uint32_t k = 1; k < n_species; k++) {
             if (scalars(c, k) > scalars(c, major)) major = k;
         }
-        // Barth-Jespersen keeps each mass fraction within its neighbors' range like the bounds below,
-        // so that a trace (chemistry noise) does not cut the limiter of every scalar
+        // Barth-Jespersen bounds each mass fraction by its own slope (below), so that chemistry noise in a
+        // trace, or in the most abundant species that it moves, does not cut the limiter of every scalar
         const bool range_bounds = limiter_type == LimiterType::BARTH_JESPERSEN && !independent;
         rtype phi = 1.0_r;
         for (uint32_t j = 0; j < n_scalars; j++) {
@@ -190,7 +190,7 @@ struct ScalarLimiterFunctor {
             rtype g[N_DIM];
             gemv<N_DIM>(M_inv, b, g);
             FOR_I_DIM gradients(c, j, i) = g[i];
-            if (limiter_type == LimiterType::NONE || (range_bounds && j < n_species && j != major)) continue;
+            if (limiter_type == LimiterType::NONE || (range_bounds && j < n_species)) continue;
             const rtype scale = j < n_species ? 1.0_r : (j == n_species ? gamma_c : e_scale);
             for (uint8_t m = 0; m < teno::MAX_FACES; m++) {
                 if (m >= n_faces) continue;

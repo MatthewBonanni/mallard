@@ -285,9 +285,11 @@ The design:
       A cut of `OWN_CUT_HI = 3e-4` or more reduces the shared limiter value
       instead, one in between partly (the ramp below), as do the most
       abundant species' bounds and `gamma - 1` keeping at least half its cell
-      value at every face (the physical bounds of item 3). Barth-Jespersen
-      keeps each `Y_k` within its neighbors' range, so with it no gradient is
-      ever cut.
+      value at every face (the physical bounds of item 3). With
+      Barth-Jespersen the mass fractions take no part in the shared value:
+      each `Y_k` is bounded by its own gradient as above, but to its
+      neighbors' range instead of `[0, 1]`, except the cell's most abundant
+      species, which keeps only `[0, 1]` (issue #1245).
     Least-squares reconstruction reproduces constants, so with shared weights
     `sum_k Y_k = 1` at every face point to round-off.
     A mass fraction within 16 machine epsilons of its cell value over the
@@ -316,6 +318,18 @@ The design:
     `theta` per cell with the round-off exclusion; per-species factors would
     need the most abundant species' face values to depend on every other
     species' polynomial.
+
+    With Barth-Jespersen (issue #1245) the range test of every `Y_k` still
+    went into the shared value, so a trace of chemistry noise outside its
+    neighbors' range cut every scalar of the cell, and so did the most
+    abundant species, which is one minus the others and carries their noise.
+    On a 2D analog of `flame_3d` (96 x 48 cells, 100 steps), `rtol` 1e-7
+    with `atol` 1e-11 against 1e-8 and 1e-12 moved the temperature by up to
+    2.4 K, `atol` alone by 1.9 K and `explicit_step` by 1.9e-4 K. Bounding
+    the other species by their own gradients left 1.0 K, all of it through
+    the most abundant species; keeping that one to `[0, 1]` only gives
+    1.7e-5 K, 1.3e-5 K and 8.2e-7 K. Its face values then stay within the
+    others' ranges as one minus them, not within its own neighbors' range.
 
     A cut slope moves the face composition between species of different
     formation energy, heat capacity and molar mass, so the face state follows

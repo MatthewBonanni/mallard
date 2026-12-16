@@ -613,6 +613,93 @@ TEST_P(ScalarLimiters, SlopeGivenToAMajorSpeciesBesidesTheComplementCarriesItsTh
     }
 }
 
+TEST_F(AirScalars, NoiseInTheMostAbundantSpeciesLeavesTheBarthJespersenLimiterAlone) {
+    // Chemistry noise above round-off moves the most abundant species with
+    // it, and its pattern changes with the solver's tolerances (issue #1245):
+    // here O2 = 0.7 + noise, N2 = 0.3 - HE - noise, in two patterns. If O2's
+    // noise reached the shared limiter, HE would lose its linear profile
+    // wherever a cell sits beside the noise, and the face values would move
+    // with the pattern by the size of the slopes instead of the noise
+    const double noise = 64.0 * double(std::numeric_limits<rtype>::epsilon());
+    const auto noisy = [noise](const bool columns) -> AirComposition {
+        return [=](const double x, const double y) -> std::array<double, N_AIR> {
+            const uint32_t i = static_cast<uint32_t>((columns ? x : y) * (columns ? NX : NY));
+            const double eta = i % (columns ? 3 : 2) == 0 ? noise : 0.0;
+            std::array<double, N_AIR> Y;
+            Y[HE] = he_linear(x, y);
+            Y[N2] = 0.3 - Y[HE] - eta;
+            Y[O2] = 0.7 + eta;
+            return Y;
+        };
+    };
+    const FaceStates a = reconstruct("barth_jespersen", noisy(true));
+    const FaceStates b = reconstruct("barth_jespersen", noisy(false));
+    expect_he_linear(*mesh, a.Y, "noise in columns");
+    expect_he_linear(*mesh, b.Y, "noise in rows");
+    for (uint32_t f = 0; f < mesh->n_faces; f++) {
+        for (uint8_t side = 0; side < 2; side++) {
+            const int32_t c = mesh->h_cells_of_face(f, side);
+            if (c < 0 || is_boundary_cell(*mesh, static_cast<uint32_t>(c))) continue;
+            for (uint32_t k = 0; k < N_AIR; k++) {
+                EXPECT_NEAR(double(a.Y(f, side, k)), double(b.Y(f, side, k)), 4.0 * noise)
+                    << "face " << f << " species " << k;
+            }
+            EXPECT_NEAR(double(a.thermo(f, 0, side, 0)), double(b.thermo(f, 0, side, 0)), 4.0 * noise)
+                << "face " << f;
+        }
+    }
+}
+
+TEST_F(AirScalars, BarthJespersenBoundsEachSpeciesButTheMostAbundantByItsNeighbors) {
+    // A rough composition, the most abundant species changing from cell to
+    // cell: every other species stays within the range of its cell and face
+    // neighbors at every face by its own slope; the most abundant one only
+    // within [0, 1], as the rest of the face composition leaves it (lo = 0
+    // and hi = 1 below)
+    const AirComposition rough = [](const double x, const double y) -> std::array<double, N_AIR> {
+        const uint32_t i = static_cast<uint32_t>(x * NX), j = static_cast<uint32_t>(y * NY);
+        std::array<double, N_AIR> Y;
+        Y[HE] = 0.05 * double((7 * i + 3 * j) % 11);
+        Y[N2] = 0.05 * double((5 * i + 2 * j * j) % 9);
+        Y[O2] = 1.0 - Y[HE] - Y[N2];
+        return Y;
+    };
+    const FaceStates face = reconstruct("barth_jespersen", rough);
+    const AirCells cells = air_cells(*mesh, host, rough);
+    const auto S = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), cells.S);
+    size_t cut_by_range = 0;
+    for (uint32_t c = 0; c < mesh->n_cells; c++) {
+        if (is_boundary_cell(*mesh, c)) continue;
+        uint32_t major = 0;
+        for (uint32_t k = 1; k < N_AIR; k++) {
+            if (S(c, k) > S(c, major)) major = k;
+        }
+        for (uint32_t k = 0; k < N_AIR; k++) {
+            double lo = double(S(c, k)), hi = lo;
+            for (uint32_t m = mesh->h_offsets_faces_of_cell(c); m < mesh->h_offsets_faces_of_cell(c + 1); m++) {
+                const uint32_t f = mesh->h_faces_of_cell(m);
+                const int32_t nb = mesh->h_cells_of_face(f, mesh->h_cells_of_face(f, 0) == int32_t(c) ? 1 : 0);
+                lo = std::min(lo, double(S(nb, k)));
+                hi = std::max(hi, double(S(nb, k)));
+            }
+            if (k == major) {
+                lo = 0.0;
+                hi = 1.0;
+            }
+            for (uint32_t m = mesh->h_offsets_faces_of_cell(c); m < mesh->h_offsets_faces_of_cell(c + 1); m++) {
+                const uint32_t f = mesh->h_faces_of_cell(m);
+                const double Y_f = double(face.Y(f, mesh->h_cells_of_face(f, 0) == int32_t(c) ? 0 : 1, k));
+                EXPECT_GE(Y_f, lo - roundoff(1e-15)) << "cell " << c << " species " << k;
+                EXPECT_LE(Y_f, hi + roundoff(1e-15)) << "cell " << c << " species " << k;
+                if (k != major && (Y_f - lo < roundoff(1e-15) || hi - Y_f < roundoff(1e-15)) && Y_f != double(S(c, k))) {
+                    cut_by_range++;
+                }
+            }
+        }
+    }
+    EXPECT_GT(cut_by_range, 0u) << "no species reached its neighbors' range: the test bounds nothing";
+}
+
 INSTANTIATE_TEST_SUITE_P(Reconstruction, ScalarLimiters,
                          ::testing::Values("none", "venkatakrishnan", "barth_jespersen"));
 
