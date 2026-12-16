@@ -68,6 +68,23 @@ an error. Under `mpirun -n N` it checks the run on N ranks.
 
 Its options: [`mallard check`](guide/cli.md#mallard-check). The report, with an example: [Checking an input](guide/input_files.md#checking-an-input).
 
+## Top-level keys
+
+Keys outside every table, at the top of the input.
+
+| Key | Description |
+|---|---|
+| `plugins` | Paths of [plugin](guide/plugins.md) libraries that add source types to the input, relative to the working directory, e.g. `["build/libheat_blob.so"]`. Each is built against this install of Mallard, which checks it at load. Default: `[]` |
+
+```toml
+plugins = ["build/libheat_blob.so"]
+
+[[sources]]
+type = "heat_blob"  # a source type of the plugin; its other keys are the plugin's
+rate = "2 MW/m^3"
+center = [0.5, 0.5]
+```
+
 ## `[check]`
 
 What the [resolution report](guide/input_files.md#resolution) of `mallard check`
@@ -1852,6 +1869,7 @@ graphs; domain averages add an exact global sum per stage, on the device).
 | Key | Default | Description |
 |---|---|---|
 | `name` | `sources[i]` | Name in the terminal output |
+| `type` | none | A source type of a [plugin](guide/plugins.md) the input loads (`plugins`): the entry's other keys are the plugin's, and `region`, `total` and the expressions do not apply. None: a source of the expressions below |
 | `region` | everywhere | A [region](#regions), or the name of one in [`[regions]`](#named-regions-regions): the values are multiplied by each cell's volume fraction of it. It must fill space (a volume; an area in 2D) |
 | `total` | `false` | `true`: the values are integrated rates over the region (kg/s, N, W; per unit depth in 2D, per radian in axisymmetric runs), spread over it in proportion to the volume fraction, so that their integral is exact on any mesh (for a moving region, at each stage); they may then depend on `t` and `copy` only |
 | `rho`, `rhou`, `rhoE` | none | Mass, momentum (one per component) and energy sources: numbers, quantities with units (`rhoE = "5 MW/m^3"`, with `total`: `"50 W"`) or expressions (in SI units) |

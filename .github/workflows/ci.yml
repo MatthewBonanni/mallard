@@ -846,6 +846,10 @@ jobs:
       - name: C++ API of the install
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: examples/cpp_api/ci.sh ${{ runner.temp }}/mallard ${{ runner.temp }}/cpp_api
+      # A plugin built against the install with find_package(Mallard COMPONENTS plugin2d) runs in mallard -i
+      - name: Plugin of the install
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: examples/plugin/ci.sh ${{ runner.temp }}/mallard ${{ runner.temp }}/plugin
       # The scripts the install wrote: bash and fish complete through them, zsh parses its own
       - name: Shell completion of the install
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}

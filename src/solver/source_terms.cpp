@@ -20,6 +20,7 @@
 #include "diagnostic_code.h"
 #include "expression.h"
 #include "input.h"
+#include "plugins.h"
 #include "region_input.h"
 #include "region_motion.h"
 
@@ -145,6 +146,41 @@ struct Accumulate {
 
 } // namespace
 
+namespace {
+
+/** @brief A [[sources]] entry with a type: a plugin's source, made from the entry's keys. */
+SourceTerms::PluginEntry read_plugin(const Input & input, const Input & entry, const std::string & where,
+                                     const std::string & type_name, const std::vector<std::string> & species) {
+    SourceTerms::PluginEntry p;
+    p.where = where;
+    p.type = type_name;
+    p.label = contains_optional(entry, "name") ? find_value<std::string>(entry, "name") : where;
+    const plugins::SourceType * type = plugins::source_type(input, p.type);
+    if (!type) {
+        Diagnostic d;
+        d.key = where + ".type";
+        d.line = line_of(entry, "type");
+        d.valid = plugins::source_types(input);
+        d.message = "\"" + p.type + "\" is no source type of the plugins this input loads";
+        d.suggestion = suggest_value(p.type, d.valid);
+        d.fix = "Load the plugin that defines it (plugins = [\"path/to/libplugin.so\"] at the top of the input), or "
+                "leave type out for a source of expressions";
+        d.docs = "docs/guide/plugins.md";
+        throw InputError(d);
+    }
+    plugins::Keys keys(entry, species);
+    try {
+        p.source = type->make(keys, p.type);
+    } catch (const InputError &) {
+        throw;
+    } catch (const std::exception & e) {
+        throw InputError(where + ": the plugin's source " + p.type + " failed: " + e.what());
+    }
+    return p;
+}
+
+} // namespace
+
 std::vector<std::pair<const Input *, std::string>> SourceTerms::tables_of(const Input & input) {
     std::vector<std::pair<const Input *, std::string>> out;
     if (input.contains("source")) {
@@ -176,10 +212,16 @@ SourceTerms::Read SourceTerms::read(const Input & input, const std::vector<std::
     const uint16_t n_variables = static_cast<uint16_t>(names.size());
     const bool mixture = !species.empty();
     for (const auto & [entry, where] : tables_of(input)) {
-        Entry & e = out.entries.emplace_back();
-        e.where = where;
         const bool legacy = where == "source";
         if (!entry->is_table()) throw InputError(where + " must be a table.");
+        if (!legacy) {
+            if (const auto type = find_optional<std::string>(*entry, "type", "a source of expressions")) {
+                out.plugins.push_back(read_plugin(input, *entry, where, *type, species));
+                continue;
+            }
+        }
+        Entry & e = out.entries.emplace_back();
+        e.where = where;
         if (legacy && entry->contains("time_dependent") && !entry->at("time_dependent").is_boolean()) {
             throw InputError("source.time_dependent must be true or false.");
         }
@@ -257,8 +299,14 @@ SourceTerms::SourceTerms(const Input & input, const std::shared_ptr<Mesh> & mesh
     Read read_terms = read(input, species, regions);
     const uint16_t n_variables = static_cast<uint16_t>(read_terms.variables.size());
     const uint32_t n_owned = mesh->n_owned();
-    m_empty = read_terms.entries.empty();
-    if (m_empty) return;
+    for (PluginEntry & p : read_terms.plugins) {
+        m_summary.setting("Source " + p.label, "plugin type " + p.type + " (" + plugins::source_type(input, p.type)->description + ")");
+        plugin_sources.push_back(std::move(p));
+    }
+    m_time = !plugin_sources.empty();
+    m_expressions = !read_terms.entries.empty();
+    m_empty = !m_expressions && plugin_sources.empty();
+    if (!m_expressions) return;
     if (read_terms.entries.front().where == "source" && input.at("source").contains("time_dependent")) {
         logging::warning(diagnostic_code::KEY_IGNORED,
                          "source.time_dependent is ignored: expressions of t are re-evaluated at every stage.");
@@ -438,24 +486,55 @@ void SourceTerms::move(const Kokkos::View<rtype> & time) {
 }
 
 void SourceTerms::add(const State & solution, const State & rhs, const Kokkos::View<rtype> & stage_time) {
-    if (m_means) update_means(solution);
-    if (!moving.empty()) move(stage_time);
-    gated::parallel_for("rhs_source_terms", mesh->n_owned(),
-                         TermKernel<AddToRhs>{static_field, dynamic_terms, table, weights, fields, means, stage_time,
-                                              integral_sums.sums(), n_species,
-                                              AddToRhs{rhs.flow, rhs.species, mesh->cell_measure}});
+    if (m_expressions) {
+        if (m_means) update_means(solution);
+        if (!moving.empty()) move(stage_time);
+        gated::parallel_for("rhs_source_terms", mesh->n_owned(),
+                             TermKernel<AddToRhs>{static_field, dynamic_terms, table, weights, fields, means, stage_time,
+                                                  integral_sums.sums(), n_species,
+                                                  AddToRhs{rhs.flow, rhs.species, mesh->cell_measure}});
+    }
+    if (plugin_sources.empty()) return;
+    add_plugins(solution, stage_time, rhs.flow.data(), rhs.flow.stride(0), rhs.flow.stride(1), rhs.species.data(),
+                rhs.species.stride(0), rhs.species.stride(1), mesh->cell_measure.data());
+}
+
+void SourceTerms::add_plugins(const State & solution, const Kokkos::View<rtype> & time, rtype * flow,
+                              const size_t flow_stride, const size_t flow_column_stride, rtype * species,
+                              const size_t species_stride, const size_t species_column_stride,
+                              const rtype * measure) const {
+    mallard::plugin::SourceLaunch l;
+    l.n_cells = mesh->n_owned();
+    l.n_species = n_species;
+    l.gate = gated::flag();
+    l.time = time.data();
+    l.U = {solution.flow.data(), solution.flow.stride(0), solution.flow.stride(1)};
+    l.W = {fields.W.data(), fields.W.stride(0), fields.W.stride(1)};
+    l.x = {fields.coords.data(), fields.coords.stride(0), fields.coords.stride(1)};
+    if (n_species > 0) l.Y = {fields.Y.data(), fields.Y.stride(0), fields.Y.stride(1)};
+    l.inv_W = fields.inv_W.data();
+    l.R = fields.R;
+    l.R_universal = fields.R_universal;
+    l.measure = measure;
+    l.flow = {flow, flow_stride, flow_column_stride};
+    l.species = {species, species_stride, species_column_stride};
+    for (const PluginEntry & p : plugin_sources) p.source->add(l);
 }
 
 void SourceTerms::evaluate(const State & solution, const Kokkos::View<rtype> & time,
                            const Kokkos::View<rtype **, Kokkos::LayoutRight> & out) {
     gated::fill(out, 0.0_r);
     if (m_empty) return;
-    if (m_means) update_means(solution);
-    if (!moving.empty()) move(time);
-    gated::parallel_for("source_values", mesh->n_owned(),
-                         TermKernel<Accumulate>{static_field, dynamic_terms, table, weights, fields, means, time,
-                                                integral_sums.sums(), n_species,
-                                                Accumulate{out}});
+    if (m_expressions) {
+        if (m_means) update_means(solution);
+        if (!moving.empty()) move(time);
+        gated::parallel_for("source_values", mesh->n_owned(),
+                             TermKernel<Accumulate>{static_field, dynamic_terms, table, weights, fields, means, time,
+                                                    integral_sums.sums(), n_species,
+                                                    Accumulate{out}});
+    }
+    if (plugin_sources.empty()) return;
+    add_plugins(solution, time, out.data(), out.stride(0), 1, out.data() + N_CONSERVATIVE, out.stride(0), 1, nullptr);
 }
 
 void SourceTerms::check_loops() const {
