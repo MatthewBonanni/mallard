@@ -238,6 +238,21 @@ Input region_value(const std::string & text) {
     return parsed.as_table().entries().at("region");
 }
 
+/** @brief Whether a --region value is the name of a boundary zone: of a [[boundaries]] entry, and not of [regions]. */
+bool boundary_zone(const Input & input, const Input & value) {
+    if (!value.is_string()) return false;
+    const Input * names = region::named_regions(input);
+    if (names && names->as_table().entries().contains(value.as_string())) return false;
+    const auto & top = input.as_table().entries();
+    if (!top.contains("boundaries") || !top.at("boundaries").is_array()) return false;
+    for (const Input & b : top.at("boundaries").as_array()) {
+        if (!b.is_table()) continue;
+        const auto & t = b.as_table().entries();
+        if (t.contains("name") && t.at("name").is_string() && t.at("name").as_string() == value.as_string()) return true;
+    }
+    return false;
+}
+
 /** @brief Whether a [[probes]] entry writes samples, not only reductions: a region probe writes none without n_points. */
 bool writes_samples(const Input & input, const Input::table_type & entry) {
     if (!entry.entries().contains("region")) return true;
@@ -353,9 +368,15 @@ Plan prepare(Input & input, const cli::Args & args, const std::string & dir, con
     if (args.has("--region")) {
         Input::table_type entry;
         entry["name"] = Input(name);
-        entry["region"] = region_value(args.value_or("--region", ""));
+        const Input region = region_value(args.value_or("--region", ""));
+        const bool zone = boundary_zone(input, region);
+        entry[zone ? "boundary" : "region"] = region;
         entry["fields"] = string_array(fields);
-        if (args.has("--reductions")) entry["reductions"] = string_array(split_list(args.value_or("--reductions", "")));
+        if (args.has("--reductions")) {
+            entry["reductions"] = string_array(split_list(args.value_or("--reductions", "")));
+        } else if (zone) {
+            entry["reductions"] = string_array({"integral", "mean", "min", "max"});
+        }
         if (args.has("--sampling")) entry["sampling"] = Input(args.value_or("--sampling", ""));
         if (std::find(kept.begin(), kept.end(), name) != kept.end()) {
             throw UsageError("the probe " + name + " of the input is extracted too: give --region another --name");

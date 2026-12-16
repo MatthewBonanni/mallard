@@ -305,7 +305,10 @@ constexpr Option EXTRACT_OPTIONS[] = {
      "Extract a region as a [[probes]] entry of --fields with this region: the name of a region of the input's "
      "[regions] or of the mesh (domain, a boundary or cell zone), or an inline TOML table, a region "
      "('{type = \"rectangle\", center = [0.5, 0.5], size = [0.4, 0.2]}') or a probe type ('{type = \"line\", "
-     "start = [0, 0], end = [1, 0], n_points = 50}'). Default: none."},
+     "start = [0, 0], end = [1, 0], n_points = 50}'). A boundary zone of the input's [[boundaries]] is a boundary "
+     "probe (boundary = ZONE): one sample per face, its face values as the run's boundary probes write them, with "
+     "x, y(, z), s (2D), the normal and AREA, and the face quantities (CP, CF, Y_PLUS, TAU_W, Q_W, ...). Default: "
+     "none."},
     {"--name", "", "NAME",
      "The name of the --region probe and of --snapshot: probe_NAME.csv, probe_NAME_reductions.csv, "
      "NAME.vtkhdf. Default: extract."},
@@ -313,8 +316,8 @@ constexpr Option EXTRACT_OPTIONS[] = {
      "The fields of --region and --snapshot, separated by commas, as [[probes]] and [[write_data]] take "
      "them (RHO,U,P,T,MASS_FLUX). Default: RHO,U,P,T."},
     {"--reductions", "", "LIST",
-     "The reductions of --region, separated by commas: integral, mean, favre, rms, min, max. Default: integral, "
-     "mean, min and max of a region; none of a probe type."},
+     "The reductions of --region, separated by commas: integral, mean, favre, rms, min, max, and of a boundary "
+     "zone moment. Default: integral, mean, min and max of a region; none of a probe type."},
     {"--sampling", "", "cell|point",
      "Whether --region samples cell averages or the reconstruction's point values. Default: cell."},
     {"--snapshot", "", "vtkhdf|vtu",

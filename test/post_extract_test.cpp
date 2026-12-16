@@ -258,6 +258,8 @@ TEST(PostExtractTest, BoundaryProbesOfTheRecordedInputAreTheRunsBitForBit) {
       << "[[probes]]\nname = \"walls\"\nboundary_type = \"wall\"\nfields = [\"P\"]\ninterval = 2\n"
       << "reductions = [\"integral\"]\nfile = \"" << run << "/probe_walls.csv\"\nreductions_file = \"" << run
       << "/probe_walls_reductions.csv\"\n"
+      << "[[probes]]\nname = \"bottom_point\"\nboundary = \"bottom\"\nfields = [\"P\", \"TRACTION_PRESSURE\"]\n"
+      << "sampling = \"point\"\ninterval = 2\nfile = \"" << run << "/probe_bottom_point.csv\"\n"
       << "[[write_data]]\nprefix = \"" << run << "/restart\"\nformat = \"restart\"\ninterval = 2\n";
     {
         Solver solver;
@@ -281,6 +283,21 @@ TEST(PostExtractTest, BoundaryProbesOfTheRecordedInputAreTheRunsBitForBit) {
         EXPECT_FALSE(expected.empty()) << file;
         EXPECT_EQ(rows(out + file), expected) << file;
     }
+
+    // A boundary zone given as --region is the run's boundary probe of that zone, face quantities included
+    const std::string zone = fresh_dir("boundary_zone");
+    ASSERT_EQ(extract({run + "/restart_000004.restart", "--region", "bottom", "--fields", "RHO,P", "--name", "bottom",
+                       "-o", zone}),
+              0);
+    ASSERT_EQ(extract({run + "/restart_000004.restart", "--region", "bottom", "--fields", "P,TRACTION_PRESSURE",
+                       "--sampling", "point", "--name", "bottom_point", "-o", zone}),
+              0);
+    for (const char * file : {"/probe_bottom.csv", "/probe_bottom_point.csv"}) {
+        const std::vector<std::string> expected = at_step_4(run + file);
+        EXPECT_FALSE(expected.empty()) << file;
+        EXPECT_EQ(rows(zone + file), expected) << file;
+    }
+    EXPECT_EQ(rows(zone + "/probe_bottom_reductions.csv").size(), 1u);
 }
 
 TEST(PostExtractTest, FileOfAnotherMeshIsAnError) {

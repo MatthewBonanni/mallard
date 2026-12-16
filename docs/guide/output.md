@@ -1808,7 +1808,9 @@ $ mallard info solut/flow.vtkhdf
 
 `mallard post extract` evaluates probes, region integrals and snapshots of
 chosen fields on the state of restart files and snapshots after the run, as
-the run would have written them ([Probes of existing output](probes.md#probes-of-existing-output)),
+the run would have written them, a boundary zone's faces with its wall
+quantities (`--region wall --fields CP,CF,Y_PLUS`) included
+([Probes of existing output](probes.md#probes-of-existing-output)),
 `mallard post derive` their [derived fields](#derived-fields-after-the-run), and
 `mallard post average` their means, RMS, Reynolds and Favre covariances over
 the series, per cell or over homogeneous directions, as `[statistics]` keeps
