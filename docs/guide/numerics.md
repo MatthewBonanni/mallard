@@ -544,6 +544,7 @@ time_integrator = "RK4"
 ```
 
 *Used in:*
+[`tracer_statistics`](https://matthewbonanni.github.io/mallard/docs/examples/#tracer-statistics),
 [`couette_dispersion`](https://matthewbonanni.github.io/mallard/docs/examples/#couette-dispersion),
 [`cbc_les`](https://matthewbonanni.github.io/mallard/docs/examples/#cbc-les).
 

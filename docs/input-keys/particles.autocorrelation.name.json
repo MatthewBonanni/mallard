@@ -1,0 +1,12 @@
+{
+ "description": "Its name. Required",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#particlesautocorrelation",
+ "required": true,
+ "set_in": [
+  "examples/tracer_statistics/input.toml"
+ ],
+ "type": "string"
+}

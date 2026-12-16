@@ -1,0 +1,12 @@
+{
+ "description": "The Lagrangian velocity autocorrelation of the particles from an origin ([Lagrangian statistics](docs/guide/particles.md#lagrangian-statistics)): per row `step`, `t`, `TAU` (`t` less the origin's), `COUNT`, the velocity covariances `C_XX`, `C_YY`, (`C_ZZ`) between the origin and `t`, and `RHO`, their sum over its value at the origin.",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#particlesautocorrelation",
+ "form": "array",
+ "set_in": [
+  "examples/tracer_statistics/input.toml"
+ ],
+ "type": "array"
+}
