@@ -1,0 +1,10 @@
+{
+ "description": "Turn the vector and tensor columns into the inlet's frame, as in [`[[initialize.data]]`](#initializedata) (default none)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#boundariesdata",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/profile_rotate.toml"
+ ]
+}
