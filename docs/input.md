@@ -1236,7 +1236,7 @@ ranks. A probe that is not due costs nothing.
 | `moment_center` | Point about which `moment` takes the moments, default the origin |
 | `reductions_file` | Default `probe_<name>_reductions.csv` |
 | `copies` | `"combined"` (default): a region with `repeat` is one region; `"each"`: one probe per copy, `<name>_copy<k>`, each writing its reductions to `reductions_file` with `_copy<k>` before the extension ([Arrays of copies](guide/geometry.md#arrays-of-copies)) |
-| `scale`, `rotate`, `pivot`, `translate` | Transform of the geometry, as for [regions](#regions): scaled (a factor, or one per axis), then rotated (2D: `rotate = <degrees>`; 3D: `rotate = {axis = [x, y, z], angle = <degrees>}` or `{axes = [[...], [...], [...]]}`), both about `pivot` (default the origin), then translated |
+| `scale`, `rotate`, `pivot`, `translate` | Transform of the geometry, as for [regions](#regions): scaled (a factor, or one per axis), then rotated (2D: `rotate = <degrees>`; 3D: `rotate = {axis = [x, y, z], angle = <degrees>}` or `{axes = [[...], [...], [...]]}`), both about `pivot` (default the origin), then translated. The `translate` components and the `rotate` angle of points and curves may be expressions of `t`: the probe [moves](guide/probes.md#moving-probes) |
 
 Types (`[x, y(, z)]` points):
 
