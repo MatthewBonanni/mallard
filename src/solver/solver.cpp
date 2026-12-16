@@ -517,6 +517,7 @@ void Solver::init_physics() {
                       {"mixture",
                        {"Mixture of species from a mechanism, with mixture-averaged transport and finite-rate chemistry"}},
                       {"perfect", {"A single calorically perfect gas"}}});
+    record_models("physics.gas", {{"flamelet", "docs/theory/flamelet.md", "Pierce & Moin 2004"}});
     const std::string unit_system = find_value_or<std::string>(input, "physics", "units", "SI");
     record_options("physics.units", {"SI", "nondimensional"});
     if (unit_system != "SI" && unit_system != "nondimensional") {
