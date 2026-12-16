@@ -3736,7 +3736,11 @@ bool Probes::reads_intervals(const size_t k) const {
 
 bool Probes::moves(const size_t k) const { return probes[k]->motion != nullptr || probes[k]->isosurface != nullptr; }
 
-bool Probes::reduces_staged(const size_t k) const { return probes[k]->isosurface == nullptr; }
+bool Probes::reduces_staged(const size_t k) const {
+    const Probe & p = *probes[k];
+    if (!p.isosurface) return true;
+    return p.isosurface->levels && !p.average && region::cuts_on_device(*p.isosurface->mesh, *p.isosurface->region);
+}
 
 bool Probes::follows_solution(const size_t k) const { return probes[k]->solution; }
 
@@ -3768,17 +3772,10 @@ void Probes::stage(const size_t k, const uint64_t n_records, const Statistics & 
         const size_t n_crossed = levels.cells.size();
         iso.capacity = static_cast<uint32_t>(std::min<size_t>(n_owned, std::max<size_t>(2 * n_crossed, 64)));
         using Pinned = Kokkos::SharedHostPinnedSpace;
-        if (iso.per_cell) {
-            Samples & c = iso.crossed;
-            c.cells = iso.levels->cells();
-            c.count = iso.levels->count();
-            c.normals = Kokkos::View<rtype *[N_DIM]>("probe_crossed_normals", n_owned);
-            c.W = Kokkos::View<rtype *[N_CONSERVATIVE]>("probe_crossed_W", n_owned);
-            c.values = Kokkos::View<rtype **, Kokkos::LayoutRight>("probe_crossed_values", n_owned, p.n_evaluated());
-            c.allocate_staging(n_records, iso.capacity);
-        } else {
+        iso.cut = nullptr;
+        if (!iso.per_cell || reduce) {
             // Twice the quadrature points of the surface at t, and as many per staged cell as it has per crossed
-            // cell over the ranks, cut and sampled where they lie
+            // cell over the ranks, cut where they lie (per cell: for the cells' weights alone)
             const uint64_t n_points = iso.extraction->elements(levels).quad_points.size();
             uint64_t all_points = n_points, all_crossed = n_crossed;
             if (iso.mesh->n_global_cells > 0) {
@@ -3789,6 +3786,17 @@ void Probes::stage(const size_t k, const uint64_t n_records, const Statistics & 
             const uint32_t capacity = static_cast<uint32_t>(
                 std::max<uint64_t>({2 * n_points, per_cell * iso.capacity, 256}));
             iso.cut = std::make_shared<region::LevelCut>(*iso.mesh, *iso.region, *iso.extraction, iso.levels, capacity);
+        }
+        if (iso.per_cell) {
+            Samples & c = iso.crossed;
+            c.cells = iso.levels->cells();
+            c.count = iso.levels->count();
+            c.normals = Kokkos::View<rtype *[N_DIM]>("probe_crossed_normals", n_owned);
+            c.W = Kokkos::View<rtype *[N_CONSERVATIVE]>("probe_crossed_W", n_owned);
+            c.values = Kokkos::View<rtype **, Kokkos::LayoutRight>("probe_crossed_values", n_owned, p.n_evaluated());
+            c.allocate_staging(n_records, iso.capacity);
+        } else {
+            const uint32_t capacity = iso.cut->capacity();
             Samples & q = iso.points;
             q.cells = iso.cut->cells();
             q.count = iso.cut->total();
@@ -3811,6 +3819,40 @@ void Probes::stage(const size_t k, const uint64_t n_records, const Statistics & 
         iso.staged_levels = Kokkos::View<double **, Kokkos::LayoutRight, Pinned>(
             "probe_staged_levels", n_records, size_t(iso.capacity) * iso.levels->size() * (N_DIM + 1));
         iso.staged_count = Kokkos::View<uint32_t *, Pinned>("probe_staged_crossed_count", n_records);
+        p.device_reduction = nullptr;
+        if (!reduce) return;
+        // Probe::reduce's samples: the crossed cells that hold points, each weighing their sum (per cell), or the
+        // cut's points with their weights, the first count() of either
+        auto r = std::make_shared<Probe::DeviceReduction>();
+        std::vector<ProbeTerm> terms;
+        std::vector<ProbeOutput> outputs;
+        p.reduction_plan(terms, outputs);
+        const Samples & S = iso.per_cell ? iso.crossed : iso.points;
+        const uint32_t n_local = static_cast<uint32_t>(S.cells.extent(0));
+        r->use_nccl = use_nccl;
+        r->count = iso.per_cell ? iso.levels->count() : iso.cut->total();
+        if (iso.per_cell) {
+            r->weights = Kokkos::View<double *>("probe_reduction_weights", n_local);
+            r->points = Kokkos::View<uint32_t *>("probe_reduction_points", n_local);
+        } else {
+            r->weights = iso.cut->weights();
+        }
+        r->summed = std::any_of(outputs.begin(), outputs.end(), [](const ProbeOutput & o) {
+            return o.kind != ProbeOutput::MIN && o.kind != ProbeOutput::MAX;
+        });
+        r->outputs = to_device(outputs, "probe_reduction_outputs");
+        if (r->summed) {
+            r->terms = to_device(terms, "probe_reduction_terms");
+            r->values = Kokkos::View<double **, Kokkos::LayoutRight>("probe_reduction_values", n_local, terms.size());
+            r->sums = ExactSums(static_cast<uint32_t>(terms.size()), n_local, iso.mesh->n_global_cells > 0, use_nccl);
+        }
+        if (std::any_of(outputs.begin(), outputs.end(), [](const ProbeOutput & o) {
+                return o.kind == ProbeOutput::MIN || o.kind == ProbeOutput::MAX;
+            })) {
+            r->lo = Kokkos::View<double *>("probe_reduction_lo", p.variables.size());
+            r->hi = Kokkos::View<double *>("probe_reduction_hi", p.variables.size());
+        }
+        p.device_reduction = r;
         return;
     }
     // Writes that need only the reductions take them from the device, and the samples' values stay there
@@ -3961,9 +4003,12 @@ void Probes::reduce_staged(const size_t k, const uint32_t * due, double * out, c
     using DeviceMemory = Kokkos::DefaultExecutionSpace::memory_space;
     const Probe & p = *probes[k];
     const Probe::DeviceReduction & r = *p.device_reduction;
-    const bool points = !p.motion && p.quadrature.n_global == 0;
-    const Samples & S = points ? p.nodes : p.quadrature;
+    const Probe::Isosurface * const iso = p.isosurface.get();
+    const bool points = !p.motion && !iso && p.quadrature.n_global == 0;
+    const Samples & S = iso ? (iso->per_cell ? iso->crossed : iso->points) : points ? p.nodes : p.quadrature;
     const uint32_t n_local = static_cast<uint32_t>(S.cells.extent(0));
+    const bool spread = iso ? iso->mesh->n_global_cells > 0 : S.distributed;
+    if (iso && iso->per_cell) iso->cut->cell_weights(r.weights, r.points);
     // The samples' values, or an averaging probe's means of them (moving regions: of the cells they hold, as
     // Probe::mean_fields gives them)
     const auto q = S.values;
@@ -3977,6 +4022,10 @@ void Probes::reduce_staged(const size_t k, const uint32_t * due, double * out, c
     const auto count = r.count;
     const bool counted = count.is_allocated();
     const auto weights = r.weights;
+    // Isosurfaces per cell reduce the crossed cells that hold points; extrema are of the samples of positive weight
+    // in moving regions, of every sample in isosurfaces
+    const auto present = r.points;
+    const bool sparse = present.is_allocated(), positive = p.motion != nullptr;
     if (r.summed) {
         const auto terms = r.terms;
         const auto positions = r.positions;
@@ -3985,6 +4034,10 @@ void Probes::reduce_staged(const size_t k, const uint32_t * due, double * out, c
         const uint32_t n_terms = static_cast<uint32_t>(terms.extent(0));
         gated::parallel_for("probe_reduction_terms", n_local, KOKKOS_LAMBDA(const uint32_t i) {
             if (counted && i >= count()) return;
+            if (sparse && present(i) == 0) {
+                for (uint32_t t = 0; t < n_terms; t++) values(i, t) = 0.0;
+                return;
+            }
             double x[3] = {0.0, 0.0, 0.0};
             if (moments) {
                 for (int d = 0; d < 3; d++) x[d] = positions(i, d);
@@ -4007,19 +4060,25 @@ void Probes::reduce_staged(const size_t k, const uint32_t * due, double * out, c
         const uint32_t n_nodes = points || !p.samples_nodes() ? 0 : static_cast<uint32_t>(p.nodes.cells.extent(0));
         for (uint32_t v = 0; v < lo.extent(0); v++) {
             gated::parallel_reduce("probe_reduction_min", n_local + n_nodes, KOKKOS_LAMBDA(const uint32_t i, double & m) {
-                if (counted && i < n_local && (i >= count() || !(weights(i) > 0.0))) return;
+                if (counted && i < n_local &&
+                    (i >= count() || (positive && !(weights(i) > 0.0)) || (sparse && present(i) == 0))) {
+                    return;
+                }
                 const double x = averaged ? (i < n_local ? mq(i, v) : mn(i - n_local, v))
                                           : static_cast<double>(i < n_local ? q(i, v) : nodes(i - n_local, v));
                 if (x < m) m = x;
             }, Kokkos::Min<double, DeviceMemory>(Kokkos::View<double, DeviceMemory>(lo.data() + v)));
             gated::parallel_reduce("probe_reduction_max", n_local + n_nodes, KOKKOS_LAMBDA(const uint32_t i, double & m) {
-                if (counted && i < n_local && (i >= count() || !(weights(i) > 0.0))) return;
+                if (counted && i < n_local &&
+                    (i >= count() || (positive && !(weights(i) > 0.0)) || (sparse && present(i) == 0))) {
+                    return;
+                }
                 const double x = averaged ? (i < n_local ? mq(i, v) : mn(i - n_local, v))
                                           : static_cast<double>(i < n_local ? q(i, v) : nodes(i - n_local, v));
                 if (x > m) m = x;
             }, Kokkos::Max<double, DeviceMemory>(Kokkos::View<double, DeviceMemory>(hi.data() + v)));
         }
-        if (S.distributed) {
+        if (spread) {
             comm::allreduce_device(lo, comm::Op::MIN, r.use_nccl);
             comm::allreduce_device(hi, comm::Op::MAX, r.use_nccl);
         }
@@ -4165,7 +4224,7 @@ void Probes::select_staged(const size_t k, const Kokkos::View<const rtype> & tim
 
 void Probes::evaluate_staged(const size_t k, const ProbeFields & fields, const uint64_t * seq) {
     Probe & p = *probes[k];
-    if (p.isosurface && p.isosurface->cut) {
+    if (p.isosurface && !p.isosurface->per_cell) {
         // The values at the quadrature points cut on the device, and the levels the host cuts them from again
         Samples & q = p.isosurface->points;
         p.sample_cut();
@@ -5471,7 +5530,7 @@ void cut_samples(const region::LevelCut & cut, const Kokkos::View<const rtype *[
 void Probes::Probe::stage_crossed(const uint64_t * seq) const {
     const Isosurface & iso = *isosurface;
     stage_levels(*iso.levels, iso.staged_cells, iso.staged_levels, iso.staged_count, seq);
-    if (iso.cut) stage_total(iso.cut->total(), iso.staged_points, seq);
+    if (!iso.per_cell) stage_total(iso.cut->total(), iso.staged_points, seq);
 }
 
 void Probes::Probe::sample_cut() const {
@@ -5490,7 +5549,7 @@ void Probes::Probe::extracted(const uint64_t slot) {
     // The host's samples of these levels, without their device views, taking the staged values: per cell, of
     // their cells; else the device's of its own cut of the levels, point by point in the same order
     std::vector<probe::Point> normals;
-    const bool per_cell = iso.cut == nullptr;
+    const bool per_cell = iso.per_cell;
     const probe::CellPoints set = element_samples(*this, *iso.mesh, iso.extraction->elements(levels), per_cell, normals);
     if (!per_cell && set.cells.size() != iso.staged_points(slot)) {
         throw std::logic_error("probe " + name + ": the device cut the isosurface differently from the host");
