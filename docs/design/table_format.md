@@ -248,7 +248,7 @@ Fields:
 
 | Field | Units | Axes | Meaning | Check |
 |---|---|---|---|---|
-| `C_MIN`, `C_MAX` | `1` | `Z`, `SZ` | The least and largest mean progress variable `sum_k w_k Y_k` at `(Z, SZ)`, the bounds of `LAMBDA` | >= 0, `C_MAX >= C_MIN` |
+| `C_MIN`, `C_MAX` | `1` | `Z`, `SZ` (with heat loss `Z`, `SZ`, `H_NORM`) | The least and largest mean progress variable `sum_k w_k Y_k` at `(Z, SZ)`, the bounds of `LAMBDA` | >= 0, `C_MAX >= C_MIN` |
 | `OMEGA_C` | `kg m-3 s-1` | all | Mean source of `rho C` at the tabulated state | finite |
 | `RHO0` | `kg m-3` | all | Density of the tabulated state | > 0 |
 
@@ -341,16 +341,54 @@ viscosity and `KAPPA / CP`, and the activation temperature of the source.
 
 Mallard ignores them today.
 
-### 5.4 Reserved model tags and optional axes
+### 5.4 Heat loss: the optional axis `H_NORM`
+
+Flamelets that have lost heat, for flames near cold walls or radiating
+(#1659): the levels of a heat-loss parameter, each a set of flamelets of
+the model, tabulated on one more axis. `H_NORM` is an optional axis of
+`fpv` and `fpi`, never a model of its own (the tag `fpv-h` of chemtab's
+first heat-loss tables is retired, and Mallard refuses it with how to
+regenerate the table). A table with it has the axes, in this order:
+
+| Axis | `quantity` | `transform` | Last node | Meaning |
+|---|---|---|---|---|
+| `Z`, `SZ` | as the model's | | | |
+| `H_NORM` | `H` | `bounds` | exactly 1 | Normalized mean enthalpy `(H - H_MIN) / (H_MAX - H_MIN)` at that `(Z, SZ)`: 1 adiabatic, 0 the largest loss tabulated |
+| `LAMBDA` | `C` | `bounds` | exactly 1 | As the model's, between the bounds of `C` at that `(Z, SZ, H_NORM)` |
+
+Fields, besides the model's:
+
+| Field | Units | Axes | Meaning | Check |
+|---|---|---|---|---|
+| `H_MIN`, `H_MAX` | `J kg-1` | `Z`, `SZ` | The least and largest mean enthalpy at `(Z, SZ)`, the bounds of `H_NORM`: the deepest level's and the adiabatic one's | finite, `H_MAX >= H_MIN` |
+
+`H` is the specific enthalpy, formation enthalpies included, on the
+reference of `E0` (Cantera's). `C_MIN` and `C_MAX` are on the axes before
+`LAMBDA`, `(Z, SZ, H_NORM)`: a level that has lost heat has no
+extinguished branch, so its least `C` lies above the adiabatic one's. Every
+other field of the model, the thermodynamics and transport is on all four
+axes; `SL` and `DELTA_L` of `fpi` stay on `(Z, SZ)`.
+
+A lookup locates the axes in order: `Z`, `SZ`, then `H_NORM` from `H`
+between `H_MIN` and `H_MAX` at `(Z, SZ)`, then `LAMBDA` from `C` between
+`C_MIN` and `C_MAX` at `(Z, SZ, H_NORM)`, each clamped to its axis (0
+where its bounds coincide, as at the pure streams, where every level is
+the same state). Where the levels come from (prescribed enthalpy defects,
+burner-stabilized or radiating flamelets) is the generator's choice and
+its provenance; the axis means the same for all of them.
+
+Mallard reads, checks and looks up such tables (`mallard table check`
+accepts them). A run with `gas = "flamelet"` refuses them until the solver
+couples the enthalpy to the table ([flamelet.md](flamelet.md#11-stages),
+stage 6).
+
+### 5.5 Reserved model tags and optional axes
 
 A model tag names the parametrization (`fpv`, `fpi`); extra dimensions are
 optional axes of a model, never separate models. These will be specified here
 when Mallard reads them. Until then, Mallard refuses them by name:
 
 - `slfm`: steady laminar flamelets, axes `Z`, `SZ`, `CHI_ST`;
-- heat loss (#1659): an optional axis `H_NORM` of `fpv` and `fpi` between `SZ`
-  and `LAMBDA`, with `quantity = "H"` and `transform = "bounds"` (fields
-  `H_MIN`, `H_MAX` on the axes before it), which chemtab already writes;
 - names for several streams (two mixture fractions) when they are designed.
 
 **More dimensions** (pressure, heat loss, a second stream) are extra axes of
@@ -474,9 +512,12 @@ species H2, O2, H2O and N2) in float64, and
 table in float32, and
 [`fixture_fpi.h5`](../../test/data/flamelet/fixture_fpi.h5) the same fields
 under the `fpi` tag, with its `flame`, `flammability` and the optional `SL` and
-`DELTA_L`. Their full-rank fields are synthetic functions, multilinear in
-`(Z, SZ, LAMBDA)`, so lookups reproduce them exactly; `C = Y_H2O` as its
-`progress_variable` says, between `C_MIN = 0` and `C_MAX` on `(Z, SZ)`. They
+`DELTA_L`, and
+[`fixture_fpv_heat_loss.h5`](../../test/data/flamelet/fixture_fpv_heat_loss.h5)
+an `fpv` table with the heat-loss axis (5 x 3 x 3 x 4 nodes on `Z`, `SZ`,
+`H_NORM`, `LAMBDA`). Their full-rank fields are synthetic functions, multilinear in
+the axes, so lookups reproduce them exactly; `C = Y_H2O` as its
+`progress_variable` says, between `C_MIN` and `C_MAX` on the axes before `LAMBDA`. They
 test the format, not combustion. The h5py script that wrote them is in their
 own `/provenance/input`. The `solver_*.h5` tables beside them are the
 solver tests' synthetic tables, also with their writer inside. A generator

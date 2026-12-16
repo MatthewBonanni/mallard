@@ -384,6 +384,58 @@ TEST(InitialStateTest, ProfilesAndPointsFeedExpressions) {
     }
 }
 
+TEST(InitialStateTest, DataReportTheirRangeAtTheCellsAndStopBeyondATableIfAsked) {
+    // u = 1 + 2 s on s in [0, 1], on 4 cells per side: read at x, the table covers every vertex and the
+    // cell averages are exact; read at 2 x, the cells with a vertex beyond x = 0.5 hold its end value
+    const std::string table = write_temp("coverage.csv", "s,u\n0,1\n0.5,2\n1,3\n");
+    const std::string zero = N_DIM == 3 ? ", \"0\", \"0\"]\n" : ", \"0\"]\n";
+    const std::string base = "type = \"analytical\"\nrho = \"1\"\np = \"1\"\nu = [\"line_u\"" + zero;
+    auto entry = [&](const std::string & at, const std::string & keys) {
+        return "[[initialize.data]]\nname = \"line\"\nfile = \"" + table + "\"\nat = [\"" + at + "\"]\n" + keys;
+    };
+    const uint32_t beyond = N_DIM == 2 ? 8 : 32;
+    {
+        const auto s = initialized(box("cartesian", 4, entry("x", "outside = \"error\"\n"), base));
+        EXPECT_NE(s->get_initial_state().find("column s <- cell x, 0 to 1 m; values line_u"), std::string::npos)
+            << s->get_initial_state();
+        const Mesh & mesh = *s->get_mesh();
+        for (uint32_t c = 0; c < mesh.n_owned(); c++) {
+            const double x = double(mesh.h_cell_coords(c, 0));
+            EXPECT_NEAR(double(s->h_conservatives(c, 1)), 1.0 + 2.0 * x, roundoff(1e-12)) << "cell " << c;
+        }
+    }
+    {
+        const auto s = initialized(box("cartesian", 4, entry("2 * x", ""), base));
+        const std::string expected = "column s <- cell \"2 * x\", 0 to 2, " + std::to_string(beyond) +
+                                     " cells beyond the column's 0 to 1 take its end values";
+        EXPECT_NE(s->get_initial_state().find(expected), std::string::npos) << s->get_initial_state();
+        const Mesh & mesh = *s->get_mesh();
+        for (uint32_t c = 0; c < mesh.n_owned(); c++) {
+            const double x = double(mesh.h_cell_coords(c, 0));
+            const double u = x > 0.5 ? 3.0 : 1.0 + 4.0 * x;
+            EXPECT_NEAR(double(s->h_conservatives(c, 1)), u, roundoff(1e-12)) << "cell " << c;
+        }
+    }
+    try {
+        initialized(box("cartesian", 4, entry("2 * x", "outside = \"error\"\n"), base));
+        ADD_FAILURE() << "cells beyond the table were accepted";
+    } catch (const InputError & e) {
+        const std::string expected = "data \"line\": column s <- cell \"2 * x\" is 0 to 2 at the cells' vertices, "
+                                     "beyond the column's 0 to 1 in " + std::to_string(beyond) + " cells";
+        EXPECT_NE(std::string(e.what()).find(expected), std::string::npos) << e.what();
+        EXPECT_NE(std::string(e.what()).find("initialize.data[0].outside"), std::string::npos) << e.what();
+    }
+    const std::string points = write_temp("coverage_points.csv", N_DIM == 2 ? "x,y,v\n0,0,1\n" : "x,y,z,v\n0,0,0,1\n");
+    const std::string cloud = "[[initialize.data]]\nname = \"line\"\ntype = \"points\"\nfile = \"" + points +
+                              "\"\noutside = \"error\"\n";
+    try {
+        initialized(box("cartesian", 4, cloud, "type = \"analytical\"\nrho = \"1\"\np = \"1\"\nu = [\"line_v\"" + zero));
+        ADD_FAILURE() << "outside was accepted on a point cloud";
+    } catch (const InputError & e) {
+        EXPECT_NE(std::string(e.what()).find("a point cloud has no range"), std::string::npos) << e.what();
+    }
+}
+
 TEST(InitialStateTest, RegionsOverARestartKeepTheCellsTheyMiss) {
     const std::string dir = (rank_scratch_dir() / "restart").string();
     const std::string write = "[[write_data]]\nprefix = \"" + dir + "/r\"\nformat = \"restart\"\ninterval = 1\n";

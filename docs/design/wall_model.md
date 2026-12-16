@@ -126,30 +126,14 @@ removes it.
 ## 3. Equilibrium ODE model (stage 1, decision 5)
 
 Thin-layer, equilibrium (no convection, no pressure gradient) momentum and
-energy equations along the wall-normal coordinate $y$ from the wall to $h$
-(Kawai & Larsson 2012; Larsson et al. 2016):
+energy equations along the wall-normal coordinate from the wall to $h$, with
+a mixing-length eddy viscosity damped in semi-local units (Kawai & Larsson
+2012; Larsson et al. 2016; [theory](../theory/wall_models.md#equilibrium-ode-model)).
 
-$$
-\begin{align}
-\frac{\mathrm{d}}{\mathrm{d}y} \left[ (\mu + \mu_t) \frac{\mathrm{d}u}{\mathrm{d}y} \right] &= 0 \label{eq:ode-momentum} \\
-\frac{\mathrm{d}}{\mathrm{d}y} \left[ (\mu + \mu_t)\, u \frac{\mathrm{d}u}{\mathrm{d}y}
-  + c_p \left( \frac{\mu}{Pr} + \frac{\mu_t}{Pr_t} \right) \frac{\mathrm{d}T}{\mathrm{d}y} \right] &= 0 \label{eq:ode-energy} \\
-\mu_t &= \kappa \rho y \sqrt{\tau_w / \rho} \left[ 1 - \exp(-y^* / A^+) \right]^2,
-  \qquad y^* = \frac{y \sqrt{\rho \tau_w}}{\mu} \label{eq:ode-eddy-viscosity}
-\end{align}
-$$
-
-with $\kappa = 0.41$, $A^+ = 17$, $Pr_t = 0.9$, the gas's $\mu (T)$ and $Pr$, and
-$p$ constant across the layer ($\rho = p / (R T)$). Boundary conditions:
-$u = 0$, and $T = T_w$ (isothermal), $-k\, \mathrm{d}T/\mathrm{d}y = q$ (heat-flux, adiabatic
-$q = 0$) at the wall; $u = U_e$, $T = T_e$ at $y = h$, with $U_e$ the
-tangential speed relative to the wall at the exchange point.
-
-- **Discretization.** 64 nodes, geometrically stretched (ratio 1.1, first
-  spacing $2.47\times 10^{-4} h$, so $y_1^+ < 1$ for $h^+$ up to 4000). Both equations say
-  a flux is constant across the layer, $(\mu + \mu_t)\, \mathrm{d}u/\mathrm{d}y = \tau_w$ and
-  $k_\mathrm{eff}\, \mathrm{d}T/\mathrm{d}y + \tau_w u = -q_w$, so for given $\mu_t$ and properties $u$
-  and $T$ follow by quadrature (Simpson's rule on each interval, with
+- **Discretization.** 64 nodes, geometrically stretched (ratio 1.1), so
+  $y_1^+ < 1$ for $h^+$ up to 4000. Both equations say a flux is constant
+  across the layer, so for given $\mu_t$ and properties $u$ and $T$ follow by
+  quadrature (Simpson's rule on each interval, with
   midpoint values) and the boundary values fix $\tau_w$ and $q_w$ (or $T_w$
   on heat-flux walls). $\mu_t$, the properties and $\tau_w$ are iterated to a
   fixed point, accelerated by secant steps on $\tau_w$, until $\tau_w$
@@ -158,56 +142,22 @@ tangential speed relative to the wall at the exchange point.
 
 ## 4. Inverse velocity transformation model (stage 2, decision 6)
 
-Griffin, Fu & Moin (2021b) proposed the velocity transformation
+Griffin, Fu & Moin (2021b) proposed a velocity transformation that maps
+compressible profiles with and without heat transfer onto the
+incompressible law. Griffin, Fu & Moin (2023) invert it: given the
+incompressible law (the constant-property version of the ODE model of
+section 3) and a temperature-velocity relation (the generalized Reynolds
+analogy of Zhang et al. (2014), passing through the exchange point's
+$(U_m, T_m)$ exactly), the compressible profile follows by integrating from
+the wall ([theory](../theory/wall_models.md#griffin-fu-moin-model)). Unknown: $\tau_w$.
 
-$$
-\begin{equation}
-S_t^+ = \frac{S_\mathrm{eq}^+}{1 + S_\mathrm{eq}^+ - S_\mathrm{TL}^+}, \qquad
-S_\mathrm{eq}^+ = \frac{1}{\mu^+} \frac{\mathrm{d}U^+}{\mathrm{d}y^*}, \qquad
-S_\mathrm{TL}^+ = \mu^+ \frac{\mathrm{d}U^+}{\mathrm{d}y^+}
-\label{eq:gfm-transformation}
-\end{equation}
-$$
-
-($U^+ = U / u_\tau$, $y^+$ in wall units, $y^*$ in semi-local units, $\mu^+ = \mu / \mu_w$, $\rho^+ = \rho / \rho_w$) that maps compressible profiles with and
-without heat transfer onto the incompressible law $\mathrm{d}U_t^+/\mathrm{d}y^* = S_t^+$.
-Griffin, Fu & Moin (2023) invert it: given the incompressible law (the
-constant-property version of the ODE model of section 3, $S_t^+ = 1 / (1 + \kappa y^* [1 - \exp(-y^* / A^+)]^2)$, $\kappa = 0.41$, $A^+ = 17$) and a
-temperature-velocity relation, the compressible profile follows by
-integrating
-
-$$
-\begin{equation}
-\frac{\mathrm{d}U^+}{\mathrm{d}y^*} = \left[ \frac{1}{\mu^+ S_t^+} - \frac{1}{\mu^+}
-  + \sqrt{\rho^+} \left( 1 + \frac{y^+}{2 \rho^+} \frac{\mathrm{d}\rho^+}{\mathrm{d}y^+}
-  - \frac{y^+}{\mu^+} \frac{\mathrm{d}\mu^+}{\mathrm{d}y^+} \right) \right]^{-1}
-\label{eq:gfm-inverse}
-\end{equation}
-$$
-
-from the wall. The temperature-velocity relation is the generalized Reynolds
-analogy of Zhang et al. (2014), with its quadratic coefficient set by the
-exchange point so that it passes through $(U_m, T_m)$ exactly ($\eqref{eq:reynolds-analogy}$):
-
-$$
-\begin{align}
-T &= T_w + s\, Pr\, (T_r - T_w) \frac{U}{U_e} \left( 1 - \frac{U}{U_m} \right)
-  + \left( \frac{U}{U_m} \right)^2 (T_m - T_w) \label{eq:reynolds-analogy} \\
-T_r &= T_e + \frac{r U_e^2}{2 c_p}, \qquad r = Pr^{1/3}, \qquad s = 1.14 \label{eq:recovery-temperature} \\
-q_w &= \frac{s\, \tau_w c_p (T_w - T_r)}{U_e} \label{eq:gfm-heat-flux}
-\end{align}
-$$
-
-($q_w$ is $-k_w\, \mathrm{d}T/\mathrm{d}y$ at the wall of this profile). Unknown: $\tau_w$.
-
-- **Discretization.** On the grid of section 3, from node $j$ to $j + 1$
-  the transformation $\eqref{eq:gfm-transformation}$ is applied in difference form, $S_\mathrm{eq}^+ = \mathrm{d}U^+ / (\mu^+ \mathrm{d}y^*)$, $S_\mathrm{TL}^+ = \mu^+ \mathrm{d}U^+ / \mathrm{d}y^+$ with $\mu^+$ the mean of the two nodes and
-  $S_t^+$ averaged over the interval in $y^*$ (Simpson's rule): solving for
-  the increment gives $\mathrm{d}U^+ = S_t^+ / [(1 - S_t^+) / (\mu^+ \mathrm{d}y^*) + S_t^+ \mu^+ / \mathrm{d}y^+]$. $\mathrm{d}y^*$ depends on the temperature (hence on $U$) at node $j + 1$,
-  so each step predicts $U_{j+1}$ from the previous increment and corrects
-  it three times. The differences of $y^*$
-  carry the density and viscosity derivatives of the differential form
-  exactly. With constant properties $\mathrm{d}U^+ = S_t^+ \mathrm{d}y^+$.
+- **Discretization.** On the grid of section 3 the transformation is
+  applied in difference form from node to node
+  ([theory](../theory/wall_models.md#griffin-fu-moin-model)). The increment's
+  $\mathrm{d}y^*$ depends on the temperature (hence on $U$) at the next node,
+  so each step predicts it from the previous increment and corrects it three
+  times; the differences of $y^*$ carry the density and viscosity
+  derivatives of the differential form exactly.
 - **Shooting.** $U(h)$ increases with $\tau_w$; the root of $\log U(h; \tau_w) = \log U_m$, nearly linear in $\log \tau_w$, is found by secant steps
   on $\log \tau_w$ from the larger of the laminar and log-law estimates, to
   $10^{-9}$: 4-7 profile evaluations.
@@ -253,20 +203,17 @@ stage 3, when developing and separating boundary layers need it.
 
 ## 7. Implementation
 
-- Input, per `[[boundaries]]` wall entry: a `wall_model` table with `model`
-  (`"gfm"`, the default, or `"equilibrium"`), `exchange_distance` or
-  `exchange_cells`, `edge_distance` (GFM, isothermal and adiabatic walls),
-  and optional constants $\kappa$, `A_plus`, $Pr_t$ (ODE), $s$ (GFM).
-  Requires `[physics] type = "navier_stokes"` and a single gas.
+- Input: a `wall_model` table per `[[boundaries]]` wall entry
+  ([keys](../guide/les.md#wall-models-wall_model)).
 - `wall_model.h`: the models as device functions on plain values (unit
   tested on the host); `WallModelFunctor` per wall face; the face index and
   modeled flux in `WallModelFlux`, read by `ViscousFluxFunctor` and the force
   monitors.
 - `BoundaryCondition::modeled` switches the wall's ghost to slip and its
   viscous flux to the model's.
-- Output: `TAU_W` and `Q_W` are not cell fields; the `[[forces]]` files of
-  modeled zones add a column `Q`, the heat flux into the fluid integrated
-  over the zone, after the viscous force.
+- Output: `TAU_W` and `Q_W` are not cell fields; the modeled stress and
+  heat flux reach the `[[forces]]` files
+  ([guide](../guide/les.md#wall-models-wall_model)).
 
 ## 8. Tests
 
