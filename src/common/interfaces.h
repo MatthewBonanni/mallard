@@ -36,6 +36,7 @@ inline constexpr Schema RUN_ENDPOINT = {"mallard-run-endpoint", 1};   // mallard
 inline constexpr Schema RUN_LAUNCH = {"mallard-run-launch", 1};       // mallard -i INPUT --detach
 inline constexpr Schema CONVERGENCE = {"mallard-convergence", 1};     // mallard post convergence --format json
 inline constexpr Schema PACK = {"mallard-pack", 1};                   // manifest.json of mallard pack
+inline constexpr Schema RESTART_CONVERT = {"mallard-restart-convert", 1}; // mallard restart convert --format json
 inline constexpr Schema GAS_MODELS = {"mallard-gas-models", 1};       // mallard list models --format json
 inline constexpr Schema TEMPLATES = {"mallard-templates", 1};         // mallard list templates --format json
 inline constexpr Schema SIGNAL = {"mallard-signal", 1};               // mallard post signal --format json

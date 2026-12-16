@@ -336,6 +336,16 @@ class Table {
         };
 
         /**
+         * @brief The definitions of an fpv table's control variables, from /model_data: the weights w_k of the
+         *        progress variable C = sum_k w_k Y_k and the mass fractions of its fuel and oxidizer streams, each by
+         *        species. Z is Bilger's mixture fraction between the two streams.
+         */
+        struct Definitions {
+            std::vector<std::pair<std::string, double>> progress_variable;
+            std::vector<std::pair<std::string, double>> fuel, oxidizer;
+        };
+
+        /**
          * @brief Read a table file and check it against the format and the contract of its
          *        model and thermodynamics tags. Reads the fields of the contract, the optional
          *        ones (HRR; SL and DELTA_L of fpi) and the species block; other fields are ignored.
@@ -369,6 +379,8 @@ class Table {
         const std::string & generator() const { return m_generator; }
         /** @brief "<name> sha256:<hash>" of the mechanism the table was generated with, for the run log. */
         const std::string & mechanism() const { return m_mechanism; }
+        /** @brief The definitions of an fpv table's control variables (empty for a table built from parts). */
+        const Definitions & definitions() const { return m_definitions; }
 
         /** @brief The table's /provenance: its generator, creation time, mechanism and dependencies. */
         struct Provenance {
@@ -501,6 +513,7 @@ class Table {
         void check_contract() const;  // the model's and thermodynamics' axes, fields and values
         void require_fpv() const;
         void require_heat_loss() const;
+        void check_definitions() const;  // fpv: the weights name species of the block, and C = sum_k w_k Y_k
         std::vector<uint32_t> record_axes(const std::vector<std::string> & names, uint32_t d, bool single) const;
 
         std::string m_where = "table";  // the file, in errors
@@ -516,6 +529,7 @@ class Table {
         std::string m_mechanism;
         Provenance m_provenance;
         double m_pressure = 0.0;
+        Definitions m_definitions;
 };
 
 /**

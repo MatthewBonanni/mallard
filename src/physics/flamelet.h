@@ -196,6 +196,12 @@ class FlameletModel {
 
         /** @brief The pressure the table was generated at (Pa). */
         double pressure() const { return m_pressure; }
+        /** @brief The table's file, as the input names it (empty for a table read elsewhere). */
+        const std::string & file() const { return m_file; }
+        /** @brief "<name> sha256:<hash>" of the mechanism the table was generated with. */
+        const std::string & mechanism() const { return m_mechanism; }
+        /** @brief The table's definitions of Z and C: the progress variable's weights and the streams. */
+        const Table::Definitions & definitions() const { return m_definitions; }
         /**
          * @brief The fastest laminar flame speed s_L (m/s) and the thinnest thickness delta_L (m) of
          *        an fpi table's flames at zero variance, from its fields SL and DELTA_L; empty for a
@@ -264,6 +270,7 @@ class FlameletModel {
         std::string m_table;      // "<generator>, <n> x <n> x <n> nodes"
         std::string m_mechanism;  // as Table::mechanism()
         double m_pressure = 0.0;
+        Table::Definitions m_definitions;
         std::string m_premixed;  // fpi: "<flame> premixed flames, Z from <lean> to <rich>"
         std::optional<std::array<double, 2>> m_laminar_flame;
         std::vector<std::string> m_output_names;
