@@ -22,12 +22,16 @@ accuracy of every method, from the convergence tests; the sources are in
     diffusion.
 3. [Chemistry and radiation](chemistry_radiation.md): finite-rate kinetics,
     the reactor equations, and optically thin radiation.
-4. [Large-eddy simulation](les.md): the filtered equations, SGS models,
+4. [Tabulated chemistry: flamelet/progress variable](flamelet.md): the
+    transported mixture fraction and progress variable, the table and its
+    lookup, the compressible thermodynamics, transport, the source of the
+    progress variable, and the subgrid variance of the mixture fraction.
+5. [Large-eddy simulation](les.md): the filtered equations, SGS models,
     the dynamic procedure, thickened flames, the partially stirred reactor,
     and precursor inflow.
-5. [Wall models](wall_models.md): wall-modeled LES and the equilibrium
+6. [Wall models](wall_models.md): wall-modeled LES and the equilibrium
     ODE and Griffin-Fu-Moin models.
-6. [Lagrangian particles](particles.md): tracers and solid particles, the
+7. [Lagrangian particles](particles.md): tracers and solid particles, the
     drag laws with their Reynolds, Mach and Knudsen number dependence, the
     pressure-gradient, added-mass, and Saffman lift forces, heat transfer,
     walls and other boundaries; their discretization is in
@@ -47,7 +51,7 @@ accuracy of every method, from the convergence tests; the sources are in
     coupling, body forces, and sponges.
 4. [Time integration](time_integration.md): Runge-Kutta methods, the time
     step, the order of operations within a step, Strang and SIMPLER
-    splitting, and the RODAS integrator of the chemistry.
+    splitting, and the RODAS and BDF integrators of the chemistry.
 5. [Conjugate heat transfer](conjugate_heat_transfer.md): conduction in
     solid zones, its implicit BDF2 discretization, and the flux-continuous
     coupling to the flow.
