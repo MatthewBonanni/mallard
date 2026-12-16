@@ -232,7 +232,8 @@ Need command_need(const cli::Command * command, const std::vector<std::string> &
     switch (command->dim) {
         case cli::Case::input: {
             const std::string file = parsed.has("-i") ? parsed.value_or("-i", "") : first;
-            if (file.empty()) return dimension_free();
+            // mallard files RUN_DIR and --hash FILE... read no input
+            if (file.empty() || parsed.has("--hash") || fs::is_directory(file)) return dimension_free();
             return {input_dimension(file), file};
         }
         case cli::Case::input_file:

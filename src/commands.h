@@ -10,6 +10,7 @@
 
 #include "cli.h"
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -67,8 +68,14 @@ int list_species_main(const cli::Args & args);
 /** @brief `mallard list units`: the units quantities in input files take. */
 int list_units_main(const cli::Args & args);
 
-/** @brief `mallard files INPUT`: the files a case reads, for staging it elsewhere. */
+/**
+ * @brief `mallard files INPUT`: the files a case reads, for staging it elsewhere; `mallard files RUN_DIR`: the
+ *        manifest of a run directory; `mallard files --hash FILE...`: hashes of files, byte ranges and prefixes.
+ */
 int files_main(const cli::Args & args);
+
+/** @brief `mallard files RUN_DIR` and `mallard files --hash FILE...`, which need neither a solver nor MPI. */
+int run_files_main(const cli::Args & args);
 
 /** @brief `mallard list keys [SECTION] [INPUT]`: the input keys there are, or those of a case. */
 int list_keys_main(const cli::Args & args);
@@ -172,6 +179,12 @@ int post_signal(const cli::Args & args);
 
 /** @brief `mallard pack RUN_DIR`: one archive that reproduces a run; `--verify ARCHIVE` checks one. */
 int pack_main(const cli::Args & args);
+
+/**
+ * @brief The files the resolved input names as the run's small outputs (forces, integrals, CSV probes, probe
+ *        spectra), and the prefixes of its snapshot writers.
+ */
+std::vector<std::string> small_outputs(const std::string & resolved, std::set<std::string> & snapshot_writers);
 
 /** @brief `mallard table check FILE`: reads a flamelet table as a run does, and summarizes it. */
 int table_check_main(const cli::Args & args);

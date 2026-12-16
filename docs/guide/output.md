@@ -2084,6 +2084,56 @@ builds with zlib (`Mallard_ENABLE_ZLIB`), else plain `.tar`; `-o` names it.
   list, are not packed by `--with-outputs all`; `mallard info` and
   `mallard diff` read the snapshots without them.
 
+## Copying a run: `mallard files`
+
+`mallard files RUN_DIR` lists every file of a run directory with what
+identifies it, so a copy elsewhere can be planned, resumed and verified with
+nothing but `mallard` where the run lives. It reads the
+[run record](#run-record-mallardjsonl) (every run in it, continuations and
+rewinds too) and the directory, and hashes only what the record does not:
+a manifest of a run that recorded every hash costs one pass over the record
+and the directory, whatever the size of its files.
+
+| Type | What | Identified by |
+|---|---|---|
+| `object` | written once: each output record (a snapshot with its per-rank pieces is one object of several files, `--pieces` lists them), each file the runs read (`role` `input`, `mesh`, `read` with its `kind`), and a file the record does not name (`role` `null`), hashed here | `sha256`, or for a file over one chunk `sha256_tree` and `chunk_bytes` ([Complete files](#complete-files)); `state`: `present`, `missing`, or `differs` (another size than recorded) |
+| `stream` | only grows while a run continues: the run record, the CSV files of probes, forces and integrals | `bytes` and `prefix_sha256`, the SHA-256 of those bytes: a copy is a prefix of it, never stale, only shorter |
+| `live` | changed in place: a probe's HDF5 or VTKHDF file, a running run's `mallard.run.json` and control files | `bytes` only: read where it is |
+| `derived` | series indexes (`.pvd`, `.vtkhdf.series`, `.xmf`, a VTKHDF series' `PREFIX.vtkhdf`) and `report.html` | `bytes` only: readers regenerate them |
+| `partial` | `NAME.partial`, a write that has not finished | `bytes` only |
+
+Output objects also have their `kind`, `writer`, `step`, `t`, `reason` and
+`run_id`, as their records give them; paths are relative to `RUN_DIR`, as
+recorded. Files a rewind set aside are listed where it moved them.
+
+```sh
+mallard files runs/cylinder                                       # a table
+mallard files runs/cylinder --format json                         # mallard-run-files
+mallard files runs/cylinder --format jsonl --pieces               # a header line, then an entry per line
+mallard files runs/cylinder --summary --steps 1000: --kinds vtu   # what copying them costs, not their list
+```
+
+`--steps`, `--times`, `--kinds`, `--writers`, `--roles` and `--types` select
+entries (an entry without a step or time is left out by `--steps` and
+`--times`); `--summary` gives only their count, files and bytes, in all and by
+type, so a copy is priced without its list crossing the network. `--format
+jsonl` streams a manifest of millions of files as a header line and one entry
+per line. It exits 1 if a recorded output is missing or of another size.
+
+`mallard files --hash FILE[:OFFSET:LENGTH]...` hashes files where they are:
+a whole file as its output record gives it (`sha256`, or `sha256_tree` with
+`chunk_bytes` and every chunk's SHA-256 in `chunks`; `--chunk-bytes` the
+record's, 64 MiB by default), and a byte range by its SHA-256, with the
+chunks it covers when it starts at a chunk boundary. So, with only `mallard`
+at each end:
+
+- **a stream** copied up to N bytes is verified by `--hash FILE:0:N` at the
+  source against the copy's, and synced by appending what follows;
+- **an object** copied as `NAME.partial` is checked chunk by chunk against
+  its record's `chunks` with `--hash NAME.partial:0:LENGTH`, resumed after
+  the last chunk that matches, and renamed once `--hash` gives the record's
+  hash.
+
 ## See also
 
 - [Input reference: `[[write_data]]`](../input.md#write_data), [`[output]`](../input.md#output)

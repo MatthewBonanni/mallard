@@ -90,6 +90,7 @@ Every result has its schema's `version`, the session's own results also its name
 | `mallard-run-control.v2` | `mallard ctl --format json` and `run.control`; `$defs` has the socket's requests and replies and the run log's `control` records |
 | `mallard-run-launch.v1` | `mallard -i INPUT --detach` and `run.launch` |
 | `mallard-run-endpoint.v1` | a run's `mallard.run.json` and its copy in the run registry |
+| `mallard-run-files.v1` | `mallard files RUN_DIR --format json` (a run directory's manifest) and `mallard files --hash FILE... --format json` |
 
 A version changes only when a member is removed or changes meaning; new members may appear in any release, so a client should ignore members it does not know. The test suite checks every result, from the session and from the one-shot commands, against its schema.
 
