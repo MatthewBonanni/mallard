@@ -3,8 +3,8 @@
 [[case]]
 name = "tracer_statistics"
 title = "Tracer statistics"
-validates = "the Lagrangian velocity autocorrelation ([[particles.autocorrelation]]) and pair dispersion ([[particles.pairs]]) of tracers"
-reference = "the exact autocorrelation and pair dispersion of solid-body rotation"
+validates = "the Lagrangian velocity autocorrelation and single-particle dispersion ([[particles.autocorrelation]]) and pair dispersion ([[particles.pairs]]) of tracers"
+reference = "the exact autocorrelation, single-particle and pair dispersion of solid-body rotation"
 reference_kind = "exact"
 tags = ["particles"]
 dim = 2
@@ -28,3 +28,8 @@ max = 1e-3
 name = "r2"
 quantity = "largest relative change of the pairs' mean squared separation R2 over one turn"
 max = 3e-4
+
+[[case.metric]]
+name = "x2"
+quantity = "largest difference of the mean squared displacement X2 / <|x|^2> from 2 (1 - cos(Omega tau)) over one turn"
+max = 1e-3

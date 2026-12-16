@@ -43,7 +43,8 @@ std::array<double, N_DIM> nearest_image(const std::array<double, N_DIM> & r,
 /**
  * @brief The entries of [[particles.autocorrelation]] and [[particles.pairs]]. Each takes its origin at its
  *        first sample at or after its start: the particles there are its members (an autocorrelation keeps their
- *        velocities; pairs, the members closer than its separation band, and their separations). Every
+ *        velocities, and their displacements since; pairs, the members closer than its separation band, and their
+ *        separations). Every
  *        interval steps after it writes a row of statistics over the members still in the domain, summed on the
  *        host in the members' order, so the same on any rank count. Restart files carry each origin.
  */
@@ -89,6 +90,8 @@ class LagrangianStatistics {
             std::vector<uint64_t> members;  // ids, ascending
             std::vector<double> v0;         // autocorrelation: N_DIM per member
             double c0 = 0.0;                // autocorrelation: the trace of the velocity covariance at t0
+            std::vector<double> x_last;     // autocorrelation: N_DIM per member, its position at the last row
+            std::vector<double> dx;         // autocorrelation: N_DIM per member, its displacement since t0
             std::vector<std::array<uint32_t, 2>> pair;  // pairs: members a < b
             std::vector<double> r0;                     // pairs: N_DIM per pair
         };
@@ -96,12 +99,15 @@ class LagrangianStatistics {
         void take_origin(Entry & e, double t, const LagrangianSample & local, bool distributed) const;
         /** @brief Positions and velocities of e's members (2 N_DIM each), then whether each is in the domain. */
         std::vector<double> gather_members(const Entry & e, const LagrangianSample & local, bool distributed) const;
+        /** @brief Add each member's displacement since the last row, across periodic sides, to e.dx. */
+        void displace(Entry & e, const std::vector<double> & values) const;
         std::vector<double> row(const Entry & e, const std::vector<double> & values) const;
         void write(Entry & e, uint64_t step, double t, const std::vector<double> & values);
         static double covariance_trace(const Entry & e);
 
         std::vector<Entry> entries;
         std::vector<std::array<double, N_DIM>> m_translations;
+        bool m_rotational = false;
 };
 
 } // namespace particles

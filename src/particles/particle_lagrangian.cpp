@@ -2,7 +2,7 @@
  * @file particle_lagrangian.cpp
  * @author Matthew Bonanni (mbonanni001@gmail.com)
  * @brief Lagrangian statistics of the particles: reading [[particles.autocorrelation]] and [[particles.pairs]],
- *        their origins, rows and files.
+ *        their origins, displacements, rows and files.
  * @version 0.1
  * @date 2026-12-08
  *
@@ -141,6 +141,7 @@ double LagrangianStatistics::covariance_trace(const Entry & e) {
 void LagrangianStatistics::start(const std::vector<std::array<rtype, N_DIM>> & translations, const bool rotational,
                                  const RestartArrays * restart) {
     m_translations.clear();
+    m_rotational = rotational;
     for (const auto & t : translations) {
         std::array<double, N_DIM> d{};
         for (size_t i = 0; i < N_DIM; i++) d[i] = static_cast<double>(t[i]);
@@ -162,7 +163,7 @@ void LagrangianStatistics::start(const std::vector<std::array<rtype, N_DIM>> & t
             if (key == array) values = &v;
         }
         if (!values || values->empty()) continue;
-        const size_t stride = e.pairs ? 2 + N_DIM : 1 + N_DIM;
+        const size_t stride = e.pairs ? 2 + N_DIM : 1 + 3 * N_DIM;
         if ((values->size() - 1) % stride != 0) {
             throw std::runtime_error("particles: the restart file's " + array + " has " +
                                      std::to_string(values->size()) + " values");
@@ -189,6 +190,8 @@ void LagrangianStatistics::start(const std::vector<std::array<rtype, N_DIM>> & t
             for (size_t k = 0; k < n; k++) {
                 e.members.push_back(static_cast<uint64_t>(p[stride * k]));
                 for (size_t d = 0; d < N_DIM; d++) e.v0.push_back(p[stride * k + 1 + d]);
+                for (size_t d = 0; d < N_DIM; d++) e.x_last.push_back(p[stride * k + 1 + N_DIM + d]);
+                for (size_t d = 0; d < N_DIM; d++) e.dx.push_back(p[stride * k + 1 + 2 * N_DIM + d]);
             }
             e.c0 = covariance_trace(e);
         }
@@ -225,7 +228,9 @@ void LagrangianStatistics::take_origin(Entry & e, const double t, const Lagrangi
         for (const size_t k : order) {
             e.members.push_back(ids[k]);
             for (size_t d = 0; d < N_DIM; d++) e.v0.push_back(xv[2 * N_DIM * k + N_DIM + d]);
+            for (size_t d = 0; d < N_DIM; d++) e.x_last.push_back(xv[2 * N_DIM * k + d]);
         }
+        e.dx.assign(e.x_last.size(), 0.0);
         e.c0 = covariance_trace(e);
         return;
     }
@@ -316,14 +321,29 @@ std::vector<double> LagrangianStatistics::gather_members(const Entry & e, const 
     return values;
 }
 
+void LagrangianStatistics::displace(Entry & e, const std::vector<double> & values) const {
+    const size_t n = e.members.size(), W = 2 * N_DIM;
+    const double * present = values.data() + W * n;
+    for (size_t m = 0; m < n; m++) {
+        if (present[m] == 0.0) continue;
+        std::array<double, N_DIM> step{};
+        for (size_t d = 0; d < N_DIM; d++) step[d] = values[W * m + d] - e.x_last[N_DIM * m + d];
+        step = nearest_image(step, m_translations);
+        for (size_t d = 0; d < N_DIM; d++) {
+            e.dx[N_DIM * m + d] += step[d];
+            e.x_last[N_DIM * m + d] = values[W * m + d];
+        }
+    }
+}
+
 std::vector<double> LagrangianStatistics::row(const Entry & e, const std::vector<double> & values) const {
     const size_t n = e.members.size(), W = 2 * N_DIM;
     const double * present = values.data() + W * n;
     const double nan = std::numeric_limits<double>::quiet_NaN();
     std::vector<double> out;
     if (!e.pairs) {
-        // COUNT, C_XX.., RHO
-        double count = 0.0, s0[N_DIM] = {}, s[N_DIM] = {}, sp[N_DIM] = {};
+        // COUNT, C_XX.., RHO, X2, X2_X.., DX_X..
+        double count = 0.0, s0[N_DIM] = {}, s[N_DIM] = {}, sp[N_DIM] = {}, sx[N_DIM] = {}, sx2[N_DIM] = {};
         for (size_t m = 0; m < n; m++) {
             if (present[m] == 0.0) continue;
             count += 1.0;
@@ -332,6 +352,9 @@ std::vector<double> LagrangianStatistics::row(const Entry & e, const std::vector
                 s0[d] += v0;
                 s[d] += v;
                 sp[d] += v0 * v;
+                const double dx = e.dx[N_DIM * m + d];
+                sx[d] += dx;
+                sx2[d] += dx * dx;
             }
         }
         out.push_back(count);
@@ -342,6 +365,13 @@ std::vector<double> LagrangianStatistics::row(const Entry & e, const std::vector
             trace += c;
         }
         out.push_back(trace / e.c0);
+        // Displacements across rotational periodic sides would turn with them
+        const bool dispersion = count > 0.0 && !m_rotational;
+        double x2 = 0.0;
+        for (size_t d = 0; d < N_DIM; d++) x2 += sx2[d];
+        out.push_back(dispersion ? x2 / count : nan);
+        for (size_t d = 0; d < N_DIM; d++) out.push_back(dispersion ? sx2[d] / count : nan);
+        for (size_t d = 0; d < N_DIM; d++) out.push_back(dispersion ? sx[d] / count : nan);
         return out;
     }
     // COUNT, R2, DR2, R2_X..
@@ -386,7 +416,9 @@ void LagrangianStatistics::write(Entry & e, const uint64_t step, const double t,
             for (size_t d = 0; d < N_DIM; d++) out << ",R2_" << AXES[d];
         } else {
             for (size_t d = 0; d < N_DIM; d++) out << ",C_" << AXES[d] << AXES[d];
-            out << ",RHO";
+            out << ",RHO,X2";
+            for (size_t d = 0; d < N_DIM; d++) out << ",X2_" << AXES[d];
+            for (size_t d = 0; d < N_DIM; d++) out << ",DX_" << AXES[d];
         }
         out << "\n";
     }
@@ -405,7 +437,9 @@ void LagrangianStatistics::sample(const uint64_t step, const double t, const Lag
             if (e.start && t < *e.start - tol) continue;
             take_origin(e, t, local, distributed);
         }
-        write(e, step, t, gather_members(e, local, distributed));
+        const std::vector<double> values = gather_members(e, local, distributed);
+        if (!e.pairs) displace(e, values);
+        write(e, step, t, values);
     }
 }
 
@@ -425,6 +459,8 @@ RestartArrays LagrangianStatistics::restart_arrays() const {
             for (size_t m = 0; m < e.members.size(); m++) {
                 v.push_back(static_cast<double>(e.members[m]));
                 for (size_t d = 0; d < N_DIM; d++) v.push_back(e.v0[N_DIM * m + d]);
+                for (size_t d = 0; d < N_DIM; d++) v.push_back(e.x_last[N_DIM * m + d]);
+                for (size_t d = 0; d < N_DIM; d++) v.push_back(e.dx[N_DIM * m + d]);
             }
             arrays.emplace_back("PARTICLE_AUTOCORRELATION_" + e.name, std::move(v));
         }
