@@ -1,6 +1,6 @@
 {
  "default": "[]",
- "description": "Pairs `\"A*B\"` of those variables (e.g. `\"U_X*U_X\"`, `\"U_X*U_Y\"`, `\"T*T\"`, `\"P*MACH\"`) whose covariance to keep; their means are kept too",
+ "description": "Pairs `\"A*B\"` of those variables (e.g. `\"U_X*U_Y\"`, `\"T*T\"`) whose covariance to keep; their means are kept too",
  "dims": [
   2,
   3

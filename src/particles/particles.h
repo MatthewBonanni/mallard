@@ -248,6 +248,9 @@ class Particles {
         /** @brief Whether the input configures particles. */
         static bool configured(const Input & input) { return input.contains("particles"); }
 
+        /** @brief The seed points of [particles] (points, then the lattice), seeded when no restart file has particles. */
+        static std::vector<std::array<double, N_DIM>> seed_points(const Input & input);
+
         /**
          * @brief Read [particles] and seed the particles of this rank, or take
          *        them from a restart file's arrays (collective).
@@ -295,7 +298,7 @@ class Particles {
         const std::vector<std::string> & quantity_names() const { return quantities.names(); }
 
         /** @brief Whether the right-hand side reads the stage time (set_stage_time before velocity()). */
-        bool reads_time() const { return quantities.reads_time(); }
+        bool reads_time() const { return quantities.reads_time() || solid.history; }
 
         /** @brief Whether the particles are solid or droplets, with a velocity of their own. */
         bool inertial() const { return is_solid; }
@@ -406,21 +409,24 @@ class Particles {
          *        the velocity is one smooth function of the position, so the
          *        integrator keeps its order. Solid particles: dx/dt, dv/dt
          *        and dT_p/dt from the forces and heat transfer at the same gas
-         *        state and its least-squares gradient (particles::Solid, which
-         *        integrates exponentially the relaxations faster than the step).
+         *        state and the gradient of the same polynomial at the particle
+         *        (particles::Solid, which integrates exponentially the
+         *        relaxations faster than the step).
          *        The rates of the integrated quantities follow from the same
          *        state, and at the first stage of a step (the step's start) the
          *        extrema and first times are updated.
          * @param W Cell states W = [rho, u, p] of the stage, halo included.
          * @param reconstruction The face reconstruction of the stage.
          * @param gradient Least-squares gradients of W, written to gradients(c).
+         * @param gradients_current Whether gradients already holds those of W in the owned cells, so that
+         *        gradient need not run.
          * @param time The stage time on the device, if reads_time().
          * @param dt The step's dt, or if dt_device is not null the device scalar holding it (captured steps).
          */
         void velocity(const ParticleView & x_stage, const ParticleView & dxdt, Kokkos::View<rtype *[N_CONSERVATIVE]> W,
                       FaceReconstruction & reconstruction, const LSQVertexGradientFunctor & gradient,
-                      Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients, bool first_stage,
-                      const Kokkos::View<rtype> & time, rtype dt, const rtype * dt_device);
+                      Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients, bool gradients_current,
+                      bool first_stage, const Kokkos::View<rtype> & time, rtype dt, const rtype * dt_device);
 
         /**
          * @brief The gas state W = [rho, u, p] at the particles' positions, as
@@ -589,6 +595,9 @@ class Particles {
         /** @brief Live particles on all ranks (collective). */
         uint64_t count() const;
 
+        /** @brief Live particles on this rank. */
+        uint64_t local_count() const;
+
         /** @brief Particles that left the domain, that were lost, and that stuck to walls, on all ranks (collective). */
         std::array<uint64_t, 3> removed() const;
 
@@ -608,7 +617,8 @@ class Particles {
          *        PARTICLE_V (solid particles and droplets, likewise), PARTICLE_T (with heat
          *        transfer and droplets), PARTICLE_E (energies of two-way coupled solid particles and of
          *        droplets), PARTICLE_P and PARTICLE_M (momenta and masses of droplets), PARTICLE_Q_<name> (per
-         *        quantity) and PARTICLE_REMOVED (left the domain, lost, stuck, evaporated).
+         *        quantity), PARTICLE_HISTORY (with the Basset force, Solid::History per particle) and
+         *        PARTICLE_REMOVED (left the domain, lost, stuck, evaporated).
          */
         RestartArrays restart_arrays() const;
 
@@ -642,10 +652,10 @@ class Particles {
         uint32_t get_capacity() const { return capacity; }
 
         // Public because nvcc rejects device lambdas in non-public member functions
-        /** @brief W at the stage positions x_stage into W_point. */
+        /** @brief W at the stage positions x_stage into W_point, and its gradients into G_point if allocated. */
         void evaluate_gas(const ParticleView & x_stage, Kokkos::View<rtype *[N_CONSERVATIVE]> W,
                           FaceReconstruction & reconstruction, const LSQVertexGradientFunctor & gradient,
-                          Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients);
+                          Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients, bool gradients_current);
 
         /** @brief Record the crossings of surfaces between the step's start and the positions before relocation. */
         void detect_crossings();
@@ -664,7 +674,10 @@ class Particles {
          * @brief The values a restart file or migration carries per particle after its id and cell: block, aux, then
          *        the properties (diameter and weight of solid particles and droplets).
          */
-        uint32_t persistent() const { return width + quantities.n_aux() + n_props; }
+        uint32_t persistent() const { return width + aux_width() + n_props; }
+
+        /** @brief Values per slot in aux: those of the quantities, then the history of the Basset force (Solid::History). */
+        uint32_t aux_width() const { return quantities.n_aux() + solid.n_history(); }
 
         /** @brief Where inject() puts new particles. */
         particles::InjectionTarget injection_target() const;
@@ -829,7 +842,7 @@ class Particles {
         std::vector<Snapshot> snapshots;
 
         ParticleView x;                     // (width slot + k): position, velocity (solid), temperature (heated), integrated quantities
-        Kokkos::View<rtype **, Kokkos::LayoutRight> aux;  // (slot, k): extrema, first times
+        Kokkos::View<rtype **, Kokkos::LayoutRight> aux;  // (slot, k): extrema, first times, history of the Basset force
         Kokkos::View<rtype **, Kokkos::LayoutRight> props;  // (slot, k): diameter, particles per parcel (solid)
         Kokkos::View<rtype *> initial_aux;  // (k): aux of a new particle
         Kokkos::View<uint8_t *> at_gas;     // (slot): particles::SETTLE_* of injected particles awaiting the gas's values
@@ -843,6 +856,8 @@ class Particles {
         Kokkos::View<uint32_t *> point_cell;  // cell, 0 in empty slots
         Kokkos::View<rtype *[N_DIM]> offsets;
         Kokkos::View<rtype *[N_CONSERVATIVE]> W_point;
+        Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> G_point;  // dW/dx at the particles, for forces that read it
+        Kokkos::View<uint8_t *> G_exact;  // (slot): 1 where G_point is the polynomial's (point_gradients)
         Kokkos::View<uint32_t *> marked;      // (cell): its gradient is needed
 
         // Staged for restart files

@@ -44,33 +44,23 @@ carries state from step to step.
 On an auxiliary uniform grid on the inlet plane, one plane of unit-variance
 random numbers per generator time step `dt_g` is filtered, separately for
 each velocity component, with Gaussian kernels
-([Klein et al. 2003](../references.md#klein-2003))
+([Klein et al. 2003](../references.md#klein-2003)) along the two transverse
+directions and in time; each face interpolates the filtered planes,
+normalizes to unit variance and imposes the Reynolds stress by its Cholesky
+factor ([Lund et al. 1998](../references.md#lund-1998);
+[theory](../theory/boundaries_sources.md#synthetic-inflow-turbulence)). Two choices:
 
-```
-b_k ~ exp(-pi k^2 / (2 n^2)),  |k| <= N = ceil(2 n),  sum b_k^2 = 1
-```
-
-along the two transverse directions and in time, with `n = L / spacing`
-(`n = L_normal / (U_c dt_g)` in time). The filtered field has unit variance
-and the correlation `exp(-pi r^2 / (4 L^2))`, whose integral is `L`. Each
-face then:
-
-1. interpolates the filtered planes bilinearly in space and linearly in time
-   to its centroid and the current time;
-2. divides by the exact standard deviation of that interpolation. For
-   unit-variance values with neighbor correlation `rho1 = sum_k b_k b_(k+1)`,
-   it is `sqrt(prod_d ((1 - f_d)^2 + f_d^2 + 2 f_d (1 - f_d) rho1_d))` over
-   the fractions `f_d` in each direction and in time. Without this, faces
-   between grid points would carry less energy (5% at `L / 4` spacing);
-3. multiplies by the lower Cholesky factor `a` of the local `R_ij`
-   ([Lund et al. 1998](../references.md#lund-1998)): `u' = a v`, so that
-   `<u'u'^T> = a a^T = R`;
-4. adds the mean velocity: the face's fixed mean, or, for a `u` of `t`, the
-   target that `TimedInletTargets` wrote just before at the same time from
-   the compiled expressions of `u` (on the device, inside the stage). The
-   statistics are those of `u'` alone, so they do not depend on the mean;
-   only `U_c`, which fixes the plane spacing `dt_g` and so the stateless
-   plane index `t / dt_g`, is taken from the mean at `t = 0` unless given.
+- The interpolated value is divided by its exact standard deviation, from
+  the correlation of neighboring grid points and the face's position between
+  them. Without this, faces between grid points would carry less energy (5%
+  at `L / 4` spacing).
+- The mean velocity is added last: the face's fixed mean, or, for a `u` of
+  `t`, the target that `TimedInletTargets` wrote just before at the same
+  time from the compiled expressions of `u` (on the device, inside the
+  stage). The statistics are those of `u'` alone, so they do not depend on
+  the mean; only `U_c`, which fixes the plane spacing `dt_g` and so the
+  stateless plane index `t / dt_g`, is taken from the mean at `t = 0`
+  unless given.
 
 The grid spacing is the smallest transverse length over 6
 (`points_per_length`), and `dt_g` is the smallest streamwise length over
@@ -175,16 +165,11 @@ profile once, and from the generator at every stage:
   acoustic wave. A relaxation alone lags the fluctuations by `1/K`;
   imposing them exactly reflects outgoing waves. As
   [Guézennec & Poinsot (2009)](../references.md#guezennec-poinsot-2009)
-  propose, the target's own incoming wave enters the face's:
-
-    ```
-    dw-/dt = K Z (u_n - u_n,t) - Z du_n,t/dt - beta T-,   w- = p - Z u_n
-    ```
-
-    If the interior carries the target, the face's pressure stays at the
-    target and its normal velocity follows `u_n,t`. Each step adds
-    `-Z (u_n,t(t + dt) - u_n,t(t))`, with the generator evaluated at both
-    times.
+  propose, the target's own incoming wave enters the face's
+  ([theory](../theory/boundaries_sources.md#characteristic-boundaries)). If
+  the interior carries the target, the face's pressure stays at the target
+  and its normal velocity follows `u_n,t`. Each step adds the target's change
+  over the step, with the generator evaluated at both times.
 
 - **Transverse terms.** The target's own incoming wave already holds the
   target's transverse terms; adding the face's (`beta T-`) counts them
