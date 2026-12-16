@@ -16,6 +16,7 @@
 #include <array>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -100,6 +101,12 @@ void require_full_dimension(const Region & region, const Input & value, const st
  */
 bool conditions_read_gradients(const Input & input);
 
+/** @brief The cells of the mesh a region covers (increasing) and its fractions there: the nonzero ones of cell_fractions. */
+struct CellFractions {
+    std::vector<uint32_t> cells;
+    std::vector<double> values;
+};
+
 /**
  * @brief The regions that the region keys of a run give on its mesh. A named
  *        region is parsed, and its volume fractions computed, once for all
@@ -121,8 +128,11 @@ class Regions {
         /** @brief The region a key gives: an inline table or a name. Collective. */
         const Region & get(const Input & value, const std::string & where);
 
-        /** @brief Its volume fractions in every cell of the mesh (see cell_fractions). Collective. */
-        const std::vector<double> & fractions(const Input & value, const std::string & where);
+        /** @brief The cells it covers, with its fractions there, kept for every key that names it. Collective. */
+        const CellFractions & cells(const Input & value, const std::string & where);
+
+        /** @brief Its volume fractions in every cell of the mesh (see cell_fractions), from cells(). Collective. */
+        std::vector<double> fractions(const Input & value, const std::string & where);
 
         /**
          * @brief The fractions of a moving filled region (or one of the
@@ -142,7 +152,7 @@ class Regions {
     private:
         struct Entry {
             Region region;
-            std::vector<double> fractions;  // empty until asked for
+            std::optional<CellFractions> cells;  // until asked for
             std::string label;
         };
         Entry & entry(const Input & value, const std::string & where);

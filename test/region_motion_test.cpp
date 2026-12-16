@@ -382,6 +382,25 @@ TEST(RegionMotionTest, KeysOfOneDefinitionShareFractionsPlacedOncePerTime) {
     EXPECT_EQ(host(*solution), before);
 }
 
+TEST(RegionMotionTest, RegionsKeepTheFractionsOfOnlyTheCellsTheyCover) {
+    const auto mesh = unit_mesh();
+    const Input input = parse_toml("[a]\nregion = " + ball(point(0.5, 0.5), 0.1) + "}\n");
+    region::Regions regions(input, *mesh);
+    const Input & value = input.at("a").at("region");
+    const region::CellFractions & kept = regions.cells(value, "a.region");
+    const std::vector<double> all = region::cell_fractions(*mesh, regions.get(value, "a.region"));
+    std::vector<uint32_t> covered;
+    for (uint32_t c = 0; c < mesh->n_cells; c++) {
+        if (all[c] != 0.0) covered.push_back(c);
+    }
+    ASSERT_FALSE(covered.empty());
+    EXPECT_LT(4 * covered.size(), size_t(mesh->n_cells));
+    EXPECT_EQ(kept.cells, covered);
+    ASSERT_EQ(kept.values.size(), covered.size());
+    for (size_t k = 0; k < covered.size(); k++) EXPECT_EQ(kept.values[k], all[covered[k]]);
+    EXPECT_EQ(regions.fractions(value, "a.region"), all);
+}
+
 #if N_DIM == 2
 TEST(RegionMotionTest, MovingFractionsFollowCurvedWalls) {
     // A disk crossing the curved outer wall of an annulus: its cones there, through their interpolants
