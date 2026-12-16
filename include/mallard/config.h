@@ -2856,9 +2856,9 @@ class Probes : public Table {
          *        quantity with its unit; 2D.
          */
         Probes & moment_center(const std::vector<Quantity> & v) { put("moment_center", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
-        /** @brief Samples of a curve, `[n_u, n_v]` of a `surface`, or a grid of samples of a region (below).
+        /** @brief Samples of a curve, `[n_u, n_v]` of a `surface`, or a grid of samples of a region (below). Required.
          */
-        Probes & n_points(std::int64_t v) { put("n_points", v); return *this; }
+        Probes & n_points(const Value & v) { put("n_points", v); return *this; }
         /** @brief Probe name. Required.
          */
         Probes & name(std::string_view v) { put("name", v); return *this; }
