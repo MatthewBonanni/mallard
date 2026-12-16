@@ -23,7 +23,7 @@ KIND = {
     "wall_adiabatic": "wall", "wall_isothermal": "wall", "wall_heat_flux": "wall",
     "symmetry": "symmetry",
     "inlet_state": "inflow", "inlet_stagnation": "inflow", "inlet_mass_flow": "inflow", "dirichlet": "inflow",
-    "outlet_pressure": "outflow", "outlet_extrapolation": "outflow",
+    "outlet_pressure": "outflow", "outlet_extrapolation": "outflow", "outlet_mass_flow": "outflow",
     "farfield": "farfield",
     "periodic": "periodic",
 }

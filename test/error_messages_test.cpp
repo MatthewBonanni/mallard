@@ -435,6 +435,12 @@ TEST(ErrorMessages, BoundaryOptionsThatDontComposeNameBoth) {
                  {".backflow.T: missing; backflow needs T", "#backflow-re-entering-flow"});
     expect_parts(error("type = \"outlet_extrapolation\"\nbackflow = { T = 1.0 }\n"),
                  {"`backflow` doesn't apply to `outlet_extrapolation`", "Use `outlet_pressure`"});
+    expect_parts(error("type = \"outlet_mass_flow\"\nmass_flux = " + u + "\n"),
+                 {".mass_flux: is the mass flux out of the domain across each face, a number", "#outlet_mass_flow"});
+    expect_parts(error("type = \"outlet_mass_flow\"\nmass_flux = 1.0\nmdot = 1.0\n"),
+                 {".mdot: given together with `mass_flux`"});
+    expect_parts(error("type = \"outlet_mass_flow\"\nmass_flux = 1.0\nprofile = \"1 + y\"\n"),
+                 {".profile: goes with mdot"});
 }
 
 TEST(ErrorMessages, InitialRegionsAndDataNameTheEntryAndTheColumns) {

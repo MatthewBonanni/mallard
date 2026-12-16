@@ -2069,7 +2069,7 @@ void Probes::Samples::evaluate(Sampling sampling, Kokkos::View<int32_t *> codes,
                 FOR_I_DIM Wf[1 + i] -= u_n * nv[i];
             } else if (((bc.type == BoundaryType::INLET_STATE || bc.type == BoundaryType::OUTLET_PRESSURE) &&
                         !bc.is_characteristic()) ||
-                       bc.type == BoundaryType::FARFIELD) {
+                       bc.type == BoundaryType::FARFIELD || bc.type == BoundaryType::OUTLET_MASS_FLOW) {
                 rtype Wg[N_CONSERVATIVE];
                 bc.ghost_W(Wf, nv, g, R_c, viscous, Wg);
                 FOR_I_CONSERVATIVE Wf[i] = Wg[i];

@@ -38,6 +38,7 @@ const std::vector<BoundarySubtype> & boundary_subtypes() {
         {T::INLET_STAGNATION, {"p0", "T0"}, {"direction"}, {"nscbc", "composition"}},
         {T::INLET_MASS_FLOW, {"mass_flux|mdot", "T"}, {"direction", "profile"}, {"nscbc", "composition"}},
         {T::OUTLET_PRESSURE, {"p"}, {}, {"average", "nscbc", "backflow"}},
+        {T::OUTLET_MASS_FLOW, {"mass_flux|mdot"}, {"profile"}, {}},
         {T::OUTLET_EXTRAPOLATION, {}, {}, {}},
         {T::FARFIELD, {"u", "p", "T"}, {"frame"}, {"u-field"}},
         {T::SYMMETRY, {}, {}, {}},
@@ -260,7 +261,7 @@ BoundaryCondition BoundaryCondition::from_input(const Input & input, const Euler
              "Add nscbc = { L = ... }", "precursor-inflow-precursor");
     }
     if (present("profile") && !present("mdot")) {
-        fail(input, where, "profile", "goes with mdot: it shapes a total flow rate across the inlet",
+        fail(input, where, "profile", "goes with mdot: it shapes a total flow rate across the boundary",
              "Use mdot with the profile, or write the shape into mass_flux as an expression", anchor);
     }
     const bool vector_u = present("u") && input.at("u").is_array();
@@ -275,6 +276,10 @@ BoundaryCondition BoundaryCondition::from_input(const Input & input, const Euler
     }
     if (bc.is_wall() && present("direction") && !present("u")) {
         fail(input, where, "direction", "goes with a wall speed u", "Remove it, or add u", anchor);
+    }
+    if (bc.type == BoundaryType::OUTLET_MASS_FLOW && present("mass_flux") && input.at("mass_flux").is_array()) {
+        fail(input, where, "mass_flux", "is the mass flux out of the domain across each face, a number",
+             "Write mass_flux = 2.0 (or an expression), or mdot for the total", anchor);
     }
     if (bc.type == BoundaryType::INLET_MASS_FLOW && present("mass_flux") && input.at("mass_flux").is_array() &&
         present("direction")) {
@@ -337,6 +342,7 @@ void BoundaryCondition::set_dispatch() {
         case T::FARFIELD: dispatch = Dispatch::FARFIELD; break;
         case T::INLET_STAGNATION: dispatch = Dispatch::STAGNATION; break;
         case T::INLET_MASS_FLOW: dispatch = Dispatch::MASS_FLOW; break;
+        case T::OUTLET_MASS_FLOW: dispatch = Dispatch::MASS_FLOW_OUT; break;
         case T::OUTLET_EXTRAPOLATION:
         case T::PARTITION: dispatch = Dispatch::TRANSMISSIVE; break;
     }

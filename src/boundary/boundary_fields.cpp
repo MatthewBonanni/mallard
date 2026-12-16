@@ -296,6 +296,9 @@ BoundaryFields::BoundaryFields(const Input & input, const BoundaryCondition & bc
         case BoundaryType::OUTLET_PRESSURE:
             read("p", dim::pressure, p, has_p, p_key);
             break;
+        case BoundaryType::OUTLET_MASS_FLOW:
+            read("mass_flux", dim::mass_flux, flux, has_flux, flux_key);
+            break;
         default:
             break;
     }
@@ -462,6 +465,16 @@ void BoundaryFields::apply(BoundaryCondition & bc, const FacePoint & x, const do
             break;
         case BoundaryType::OUTLET_PRESSURE:
             if (has_p && use(p)) bc.data[E] = static_cast<rtype>(positive(p, "p"));
+            break;
+        case BoundaryType::OUTLET_MASS_FLOW:
+            if (has_flux && use(flux)) {
+                const double G = flux.at(x, t);
+                if (!(G >= 0.0)) {
+                    throw InputError(where + ".mass_flux must be non-negative: it is the flux out of the domain (" +
+                                     real(G) + " at t = " + real(t) + ").");
+                }
+                bc.data[E] = static_cast<rtype>(G);
+            }
             break;
         default:
             break;
@@ -822,6 +835,11 @@ struct TimedFieldsFunctor : FirstError {
         } else if (type == BoundaryType::INLET_STAGNATION) {
             if (has[BoundaryFields::SLOT_P]) bc.data[E] = static_cast<rtype>(positive(BoundaryFields::SLOT_P));
             if (has[BoundaryFields::SLOT_T]) bc.data[0] = static_cast<rtype>(positive(BoundaryFields::SLOT_T));
+        } else if (type == BoundaryType::OUTLET_MASS_FLOW) {
+            if (has[BoundaryFields::SLOT_FLUX]) {
+                if (!(value[BoundaryFields::SLOT_FLUX] >= 0.0)) fail(k, BoundaryFields::SLOT_FLUX, t, value[BoundaryFields::SLOT_FLUX]);
+                bc.data[E] = static_cast<rtype>(value[BoundaryFields::SLOT_FLUX]);
+            }
         } else if (type == BoundaryType::INLET_MASS_FLOW) {
             if (has[BoundaryFields::SLOT_T]) bc.data[0] = static_cast<rtype>(positive(BoundaryFields::SLOT_T));
             if (has[BoundaryFields::SLOT_FLUX]) {
