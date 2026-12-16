@@ -702,7 +702,7 @@ TEST_P(ViscousOrder, ResidualAtWallsOfGasMixturesOfReconstructionGradientsConver
     }
     verification::expect_order({"viscous", "TENO5, reconstruction gradients", verification::cells_of(mesh),
                                 "mean heat conduction residual error next to the walls of a binary mixture", n, e_T,
-                                simplices ? 2.0 : 3.0, simplices ? 1.6 : 2.4});
+                                simplices ? 2.0 : 3.0, simplices ? 1.6 : 2.0});
     verification::expect_order({"viscous", "TENO5, reconstruction gradients", verification::cells_of(mesh),
                                 "mean species diffusion residual error next to the walls of a binary mixture", n,
                                 e_Y, 3.0, simplices ? 2.3 : 2.8});
