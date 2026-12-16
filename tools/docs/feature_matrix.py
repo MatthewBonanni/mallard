@@ -192,6 +192,7 @@ OTHER_GUARDS = [
     ("src/solver/solver_mixture.cpp", "with Z varying in time is not supported"),
     ("src/particles/particles.cpp", "the drag of mixtures is not available yet"),
     ("src/solver/solver.cpp", "\"two-way\" is not available in axisymmetric runs"),
+    ("src/solver/solver_boundaries.cpp", "gas mixtures are not supported yet"),
     ("src/boundary/boundary_fields.cpp", "\"absolute\" is not available with nscbc"),
 ]
 GUARD_WORDS = re.compile(r"not (supported|available)")

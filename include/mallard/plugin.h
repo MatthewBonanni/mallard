@@ -1,6 +1,7 @@
 /**
  * @file plugin.h
- * @brief Mallard's plugin API: source terms from a shared library that the input names (`plugins = [...]`).
+ * @brief Mallard's plugin API: source terms and boundary conditions from a shared library that the input names
+ *        (`plugins = [...]`).
  *
  * Build a plugin with `find_package(Mallard)` and link Mallard::plugin2d or Mallard::plugin3d, which define
  * MALLARD_PLUGIN_DIM and MALLARD_PLUGIN_REAL and give Kokkos's compile options without linking Kokkos: the
@@ -263,6 +264,108 @@ class SourceOf final : public Source {
 /** @brief Makes a source from its entry's keys. */
 using SourceFactory = std::unique_ptr<Source> (*)(Keys & keys, std::string_view type);
 
+/**
+ * @brief What a boundary kernel reads and writes, as Mallard passes it at each launch. The pointers are in the
+ *        execution space's memory.
+ */
+struct BoundaryLaunch {
+    uint32_t n_faces = 0;              ///< the entry's faces on this rank
+    const uint32_t * gate = nullptr;   ///< device flag: the kernel does nothing while it is 0 (null: it runs)
+    const Real * time = nullptr;       ///< device scalar: the time of the stage
+    Strided<const double> x;           ///< (face, [x, y(, z)]): centers
+    Strided<const double> normal;      ///< (face, d): unit normal, out of the domain
+    const int32_t * row = nullptr;     ///< (face): its row of exterior
+    double R = 0.0;                    ///< gas constant, J/(kg K)
+    double gamma = 0.0;                ///< ratio of specific heats
+    Strided<Real> exterior;            ///< (row, [rho, u, p]): the exterior states are written here
+};
+
+/** @brief One boundary face, as a boundary's functor sees it. */
+class Face {
+    public:
+        KOKKOS_INLINE_FUNCTION Face(const BoundaryLaunch & launch, const uint32_t k) : l(launch), i(k) {}
+
+        /** @brief The face's index among the entry's faces on this rank. */
+        KOKKOS_INLINE_FUNCTION uint32_t index() const { return i; }
+        /** @brief The time of the stage, s. */
+        KOKKOS_INLINE_FUNCTION Real t() const { return *l.time; }
+        /** @brief Component d of the face center, m. */
+        KOKKOS_INLINE_FUNCTION double x(const int d) const { return l.x(i, static_cast<std::size_t>(d)); }
+        /** @brief Component d of the unit normal, pointing out of the domain. */
+        KOKKOS_INLINE_FUNCTION double normal(const int d) const { return l.normal(i, static_cast<std::size_t>(d)); }
+        /** @brief The gas constant, J/(kg K). */
+        KOKKOS_INLINE_FUNCTION double R() const { return l.R; }
+        /** @brief The ratio of specific heats. */
+        KOKKOS_INLINE_FUNCTION double gamma() const { return l.gamma; }
+
+    private:
+        const BoundaryLaunch & l;
+        uint32_t i;
+};
+
+/** @brief The exterior state of a face, which the functor sets: the flux and the gradients take it, as `dirichlet`'s. */
+struct Exterior {
+    Real rho = 0;          ///< density, kg/m^3
+    Real u[dim] = {};      ///< velocity, m/s
+    Real p = 0;            ///< pressure, Pa
+};
+
+/** @brief A boundary condition of the run, as Mallard calls it: one kernel per call (Mallard's side of BoundaryOf). */
+class Boundary {
+    public:
+        virtual ~Boundary() = default;
+        /** @brief Enqueues the boundary's kernel: no fence, no copy to the host, so that step graphs capture it. */
+        virtual void apply(const BoundaryLaunch & launch) const = 0;
+};
+
+namespace detail {
+
+template <class F>
+struct BoundaryKernel {
+    F f;
+    BoundaryLaunch l;
+
+    KOKKOS_FUNCTION void operator()(const uint32_t k) const {
+        if (l.gate && !*l.gate) return;
+        const Face face(l, k);
+        Exterior e;
+        f(face, e);
+        const auto r = static_cast<std::size_t>(l.row[k]);
+        l.exterior(r, 0) = e.rho;
+        for (int d = 0; d < dim; d++) l.exterior(r, static_cast<std::size_t>(1 + d)) = e.u[d];
+        l.exterior(r, dim + 1) = e.p;
+    }
+};
+
+} // namespace detail
+
+/**
+ * @brief The boundary condition of functor F: F(Keys &) reads its parameters once at setup; F's
+ *        `KOKKOS_FUNCTION void operator()(const Face &, Exterior &) const` runs in a kernel over the entry's faces at
+ *        every Runge-Kutta stage and sets each face's exterior state. F is copied to the device: trivially copyable,
+ *        no pointers to host memory.
+ */
+template <class F>
+class BoundaryOf final : public Boundary {
+        static_assert(std::is_trivially_copyable_v<F>, "a boundary's functor is copied to the device: make it trivially copyable");
+        static_assert(std::is_invocable_v<const F &, const Face &, Exterior &>,
+                      "a boundary's functor needs KOKKOS_FUNCTION void operator()(const Face &, Exterior &) const");
+
+    public:
+        BoundaryOf(F functor, std::string_view type) : f(functor), label("plugin_boundary_" + std::string(type)) {}
+        void apply(const BoundaryLaunch & launch) const override {
+            Kokkos::parallel_for(label, Kokkos::RangePolicy<ExecutionSpace, Kokkos::IndexType<uint32_t>>(0u, launch.n_faces),
+                                 detail::BoundaryKernel<F>{f, launch});
+        }
+
+    private:
+        F f;
+        std::string label;
+};
+
+/** @brief Makes a boundary condition from its entry's keys. */
+using BoundaryFactory = std::unique_ptr<Boundary> (*)(Keys & keys, std::string_view type);
+
 /** @brief Where a plugin adds its extensions, by the type name the input gives them. */
 class Registry {
     public:
@@ -278,8 +381,22 @@ class Registry {
             });
         }
 
+        /**
+         * @brief Adds the boundary type: `[[boundaries]] type = "<type>"` entries are F(keys) (see BoundaryOf).
+         * @param description One line, for mallard check and the run log.
+         */
+        template <class F>
+        void boundary(std::string_view type, std::string_view description) {
+            static_assert(std::is_constructible_v<F, Keys &>, "a boundary's functor needs a constructor F(Keys &)");
+            add_boundary(type, description, [](Keys & keys, std::string_view t) -> std::unique_ptr<Boundary> {
+                return std::make_unique<BoundaryOf<F>>(F(keys), t);
+            });
+        }
+
         /** @brief What source() calls. */
         virtual void add_source(std::string_view type, std::string_view description, SourceFactory make) = 0;
+        /** @brief What boundary() calls. */
+        virtual void add_boundary(std::string_view type, std::string_view description, BoundaryFactory make) = 0;
 
         virtual ~Registry() = default;
 };

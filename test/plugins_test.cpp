@@ -27,8 +27,12 @@ namespace {
 const std::string PLUGIN = MALLARD_TEST_PLUGIN;
 const std::string PLUGIN_OTHER_DIM = MALLARD_TEST_PLUGIN_OTHER;
 
-/** @brief Gas at rest in the unit square or cube, closed by symmetry planes, with these sources and plugins. */
-std::string closed_box(const std::string & sources, const std::string & plugins = "plugins = [\"" + PLUGIN + "\"]\n") {
+/**
+ * @brief Gas at rest in the unit square or cube, closed by symmetry planes, with these sources and plugins; the left
+ *        zone's condition is `left` (the keys of its [[boundaries]] entry after the name).
+ */
+std::string closed_box(const std::string & sources, const std::string & plugins = "plugins = [\"" + PLUGIN + "\"]\n",
+                       const std::string & left = "type = \"symmetry\"\n") {
     std::ostringstream s;
     s << plugins << "[run]\nn_steps = 4\ncfl = 0.5\n[mesh]\ntype = \"cartesian\"\nNx = 12\nNy = 12\nLx = 1.0\nLy = 1.0\n";
     if (N_DIM == 3) s << "Nz = 6\nLz = 1.0\n";
@@ -37,7 +41,7 @@ std::string closed_box(const std::string & sources, const std::string & plugins 
       << "[physics]\ntype = \"euler\"\nunits = \"nondimensional\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n";
     for (const char * zone : {"left", "right", "bottom", "top", "back", "front"}) {
         if (N_DIM == 2 && (std::string(zone) == "back" || std::string(zone) == "front")) break;
-        s << "[[boundaries]]\nname = \"" << zone << "\"\ntype = \"symmetry\"\n";
+        s << "[[boundaries]]\nname = \"" << zone << "\"\n" << (std::string(zone) == "left" ? left : "type = \"symmetry\"\n");
     }
     s << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"SSPRK3\"\n"
       << "[numerics.face_reconstruction]\ntype = \"MUSCL\"\n[output]\ncheck_interval = 1000000\n" << sources;
@@ -52,6 +56,12 @@ const std::string BLOB = "[[sources]]\ntype = \"heat_blob\"\nrate = 20.0\nradius
 const std::string BLOB_EXPRESSION =
     std::string("[[sources]]\nrhoE = \"20.0 * exp(-((x - 0.4)^2 + (y - 0.55)^2") + (N_DIM == 3 ? " + (z - 0.5)^2" : "") +
     ") / (0.25 * 0.25))\"\n";
+
+const std::string RAMPED = "type = \"ramped_inflow\"\nrho = 1.0\np = 1.0\nspeed = 0.2\nramp = 0.5\n";
+
+/** @brief ramped_inflow as dirichlet expressions, with the plugin's operations in the plugin's order. */
+const std::string RAMPED_EXPRESSION = std::string("type = \"dirichlet\"\nrho = \"1.0\"\np = \"1.0\"\nu = [\"0.2 * (1.0 + 0.5 * t)\", \"0.0\"") +
+                                      (N_DIM == 3 ? ", \"0.0\"" : "") + "]\n";
 
 /** @brief The conservative state after the input's steps, on the host. */
 std::vector<double> state_after(const std::string & input) {
@@ -120,4 +130,30 @@ TEST(PluginsTest, RefusesAPluginBuiltForTheOtherDimension) {
     const std::string error = error_of(closed_box(BLOB, "plugins = [\"" + PLUGIN_OTHER_DIM + "\"]\n"));
     EXPECT_NE(error.find("plugins[0]"), std::string::npos) << error;
     EXPECT_NE(error.find("is built for plugin API 1, " + std::to_string(5 - N_DIM) + "D"), std::string::npos) << error;
+}
+
+TEST(PluginsTest, ABoundaryImposesItsStateAsDirichletBitForBit) {
+    const std::vector<double> plugin = state_after(closed_box("", "plugins = [\"" + PLUGIN + "\"]\n", RAMPED));
+    const std::vector<double> expression = state_after(closed_box("", "", RAMPED_EXPRESSION));
+    ASSERT_EQ(plugin.size(), expression.size());
+    size_t moving = 0;
+    for (size_t i = 0; i < plugin.size(); i++) {
+        ASSERT_EQ(plugin[i], expression[i]) << "value " << i;
+        if (i % N_CONSERVATIVE == 1 && plugin[i] > 1e-3) moving++;
+    }
+    EXPECT_GT(moving, 0u);
+}
+
+TEST(PluginsTest, ABoundaryRunsInStepGraphsOnAnyRankCount) {
+    expect_matches_serial_with_and_without_step_graphs(closed_box("", "plugins = [\"" + PLUGIN + "\"]\n", RAMPED));
+}
+
+TEST(PluginsTest, ABoundarysKeysAndTypeAreCheckedAsMallards) {
+    const std::string plugins = "plugins = [\"" + PLUGIN + "\"]\n";
+    std::string error = error_of(closed_box("", plugins, RAMPED + "speeds = 0.3\n"));
+    EXPECT_NE(error.find("speeds"), std::string::npos) << error;
+    error = error_of(closed_box("", plugins, "type = \"ramped_inflw\"\nrho = 1.0\np = 1.0\nspeed = 0.2\n"));
+    EXPECT_NE(error.find("ramped_inflow"), std::string::npos) << error;
+    error = error_of(closed_box("", plugins, "type = \"ramped_inflow\"\nrho = 1.0\np = 1.0\n"));
+    EXPECT_NE(error.find("speed"), std::string::npos) << error;
 }
