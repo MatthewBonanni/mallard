@@ -443,39 +443,33 @@ double graded_column_rate(int order, double beta, double t) {
     return jacobian.rate({0.0, 0.0, 0.0}, t);
 }
 
-struct GradedCase {
-    int order;
-    double beta, low, high;
-};
-
-class TENO3DGradedLattice : public ::testing::TestWithParam<GradedCase> {};
+class TENO3DGradedLattice : public ::testing::TestWithParam<std::pair<int, double>> {};
 
 } // namespace
 
-TEST_P(TENO3DGradedLattice, AcousticWavesAlongTheGradingGrowAtTheRecordedRate) {
-    // Known failure at order 6 (#1232): from 5% cell-to-cell growth (beta =
-    // 0.6), a sound wave along the grading of 4 to 6 cells per wavelength
-    // grows. Ranked by physical distance, graded cells split the equidistant
-    // shells of the lattice, each cell its own way, so neighbors take
-    // different stencils. Order 4 grew too (0.045 to 0.054 at beta = 0.9,
-    // 0.034 to 0.043 at 1.5) until its stencils had to reach 1.25 spacings
-    // on both sides (REACH_MARGIN, #975). A fix brings order 6's rates to the
-    // level of orders 3 to 5 (below 1e-7); then give them that bound
+TEST_P(TENO3DGradedLattice, AcousticWavesAlongTheGradingDoNotGrow) {
+    // Odd degrees grew on graded hexahedra (#1232): a sound wave along the
+    // grading of 4 to 6 cells per wavelength, order 6 from 5% cell-to-cell
+    // growth (0.050 to 0.064 at beta = 0.6, 0.041 to 0.053 at 0.9) and order 4
+    // from 11% (0.045 to 0.054 at 0.9, 0.034 to 0.043 at 1.5). Ranked by
+    // physical distance, a graded cell takes the far layers of the lattice on
+    // its finer side only, so its stencil is unbalanced along the grading.
+    // Order 4's stencils must reach 1.25 spacings on both sides (REACH_MARGIN,
+    // #975), order 6's 2.25 (BALANCE_DEGREE)
     if (sizeof(rtype) == sizeof(float)) {
         GTEST_SKIP() << "finite differences of the right-hand side need double precision";
     }
-    const GradedCase c = GetParam();
-    const double rate = graded_column_rate(c.order, c.beta, c.high > 1e-3 ? 400.0 : 1e5);
-    std::cout << "order " << c.order << ", stretching " << c.beta << ": largest growth rate " << rate
+    const auto [order, beta] = GetParam();
+    const double rate = graded_column_rate(order, beta, 1e5);
+    std::cout << "order " << order << ", stretching " << beta << ": largest growth rate " << rate
               << " sound speeds over the mean cell size" << std::endl;
-    EXPECT_GT(rate, c.low);
-    EXPECT_LT(rate, c.high);
+    EXPECT_LT(rate, 1e-7);
 }
 
 INSTANTIATE_TEST_SUITE_P(TENO, TENO3DGradedLattice,
-                         ::testing::Values(GradedCase{3, 1.5, -1.0, 1e-7}, GradedCase{5, 1.5, -1.0, 1e-7}, GradedCase{4, 0.6, -1.0, 1e-7},
-                                           GradedCase{4, 0.9, -1.0, 1e-7}, GradedCase{4, 1.5, -1.0, 1e-7},
-                                           GradedCase{6, 0.6, 0.050, 0.064}, GradedCase{6, 0.9, 0.041, 0.053}));
+                         ::testing::Values(std::make_pair(3, 1.5), std::make_pair(5, 1.5), std::make_pair(4, 0.6),
+                                           std::make_pair(4, 0.9), std::make_pair(4, 1.5), std::make_pair(6, 0.6),
+                                           std::make_pair(6, 0.9), std::make_pair(6, 1.5)));
 
 TEST(TENO3DSolver, PerturbationsAtRestStayBoundedOnJitteredPrismsAtOrderSix) {
     // Without lattice ties the same near-degenerate stencils appear in the

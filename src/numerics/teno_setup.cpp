@@ -1380,6 +1380,53 @@ struct CellSetup {
         });
     }
 
+    /**
+     * @brief Moves to position n the first of the sorted entries n to n_list - 1
+     *        that reaches past the first n on the side of the axis where they
+     *        reach least (BALANCE_DEGREE); false if none does.
+     */
+    KOKKOS_INLINE_FUNCTION
+    bool extend_short_side(const Lanes & w, const uint32_t i, const uint32_t n, const uint32_t n_list,
+                           const double * x0) const {
+        auto along = [&](const uint32_t s, const int k) {
+            double x[3], xc[3];
+            entry_position(w, w.entry_order[s], x, xc);
+            return g.axes(i, 3 * k) * (x[0] - x0[0]) + g.axes(i, 3 * k + 1) * (x[1] - x0[1]) +
+                   g.axes(i, 3 * k + 2) * (x[2] - x0[2]);
+        };
+        double lo[3] = {0.0, 0.0, 0.0}, hi[3] = {0.0, 0.0, 0.0};
+        for (uint32_t s = 0; s < n; s++) {
+            for (int k = 0; k < N_DIM; k++) {
+                const double t = along(s, k);
+                lo[k] = t < lo[k] ? t : lo[k];
+                hi[k] = t > hi[k] ? t : hi[k];
+            }
+        }
+        int axis = 0;
+        double side = 1.0, least = Kokkos::Experimental::finite_max_v<double>;
+        for (int k = 0; k < N_DIM; k++) {
+            if (-lo[k] < least) {
+                least = -lo[k];
+                axis = k;
+                side = -1.0;
+            }
+            if (hi[k] < least) {
+                least = hi[k];
+                axis = k;
+                side = 1.0;
+            }
+        }
+        for (uint32_t s = n; s < n_list; s++) {
+            if (side * along(s, axis) > least) {
+                const uint32_t e = w.entry_order[s];
+                for (uint32_t q = s; q > n; q--) w.entry_order[q] = w.entry_order[q - 1];
+                w.entry_order[n] = e;
+                return true;
+            }
+        }
+        return false;
+    }
+
     KOKKOS_INLINE_FUNCTION
     double key(const Lanes & w, const uint32_t j) const { return w.entry_key[w.entry_order[j]]; }
 
@@ -1776,8 +1823,35 @@ struct CellSetup {
         uint16_t n_used = 0;
         uint32_t try_max = uint32_t(n_entries) < ns_max ? uint32_t(n_entries) : ns_max;
         bool full_rank = false;
+        // Entries from this position on are out of their sorted order (BALANCE_DEGREE)
+        uint32_t moved_from = ~0u;
+        auto restore_order = [&]() {
+            if (moved_from == ~0u) return;
+            sort_entries(w, uint32_t(n_entries));
+            n_means = n_means < moved_from ? n_means : moved_from;
+            moved_from = ~0u;
+        };
+        // The stencil of the first n entries, or one that takes later entries
+        // ahead of their turn to reach balanced_reach on every side
+        auto balance = [&](const uint32_t n, const uint32_t n_max) {
+            const double needed = balanced_reach(r) * h;
+            if (!(reach(w, i, n, x0) < needed)) return n;
+            uint32_t m = n;
+            while (m < n_max && reach(w, i, m, x0) < needed && extend_short_side(w, i, m, uint32_t(n_entries), x0)) m++;
+            if (m == n) return n;
+            moved_from = n;
+            n_means = n_means < n ? n_means : n;
+            if (!(reach(w, i, m, x0) < needed) && build(int(m)) &&
+                lebesgue_constant(w.psi, n_psi, nk, w.X, int(m), w.coef, w.A) <= MAX_LEBESGUE_3D) {
+                return m;
+            }
+            restore_order();
+            build(int(n));
+            return n;
+        };
         // Sizes below n_from are known not to be full rank
         auto select = [&](const uint32_t n_max, const uint32_t n_from = 0) {
+            restore_order();
             fit = fit_columns(flat, at_wall ? wall_nk : nk);
             nf = fit.n;
             const uint16_t n_first = flat != 0 ? static_cast<uint16_t>(Kokkos::ceil(stencil_factor * nf))
@@ -1794,7 +1868,8 @@ struct CellSetup {
                 w.tried_lebesgue[n_tried] = lebesgue;
                 n_tried++;
                 if (lebesgue <= MAX_LEBESGUE_3D) {
-                    n_used = static_cast<uint16_t>(n_try);
+                    const bool balances = r == BALANCE_DEGREE && flat == 0 && !at_wall && ranked_physically(g.metric, i);
+                    n_used = static_cast<uint16_t>(balances ? balance(n_try, n_max) : n_try);
                     found = true;
                     break;
                 }
@@ -1873,6 +1948,7 @@ struct CellSetup {
                 for (uint32_t l = 0; l < nk; l++) o.large_pinv[s * nk + l] = rtype(w.X[s * nk + l]);
             }
         }
+        restore_order();
 
         if (!sector_stencils) {
             gather_depth = uint8_t(layers_used);
@@ -3047,7 +3123,45 @@ struct CellTeam {
         };
         uint16_t n_used = 0;
         bool full_rank = false;
+        // CellSetup's balance over the team: entries from moved_from on are out of their sorted order
+        uint32_t moved_from = ~0u;
+        auto restore_order = [&]() {
+            if (moved_from == ~0u) return;
+            rank(tm, w, big, i, uint32_t(n_entries), x0, false);
+            if (tm.team_rank() == 0) ctl[N_MEANS] = ctl[N_MEANS] < moved_from ? ctl[N_MEANS] : moved_from;
+            tm.team_barrier();
+            moved_from = ~0u;
+        };
+        auto team_reach = [&](const uint32_t n) {
+            double least = 0.0;
+            Kokkos::single(Kokkos::PerTeam(tm), [&](double & value) { value = c.reach(w, i, n, x0); }, least);
+            return least;
+        };
+        auto balance = [&](const uint32_t n, const uint32_t n_max) {
+            const double needed = balanced_reach(r) * h;
+            if (!(team_reach(n) < needed)) return n;
+            uint32_t m = n;
+            Kokkos::single(Kokkos::PerTeam(tm), [&](uint32_t & last) {
+                last = n;
+                while (last < n_max && c.reach(w, i, last, x0) < needed &&
+                       c.extend_short_side(w, i, last, uint32_t(n_entries), x0)) {
+                    last++;
+                }
+            }, m);
+            if (m == n) return n;
+            moved_from = n;
+            if (tm.team_rank() == 0) ctl[N_MEANS] = ctl[N_MEANS] < n ? ctl[N_MEANS] : n;
+            tm.team_barrier();
+            if (!(team_reach(m) < needed) && build(int(m)) &&
+                team_lebesgue_constant(tm, &w.psi[0], int(n_psi), nk, X_used, int(m), &w.coef[0]) <= MAX_LEBESGUE_3D) {
+                return m;
+            }
+            restore_order();
+            build(int(n));
+            return n;
+        };
         auto select = [&](const uint32_t n_max) {
+            restore_order();
             fit = fit_columns(flat, at_wall ? c.wall_nk : nk);
             nf = fit.n;
             const uint16_t n_first = flat != 0 ? static_cast<uint16_t>(Kokkos::ceil(c.stencil_factor * nf))
@@ -3067,7 +3181,8 @@ struct CellTeam {
                 }
                 n_tried++;
                 if (lebesgue <= MAX_LEBESGUE_3D) {
-                    n_used = static_cast<uint16_t>(n_try);
+                    const bool balances = r == BALANCE_DEGREE && flat == 0 && !at_wall && ranked_physically(c.g.metric, i);
+                    n_used = static_cast<uint16_t>(balances ? balance(n_try, n_max) : n_try);
                     found = true;
                     break;
                 }
@@ -3144,6 +3259,7 @@ struct CellTeam {
                                  [&](const uint32_t e) { o.large_pinv[e] = rtype(X_used[e]); });
         }
         tm.team_barrier();
+        restore_order();
         if (!c.sector_stencils) {
             gather_depth = uint8_t(layers_used);
             return Status::OK;

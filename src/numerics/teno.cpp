@@ -5100,8 +5100,10 @@ namespace {
 // version 28 stores each distinct table once, after the cells, which refer to it (#935);
 // version 29 weights the central fits of order 4 by the inverse centroid distance (#1136);
 // version 30 ranks order 4's candidates in the spacing metric where physical distance leaves the
-// central stencil short on one side of an axis (REACH_MARGIN, #975)
-constexpr char TENO_CACHE_MAGIC[16] = "MALLARD-TENO-30";
+// central stencil short on one side of an axis (REACH_MARGIN, #975);
+// version 31 takes order 6's candidates ahead of their turn where a 3D central stencil falls short on
+// one side of an axis (BALANCE_DEGREE, #1232)
+constexpr char TENO_CACHE_MAGIC[16] = "MALLARD-TENO-31";
 constexpr char TENO_CACHE_END[8] = {'T', 'E', 'N', 'O', '-', 'E', 'N', 'D'};
 constexpr char TENO_CACHE_FAMILY[] = "MALLARD-TENO-";
 

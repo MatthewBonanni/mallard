@@ -65,6 +65,15 @@ constexpr uint8_t REACH_DEGREE = 3;
 constexpr double REACH_MARGIN = 0.25;
 /** @brief The reach, in spacings, that a central stencil of degree r needs (REACH_MARGIN). */
 KOKKOS_INLINE_FUNCTION double balanced_reach(const int r) { return 0.5 * (r - 1) + REACH_MARGIN; }
+// At degree 5 the same holds on graded hexahedra (#1232): physical distance takes the
+// third layer's axial cell on the finer side only, so the stencil reaches 3 layers one
+// way and 2 the other, and the linearized scheme grows at up to 0.06 sound speeds over
+// the cell size. Ranking in the spacing metric does not remove that, and searching on
+// to a larger stencil in the ranking's order costs up to 1.7 times the face-value
+// error. So a 3D central stencil of BALANCE_DEGREE short of balanced_reach on one side
+// of an axis takes, ahead of their turn, the nearest candidates that reach farther on
+// that side, if it stays within the Lebesgue bound
+constexpr uint8_t BALANCE_DEGREE = 5;
 // The scheme degree whose central fits weight each entry by the inverse distance of its
 // centroid: unweighted, the face jump of degree 3 is slightly anti-dissipative for long
 // acoustic waves on lattices of triangles and tetrahedra, which then grow (#1136)
