@@ -268,6 +268,11 @@ void Solver::init_health() {
             ledger.uncheck(i, "droplets removed at the minimum diameter give the gas their remains outside the stages");
         }
     }
+    if (particles && particles->volume_filtered()) {
+        for (uint32_t i = 0; i <= ENERGY; i++) {
+            ledger.uncheck(i, "volume-filtered particles: the gas conserves alpha U, not the U the ledger totals");
+        }
+    }
     if (mesh->is_rotational()) {
         for (uint32_t i = 1; i <= N_DIM; i++) ledger.uncheck(i, "rotational periodicity turns momentum across the periodic faces");
     }

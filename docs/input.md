@@ -1593,6 +1593,7 @@ it); a file without particles seeds them from these keys.
 | `coupling` | `"one-way"` (the particles feel the gas) or `"two-way"` (the gas feels the mass, momentum and energy they exchange, `"solid"` and `"droplet"`) ([Two-way coupling](guide/particles.md#two-way-coupling)), default `"one-way"` |
 | `weight` | Particles per parcel (`"solid"`, `"droplet"`; per meter of depth in 2D), default 1 |
 | `deposition_width` | Standard deviation of the Gaussian that the coupling sources and dispersed-phase fields spread over (`"solid"`, `"droplet"`), default 0 (each particle's own cell) |
+| `volume_filtered` | `true`: the gas fills only the volume the particles leave it, with the force `p grad(alpha)` of the gas fraction `alpha = 1 - PARTICLE_VOLUME_FRACTION` and its work ([Dense suspensions](guide/particles.md#dense-suspensions)); implies the `"pressure_gradient"` force. Needs `coupling = "two-way"`, `"solid"` particles and a positive `deposition_width`. Default `false` |
 | `points` | Seed points, `[[x, y], ...]` (`[[x, y, z], ...]` in 3D), default none |
 | `capacity` | Particles each rank can hold, default the number seeded (or restored from the restart file) plus those the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`), times `1 + 1 / shed_fraction` with KH-RT breakup (its child parcels) |
 | `seed` | Seed of the injectors' and the subgrid dispersion's random numbers, default 0 |

@@ -794,7 +794,9 @@ $\mathbf{S} = [0, \mathbf{S}_{\rho\mathbf{u}}, S_{\rho E}]$ in momentum and
 total energy, with no mass source. This regime of two-way coupling spans
 particle volume fractions from about $10^{-6}$ to $10^{-3}$
 ([Elghobashi 1994](../references.md#elghobashi-1994)); above it collisions
-matter (four-way coupling), which Mallard does not model.
+matter (four-way coupling), which Mallard does not model, and so does the
+volume the particles take from the gas, which `volume_filtered` adds
+([Volume-filtered gas](#volume-filtered-gas)).
 
 ### Source terms
 
@@ -960,7 +962,7 @@ volume (right).*
 ### Dispersed-phase fields
 
 At output the same deposition gives the fields of the dispersed phase: the
-volume fraction $\alpha = \sum_p w V_p / V$, the number density
+volume fraction $\phi = \sum_p w V_p / V$, the number density
 $n = \sum_p w / V$, the particles' mean velocity
 $\mathbf{U}_p = \sum_p w\,m_p\mathbf{v}_p / (\rho_p \sum_p w V_p)$
 (mass weighted), and with two-way coupling the sources of
@@ -968,6 +970,75 @@ eq. $\eqref{eq:coupling-sources}$ at the written state, from the explicit
 rates of the particles there (`Particles::fields`). `mallard check` warns
 where a particle is larger than a tenth of its cell or the volume fraction
 exceeds 1%, where the point-particle and dilute assumptions fail.
+
+### Volume-filtered gas
+
+With `volume_filtered = true` the gas fills the fraction
+$\alpha = 1 - \phi$ of each cell that the particles leave it, $\phi$ the
+particle volume fraction deposited at the stage's positions as the sources
+are ([Dispersed-phase fields](#dispersed-phase-fields)). Filtering the gas
+equations over a volume holding many particles
+([Shallcross, Fox & Capecelatro 2020](../references.md#shallcross-fox-capecelatro-2020);
+[Capecelatro & Desjardins 2013](../references.md#capecelatro-desjardins-2013))
+gives, for the gas state $\mathbf{U} = [\rho, \rho\mathbf{u}, \rho E]$ and its
+fluxes $\mathbf{F}$ (convective and viscous),
+
+$$
+\begin{equation}
+\frac{\partial (\alpha\mathbf{U})}{\partial t} + \nabla\cdot(\alpha\mathbf{F})
+= \begin{bmatrix} 0 \\ p\nabla\alpha \\ -p\,\partial\alpha/\partial t \end{bmatrix} + \mathbf{S},
+\label{eq:volume-filtered}
+\end{equation}
+$$
+
+with $p\nabla\alpha$ the force of the gas on the particles' surfaces, which
+with $-\nabla\cdot(\alpha p\mathbf{I})$ makes $-\alpha\nabla p$, and
+$-p\,\partial\alpha/\partial t$ its work as the particles displace the gas.
+The particles feel the force $-V_p\nabla p$ of the same pressure, the
+pressure-gradient force of eq. $\eqref{eq:solid}$, which `volume_filtered`
+turns on; its reaction is in eq. $\eqref{eq:volume-filtered}$ already, so the
+sources $\mathbf{S}$ of eq. $\eqref{eq:coupling-sources}$ leave it out. The
+gas and particles together then feel $-\nabla p$, and with
+$\partial\alpha/\partial t = \nabla\cdot(\phi\mathbf{v})$ their total energy
+changes by $-\nabla\cdot(p\,(\alpha\mathbf{u} + \phi\mathbf{v}))$: both are
+conserved. Without particles, $\alpha = 1$ and these are the
+[governing equations](governing_equations.md). For a layer of particles at
+rest, eq. $\eqref{eq:volume-filtered}$ is the quasi-1D flow through a duct of
+area $\alpha$, the model of shock-curtain interaction of
+[Ling et al. 2012](../references.md#ling-2012).
+
+**Discretization** (`src/particles/volume_filter.h`). The state stays the
+gas's own $\mathbf{U}$, so the reconstruction, the Riemann solvers and the
+boundary conditions are those of the gas without particles. Each face's flux
+is multiplied by its gas fraction $\alpha_f$, the mean of its two cells' (its
+cell's on a boundary), and the momentum source of a cell $c$ is
+
+$$
+p_c\sum_{f} \alpha_f\,\mathbf{n}_f A_f,
+$$
+
+the gas fractions of its faces times their outward area vectors, those the
+fluxes use. A uniform pressure's fluxes $\alpha_f p\,\mathbf{n}_f A_f$ cancel it
+exactly, so a gas at rest stays at rest to round-off in any particle field:
+the scheme is well balanced, where a gradient of $\alpha$ of its own would
+leave a force of the order of its truncation error. The cell's rates of
+$\alpha\mathbf{U}$ over $\alpha_c$, less
+$(\mathbf{U} + p\,\mathbf{e}_E)\,\dot\alpha/\alpha_c$, are those of
+$\mathbf{U}$; the coupling sources are per cell volume, so they too are
+divided by $\alpha_c$, while gravity and the other volume sources act on the
+gas itself and are not. The rate $\dot\alpha$ is the deposit's own rate of
+change as the particles move at their stage velocities
+$\mathrm{d}\mathbf{x}_p/\mathrm{d}t$ (the particles' first and second
+moments about their cells move, their volumes do not), so
+$\sum_c \alpha_c\rho_c V_c$ is kept, to the time integrator's accuracy,
+while particles stay in their cells. When one changes cell at a step's end,
+its deposit, now from another cell's moments, changes by the deposit's
+truncation error; as particles are injected or leave, $\alpha$ jumps too. At
+each step's end the gas state of every cell is therefore multiplied by the
+gas fraction before these changes over that after them, which keeps
+$\alpha\mathbf{U}$: the gas is compressed where particles appear and expands
+where they leave. A `deposition_width` is needed, as the gas fraction must be
+smooth on the mesh.
 
 ## Evaporating droplets
 

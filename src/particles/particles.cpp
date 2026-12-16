@@ -197,6 +197,7 @@ particles::Solid read_solid(const Input & input, const Input & table, const Eule
 }
 
 const std::string DROPLET_DOCS = "docs/guide/particles.md#evaporating-droplets";
+const std::string FILTERED_DOCS = "docs/guide/particles.md#dense-suspensions";
 
 /** @brief A positive number of [particles.liquid]. */
 double liquid_value(const Input & liquid, const std::string & key, const Dimension & dimension) {
@@ -605,6 +606,32 @@ Particles::Start Particles::read_settings(const Input & input, region::Regions &
                                         .docs = COUPLING_DOCS});
         }
         solid.energy_state = coupled && heated;
+        filtered_gas = find_value_or<bool>(table, "volume_filtered", false);
+        if (filtered_gas) {
+            const auto refuse = [&](const std::string & message, const std::string & fix) {
+                return InputError(Diagnostic{.key = "particles.volume_filtered",
+                                             .line = line_of(table, "volume_filtered"),
+                                             .message = message,
+                                             .fix = fix,
+                                             .docs = FILTERED_DOCS});
+            };
+            if (!coupled) {
+                throw refuse("needs two-way coupling: the particles' volume is taken from the gas",
+                             "Set coupling = \"two-way\"");
+            }
+            if (is_droplet) {
+                throw refuse("is for solid particles: the volume of evaporating droplets is not filtered yet",
+                             "Remove volume_filtered");
+            }
+            if (!(start.deposition_width > 0.0_r)) {
+                throw refuse("needs a deposition_width: the gas fraction must be smooth on the mesh, not jump as a "
+                             "particle changes cell",
+                             "Set deposition_width to a few cell sizes");
+            }
+            // The gas pushes on the particles' volume through its pressure gradient, and they on it through p grad alpha
+            solid.pressure_gradient = true;
+            solid.volume_filtered = true;
+        }
     }
     start.first_quantity = is_droplet ? N_DIM + particles::Droplet::N_VALUES
                                     : is_solid ? 2 * N_DIM + (heated ? 1 : 0)
@@ -1057,6 +1084,12 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
         const uint32_t n_start = is_droplet ? particles::Droplet::n_start() : solid.n_start();
         step_start = Kokkos::View<rtype **, Kokkos::LayoutRight>("particle_step_start", capacity, n_start);
         deposition.init(*mesh, walker, global_cell, capacity, 0, N_CONSERVATIVE, deposition_width, distributed);
+        if (filtered_gas) {
+            volume_deposit.init(*mesh, walker, global_cell, capacity, 0, 1, deposition_width, distributed);
+            gas_fractions = State("particle_gas_fraction", mesh->n_cells, 0);
+            gated::fill(gas_fractions.flow, 1.0_r);
+            held_fractions = Kokkos::View<rtype *>("particle_held_gas_fraction", n_owned);
+        }
     }
     if (is_droplet) work = Kokkos::View<double **, Kokkos::LayoutRight>("particle_work", capacity, droplet.gas.n_species);
     if (breakup.model == particles::BreakupModel::KH_RT) {
@@ -1267,7 +1300,7 @@ void Particles::velocity(const ParticleView & x_stage, const ParticleView & dxdt
                 FOR_I_DIM v[i] = values[N_DIM + i];
                 d = static_cast<double>(sphere.diameter);
                 if (heat) Tp = static_cast<double>(sphere.temperature(values + N_DIM));
-                if (two) sphere.exchange(values, values + N_DIM, rate, out);
+                if (two) sphere.exchange(values, values + N_DIM, rate, out, G);
             }
             if (two) FOR_I_CONSERVATIVE sources(s, i) = static_cast<double>(parcel * out[i]);
         } else {
@@ -1327,9 +1360,77 @@ void Particles::couple(const ParticleView & x_stage, const State & rhs,
     const auto V = mesh->cell_measure;
     const bool vapor = is_droplet;
     const uint32_t k_v = droplet.liquid.vapor;
+    const StateView alpha = filtered_gas ? gas_fractions.flow : StateView();
     gated::parallel_for("particle_coupling", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
-        FOR_I_CONSERVATIVE r(c, i) += q(c, i) / V(c);
-        if (vapor) r_species(c, k_v) += q(c, 0) / V(c);
+        const rtype gas = alpha.extent(0) > 0 ? alpha(c, 0) * V(c) : V(c);
+        FOR_I_CONSERVATIVE r(c, i) += q(c, i) / gas;
+        if (vapor) r_species(c, k_v) += q(c, 0) / gas;
+    });
+}
+
+namespace {
+
+/** @brief The particles' volumes per slot into column 0 of a Deposition's values. */
+void particle_volumes(const uint32_t capacity, const particles::Solid & solid,
+                      const Kokkos::View<rtype **, Kokkos::LayoutRight> & prop,
+                      const Kokkos::View<double **, Kokkos::LayoutRight> & values) {
+    const particles::Solid shared = solid;
+    gated::parallel_for("particle_volumes", capacity, KOKKOS_LAMBDA(const uint32_t s) {
+        particles::Solid sphere = shared;
+        sphere.diameter = prop(s, 0);
+        values(s, 0) = static_cast<double>(prop(s, 1) * sphere.mass() / sphere.density);
+    });
+}
+
+} // namespace
+
+void Particles::deposit_gas_fraction(const ParticleView & x_stage, const std::function<void(const State &)> & exchange) {
+    particle_volumes(capacity, solid, props, volume_deposit.slot_values());
+    volume_deposit.deposit(id, cell, x_stage, width, exchange);
+    const StateView q = volume_deposit.result().flow;
+    const StateView alpha = gas_fractions.flow;
+    const auto V = mesh->cell_measure;
+    gated::parallel_for("particle_gas_fraction", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
+        alpha(c, 0) = 1.0_r - q(c, 0) / V(c);
+    });
+    exchange(gas_fractions);
+}
+
+void Particles::hold_gas_fraction(const ParticleView & x_end, const std::function<void(const State &)> & exchange) {
+    particle_volumes(capacity, solid, props, volume_deposit.slot_values());
+    volume_deposit.deposit(id, cell, x_end, width, exchange);
+    const StateView q = volume_deposit.result().flow;
+    const auto held = held_fractions;
+    const auto V = mesh->cell_measure;
+    gated::parallel_for("particle_held_gas_fraction", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
+        held(c) = 1.0_r - q(c, 0) / V(c);
+    });
+}
+
+void Particles::keep_gas(const State & state, const std::function<void(const State &)> & exchange) {
+    deposit_gas_fraction(state.particles, exchange);
+    const StateView alpha = gas_fractions.flow, U = state.flow;
+    const auto held = held_fractions;
+    gated::parallel_for("particle_keep_gas", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
+        const rtype scale = held(c) / alpha(c, 0);
+        FOR_I_CONSERVATIVE U(c, i) *= scale;
+    });
+}
+
+void Particles::add_gas_fraction_rate(const State & solution, const ParticleView & dxdt, const State & rhs,
+                                      Kokkos::View<rtype *[N_CONSERVATIVE]> W,
+                                      const std::function<void(const State &)> & exchange) {
+    // The volume values are those deposit_gas_fraction() set at this stage
+    volume_deposit.deposit(id, cell, solution.particles, width, exchange, dxdt);
+    const StateView q = volume_deposit.result().flow;
+    const StateView alpha = gas_fractions.flow;
+    const StateView U = solution.flow, r = rhs.flow;
+    const auto V = mesh->cell_measure;
+    gated::parallel_for("particle_gas_fraction_rate", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
+        // d alpha / dt over alpha
+        const rtype rate = -q(c, 0) / (V(c) * alpha(c, 0));
+        FOR_I_CONSERVATIVE r(c, i) -= U(c, i) * rate;
+        r(c, N_DIM + 1) -= W(c, N_DIM + 1) * rate;
     });
 }
 
@@ -1554,7 +1655,7 @@ void Particles::fields(Kokkos::View<rtype *[N_CONSERVATIVE]> W, FaceReconstructi
             if (started) for (uint32_t j = 0; j <= particles::Solid::T_REF; j++) h[j] = a(s, history_at + j);
             sphere.rates(Ws, G, position, y, 0.0_r, true, start, rate, started ? h : nullptr,
                          started ? h[particles::Solid::T_LAST] : 0.0_r);
-            sphere.exchange(position, y, rate, o);
+            sphere.exchange(position, y, rate, o, G);
         }
         FOR_I_CONSERVATIVE values(s, i) = static_cast<double>(parcel * o[i]);
     });
