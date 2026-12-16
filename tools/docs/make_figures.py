@@ -47,6 +47,7 @@ import limiter_frames
 import limiters
 import liquid_library
 import mesh_fields
+import moving_heat_source
 import particle_breakup
 import particle_clustering
 import particle_coupling
@@ -112,6 +113,7 @@ def main():
     limiter_frames.figures()
     limiters.figures()
     liquid_library.figures()
+    moving_heat_source.figures()
     particle_breakup.figures(args.mallard)
     particle_clustering.figures()
     particle_coupling.figures(args.mallard)

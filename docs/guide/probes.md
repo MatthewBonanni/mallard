@@ -729,7 +729,16 @@ mallard post extract solut/flow.vtkhdf --times 0.1:0.5 --fields MASS_FLUX --redu
 `--region` takes what a probe's `region` takes: a name of `[regions]` or of
 the mesh (`domain`, a boundary or cell zone), or an inline table, a region or
 a probe type; its files are `probe_extract.csv` and
-`probe_extract_reductions.csv` (`--name` renames them). `--steps`, `--times`,
+`probe_extract_reductions.csv` (`--name` renames them). A boundary zone of
+the input's `[[boundaries]]` is extracted as a [boundary probe](#boundary-data)
+(`boundary = "ZONE"`): one sample per face, the face values the run's
+boundary probes write, with `s` along the wall in 2D, the normals, `AREA` and
+the face quantities, so a wall's distribution comes from any restart file or
+snapshot (`--sampling point` for the reconstruction at the face centroids):
+
+```sh
+mallard post extract solut/restart_000400.restart --region cylinder --fields CP,CF,Y_PLUS --name cylinder
+``` `--steps`, `--times`,
 `--every` and `--latest` choose the snapshots, and `--snapshot vtkhdf`
 also writes the chosen fields (`--fields`, of `--region` if given) as
 `[[write_data]]` would have. Files go to `extract/` (`-o DIR`) under the names
