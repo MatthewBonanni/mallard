@@ -2186,6 +2186,17 @@ class Integrals : public Table {
          *        the solution unchanged. Default `false`.
          */
         Integrals & budget(bool v) { put("budget", v); return *this; }
+        /** @brief `true` adds the entropy and its numerical production (planar runs; not with a flamelet gas or
+         *        `double_flux`): `ENTROPY`, the integral of `rho s` (single gas: `s = c_v ln(p rho^-gamma)`; gas mixtures:
+         *        the thermally perfect mixture's, `sum_k Y_k (s0_k(T) - R_k ln(rho_k T))`, up to constants of each
+         *        species), and `ENTROPY_PRODUCTION`, the rate at which the convective fluxes of interior faces produce it,
+         *        `-sum over faces ([v] . F - [p u / T] . n) A` with the entropy variables `v = d(-rho s)/dU` of the two
+         *        cells: zero for the entropy-conservative fluxes (`two_point = "ranocha"`, `"gouasmi"`, with the sensor
+         *        off), positive where the scheme dissipates, negative where it is antidissipative. The rest of the
+         *        convective rate of `ENTROPY` is the entropy crossing the boundaries. Shares the evaluation of `budget`:
+         *        one extra right-hand side per row, solution unchanged. Default `false`. Theory.
+         */
+        Integrals & entropy(bool v) { put("entropy", v); return *this; }
         /** @brief Output file, default `integrals.csv`.
          */
         Integrals & file(std::string_view v) { put("file", v); return *this; }

@@ -1,0 +1,1 @@
+- `mallard post extract --region ZONE`, for a boundary zone of the input's `[[boundaries]]`, extracts it as a boundary probe (`boundary = "ZONE"`): one sample per face with `s` (2D), the normals and `AREA`, the face quantities (`CP`, `CF`, `Y_PLUS`, ...) allowed and `--sampling` honored, written to `probe_NAME.csv` as the run's boundary probes write it, besides its reductions.
