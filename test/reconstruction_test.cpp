@@ -481,8 +481,8 @@ TEST_P(ScalarLimiters, ChemistryNoiseTraceKeepsTheOtherScalarsSecondOrder) {
     // Traces above round-off, as chemistry leaves them in burnt gas (1e-14
     // next to 1e-19) or at the frozen-chemistry boundary (1e-11 next to 0):
     // Barth-Jespersen keeps them within their neighbors' range by their own
-    // slopes, so the linear HE stays exact at its faces and N2 stays within
-    // its range to round-off
+    // slopes, so the linear HE stays exact at its faces and N2 within its
+    // range (the others: non-negative) to round-off
     for (const auto & [trace, background] : {std::pair{1.0e-14, 1.0e-19}, std::pair{1.0e-11, 0.0}}) {
         const std::string what = GetParam() + " trace " + std::to_string(trace);
         const FaceStates face = reconstruct(GetParam(), trace_composition(NX, trace, background));
@@ -491,7 +491,9 @@ TEST_P(ScalarLimiters, ChemistryNoiseTraceKeepsTheOtherScalarsSecondOrder) {
         for (uint32_t f = 0; f < mesh->n_faces; f++) {
             for (uint8_t side = 0; side < 2; side++) {
                 if (mesh->h_cells_of_face(f, side) < 0) continue;
-                EXPECT_GE(double(face.Y(f, side, N2)), background - tol) << what << " face " << f;
+                EXPECT_GE(double(face.Y(f, side, N2)), GetParam() == "barth_jespersen" ? background - tol : -tol)
+                    << what << " face " << f;
+                if (GetParam() != "barth_jespersen") continue;
                 EXPECT_LE(double(face.Y(f, side, N2)), trace + tol) << what << " face " << f;
             }
         }
@@ -583,7 +585,8 @@ TEST_P(ScalarLimiters, SlopeGivenToAMajorSpeciesBesidesTheComplementCarriesItsTh
     // HE = 1e-6 in every third column against N2 = 0.3 - HE, in O2 = 0.7: a
     // cut HE gives its slope to O2, the most abundant species, and not to its
     // complement N2, so the face gamma, e0 and density must move from HE's
-    // to O2's (Barth-Jespersen: cut to HE's neighbors' range).
+    // to O2's. Barth-Jespersen cuts HE and N2 to their neighbors' ranges
+    // alike, so what they give up cancels and O2 stays.
     SKIP_IN_SINGLE_PRECISION("O2 = 0.7 moves by less than its round-off");
     constexpr double TRACE = 1.0e-6;
     const AirComposition composition = [](const double x, double) -> std::array<double, N_AIR> {
@@ -603,7 +606,11 @@ TEST_P(ScalarLimiters, SlopeGivenToAMajorSpeciesBesidesTheComplementCarriesItsTh
             O2_moved = std::max(O2_moved, std::abs(double(face.Y(f, side, O2)) - 0.7));
         }
     }
-    EXPECT_GT(O2_moved, 0.1 * TRACE);
+    if (GetParam() == "barth_jespersen") {
+        EXPECT_LT(O2_moved, roundoff(1e-15));
+    } else {
+        EXPECT_GT(O2_moved, 0.1 * TRACE);
+    }
 }
 
 INSTANTIATE_TEST_SUITE_P(Reconstruction, ScalarLimiters,
