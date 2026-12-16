@@ -364,6 +364,13 @@ class Particles {
         bool reads_gas_fraction() const { return filtered_gas || dense() || four_way(); }
 
         /**
+         * @brief The granular stress's force per particle volume, -grad(tau) / phi, of each owned cell from
+         *        gas_fraction(), limited to move a particle GRANULAR_STEP of its cell in a step dt (the device's
+         *        when dt_device is set; dt = 0: unlimited).
+         */
+        void granular_field(rtype dt, const rtype * dt_device);
+
+        /**
          * @brief The gas fraction alpha = 1 - phi of the particles at the stage positions x_stage, deposited as
          *        couple() deposits, into gas_fraction() (halo included).
          */
@@ -795,12 +802,6 @@ class Particles {
         particles::GranularStress granular;
         Kokkos::View<rtype *[N_DIM]> granular_forces;  // four_way(): (owned cell) of granular_field()
 
-        /**
-         * @brief The granular stress's force per particle volume, -grad(tau) / phi, of each owned cell from
-         *        gas_fraction(), limited to move a particle GRANULAR_STEP of its cell in a step dt (the device's
-         *        when dt_device is set; dt = 0: unlimited).
-         */
-        void granular_field(rtype dt, const rtype * dt_device);
         particles::Quantities quantities;
         particles::ParticleProbes probes;
         particles::Injectors injectors;
