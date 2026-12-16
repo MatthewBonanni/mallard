@@ -207,13 +207,22 @@ void note_snapshots(Contents & c) {
 // ---------------------------------------------------------------------------
 // Restart files
 
-Contents open_restart(const std::string & path) {
+Contents open_restart(const std::string & path, NewerRestart newer) {
     std::ifstream in(path, std::ios::binary);
     if (!in.good()) throw cannot_read("the restart file", path);
     Contents c;
     c.path = path;
     c.kind = Kind::restart;
     c.format = "restart";
+    if (const uint32_t version = read_restart_version(in, path);
+        newer == NewerRestart::describe && version > file_format::RESTART.version) {
+        c.restart.version = version;
+        c.version = version;
+        c.notes.push_back("format version " + std::to_string(version) + " is newer than this build's (" +
+                          std::to_string(file_format::RESTART.version) + "): only the version is read");
+        return c;
+    }
+    in.seekg(0);
     c.restart = read_restart_header(in, path);
     const RestartHeader & h = c.restart;
     c.version = h.version;
@@ -1664,7 +1673,7 @@ bool is_mesh_file(const std::string & path) {
 #endif
 }
 
-Contents open(const std::string & path) {
+Contents open(const std::string & path, NewerRestart newer) {
     std::error_code error;
     if (fs::is_directory(path, error)) {
         if (!is_openfoam(path)) fail(path, "is a directory, not an OpenFOAM case");
@@ -1691,7 +1700,7 @@ Contents open(const std::string & path) {
     } else if (ext == ".csv") {
         c = open_csv(path);
     } else if (has_restart_magic(path)) {
-        c = open_restart(path);
+        c = open_restart(path, newer);
     } else if (ext == ".vtkhdf") {
         c = open_vtkhdf(path);
     } else if (has_hdf5_signature(path)) {
@@ -1703,7 +1712,8 @@ Contents open(const std::string & path) {
                    "indexes .vtkhdf.series, .pvd, .xmf), restart files, probes (.csv, .h5, .vtkhdf, .vtp), CSV "
                    "tables, or meshes (.msh, .cas, .cgns, .h5, an OpenFOAM case)");
     }
-    if (c.format != "Mallard HDF5 mesh") note_provenance(c);
+    const bool newer_restart = c.kind == Kind::restart && c.version > file_format::RESTART.version;
+    if (c.format != "Mallard HDF5 mesh" && !newer_restart) note_provenance(c);
     note_snapshots(c);
     return c;
 }

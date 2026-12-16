@@ -1200,8 +1200,8 @@ constexpr Command COMMANDS[] = {
             "or integrals, or a mesh file (Gmsh or Fluent .msh, .cas, .cgns, an OpenFOAM case, a Mallard HDF5 "
             "mesh). Output files are read by any build, of any dimension and precision; a mesh file by the solver "
             "of its dimension, which also reports its quality as mallard check does. For a restart file it says "
-            "whether this build continues from it, and if not why (precision, dimension, flow variables, "
-            "compression without zlib): continuable and incompatibilities in --format json (mallard-file-info).\n"
+            "whether this build continues from it, and if not why (a newer format version, precision, dimension, "
+            "flow variables, compression without zlib): continuable and incompatibilities in --format json (mallard-file-info).\n"
             "\n"
             "RUN_DIR is a directory a run wrote to: its start from mallard.jsonl and, from the same records as its "
             "report.html, its outcome, health (lowest values, repairs, conservation), cost and warnings, each with "
@@ -1220,9 +1220,9 @@ constexpr Command COMMANDS[] = {
                     "$ mallard info runs/cylinder\n"
                     "$ mallard info runs/cylinder --html            # rebuild runs/cylinder/report.html",
         .exit_status = "0  the file was read\n"
-                       "1  a file cannot be read (missing, not Mallard's, newer, its write unfinished), a run "
-                       "directory's file differs from its output record, --input finds no run block, or --html no "
-                       "mallard.jsonl\n"
+                       "1  a file cannot be read (missing, not Mallard's, newer but for a restart file, its write "
+                       "unfinished), a run directory's file differs from its output record, --input finds no run "
+                       "block, or --html no mallard.jsonl\n"
                        "2  usage error",
         .dim = Case::file,
         .run = info_main,

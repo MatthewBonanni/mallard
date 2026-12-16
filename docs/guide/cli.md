@@ -996,8 +996,9 @@ file (Gmsh or Fluent .msh, .cas, .cgns, an OpenFOAM case, a Mallard HDF5 mesh).
 Output files are read by any build, of any dimension and precision; a mesh file
 by the solver of its dimension, which also reports its quality as mallard check
 does. For a restart file it says whether this build continues from it, and if
-not why (precision, dimension, flow variables, compression without zlib):
-continuable and incompatibilities in --format json (mallard-file-info).
+not why (a newer format version, precision, dimension, flow variables,
+compression without zlib): continuable and incompatibilities in --format json
+(mallard-file-info).
 
 RUN_DIR is a directory a run wrote to: its start from mallard.jsonl and, from
 the same records as its report.html, its outcome, health (lowest values,
@@ -1054,7 +1055,7 @@ Examples:
 
 Exit status:
   0  the file was read
-  1  a file cannot be read (missing, not Mallard's, newer, its write unfinished), a run directory's file differs from its output record, --input finds no run block, or --html no mallard.jsonl
+  1  a file cannot be read (missing, not Mallard's, newer but for a restart file, its write unfinished), a run directory's file differs from its output record, --input finds no run block, or --html no mallard.jsonl
   2  usage error
 
 Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-info
