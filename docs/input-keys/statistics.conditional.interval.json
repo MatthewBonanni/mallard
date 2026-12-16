@@ -1,6 +1,6 @@
 {
  "default": "10",
- "description": "Sampling, default those of `[statistics]`",
+ "description": "Sampling",
  "dims": [
   2,
   3

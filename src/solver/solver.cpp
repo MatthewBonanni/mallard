@@ -337,10 +337,7 @@ void Solver::setup_from_input() {
         allocate_memory();
         used_regions = std::make_unique<region::Regions>(input, *mesh);
         // Output of states read from files takes no steps
-        if (!state_reader) {
-            init_particles(*used_regions);
-            if (!geometry_only) allocate_time_stepping();
-        }
+        if (!state_reader) init_particles(*used_regions);
         if (!geometry_only) {
             init_les();
             if (particles && particles->disperses()) particles->set_subgrid(les_coefficients, les_width);
@@ -361,16 +358,18 @@ void Solver::setup_from_input() {
         init_mixture_fractions();
         init_check_inputs();
     });
+    if (!geometry_only) timed_phase("initial solution", [&] { init_solution(); });
+    // The initial solution is the last to read the mesh's node lists on the device: the stages and face buffers
+    // take their place rather than adding to them. A kept mesh keeps its setup data for the setups that take it
+    if (!setup_cache) mesh->release_setup_data();
     if (!geometry_only) {
-        timed_phase("initial solution", [&] { init_solution(); });
+        if (!state_reader) allocate_time_stepping();
         init_health();
         // A geometry-only setup is no setup for SetupCache to keep
         stages.end_rest();
     }
     setup_check_json.clear();
     if (run_log_on && !check_only) timed_phase("mesh quality and resolution", [&] { setup_check_json = setup_check(); });
-    // A kept mesh keeps its setup data for the setups that take it
-    if (!setup_cache) mesh->release_setup_data();
     if (!check_only) used_regions.reset();
     // glibc keeps what the setup freed in its arenas; hand it back to the system
 #ifdef __GLIBC__
@@ -512,6 +511,12 @@ void Solver::init_physics() {
     }
     const std::string gas = find_value_or<std::string>(input, "physics", "gas", "perfect");
     record_options("physics.gas", {"perfect", "mixture", "flamelet"});
+    describe_options("physics.gas",
+                     {{"flamelet",
+                       {"Reacting gas from a flamelet table, transporting the mixture fraction and a progress variable"}},
+                      {"mixture",
+                       {"Mixture of species from a mechanism, with mixture-averaged transport and finite-rate chemistry"}},
+                      {"perfect", {"A single calorically perfect gas"}}});
     const std::string unit_system = find_value_or<std::string>(input, "physics", "units", "SI");
     record_options("physics.units", {"SI", "nondimensional"});
     if (unit_system != "SI" && unit_system != "nondimensional") {
@@ -591,6 +596,11 @@ void Solver::read_numerics() {
     const auto numerics_line = [&](const char * key) {
         return input.contains("numerics") ? line_of(input.at("numerics"), key) : size_t(0);
     };
+    describe_options("numerics.face_reconstruction.type",
+                     {{"FO", {"First order: the cell values on both sides of each face"}},
+                      {"MUSCL", {"Second order: limited linear states from one least-squares gradient per cell"}},
+                      {"TENO",
+                       {"High order (TENO-E, order face_reconstruction.order): nonlinear weights of candidate stencils"}}});
     auto it_face = find_option(FACE_RECONSTRUCTION_TYPES, "numerics.face_reconstruction.type", face_reconstruction_str,
                                line_of(face_reconstruction_input, "type"));
     auto it_riemann =
@@ -854,8 +864,10 @@ void Solver::init_numerics() {
         if (particles) {
             if (particles->reads_time()) set_stage_time(t_stage, c);
             // The first stage of every integrator is the step's start, c = 0
+            // calc_rhs left the least-squares gradients of the stage where the fluxes or the hybrid sensor read them
+            const bool gradients_current = !is_mixture() && (physics.is_viscous() || hybrid_flux);
             particles->velocity(solution.particles, rhs.particles, W_cells, *face_reconstruction, viscous_gradient(),
-                                viscous_gradients, c == 0.0_r, stage_time, dt,
+                                viscous_gradients, gradients_current, c == 0.0_r, stage_time, dt,
                                 recording_step ? step_dt_device() : nullptr);
             if (particles->two_way()) couple_particles(solution, rhs);
         }
@@ -1031,4 +1043,5 @@ void Solver::init_particles(region::Regions & regions) {
     if (particles->reads_time() && !stage_time.is_allocated()) stage_time = Kokkos::View<rtype>("stage_time");
     allocate_viscous_gradients();
     for (auto & setting : particles->settings()) mesh_setup.settings.push_back(setting);
+    describe_particle_balance();
 }

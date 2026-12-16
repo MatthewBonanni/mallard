@@ -983,6 +983,28 @@ Nsight Systems over the 100 steps: `SmoothTeamPass` 8.33 s / 8.23 s (Taylor-Gree
 variable) each read the stored points of their face again for every point. A first version that read the nodes
 through the mesh's offsets per point was 4-10% slower than `main`.
 
+#### Stages and face buffers after the node lists (#552)
+
+GPU builds free the mesh's node lists (node coordinates, the cells' and faces' node lists, the zones' face lists)
+once the setup is done, but the stages, the face states and fluxes and `last_good` were allocated before the
+initial solution, the last reader of those lists on the device. The setup's peak was then the steady state plus the
+node lists (137 bytes per hexahedron of a box), and it set the limit of `mallard check --memory`. The setup now
+frees the lists right after the initial solution and allocates the stages and buffers after them, so the steady
+state sets it. Nothing reads those buffers before the steps; results are bitwise unchanged. A host build sizing a
+GPU leaves the lists out of the open phase of its setup as it did of the steady state.
+
+`mallard check --memory a100-80 --steps 1` (CPU, 2 Threads), 3D TENO5 viscous Taylor-Green vortex as in
+`teno5_3d` unless stated; bytes per cell of the binding snapshot, and the cells that fit:
+
+| case | `main` (setup's peak) | change (steady state) | cells |
+|---|---|---|---|
+| $32^3$ hexahedra | 5.44 kB / 14,451,818 | 5.30 kB / 14,825,688 | +2.6% |
+| $32^3$ hexahedra, TENO3 | 3.72 kB / 21,129,654 | 3.58 kB / 21,935,817 | +3.8% |
+| $16^3 \times 6$ tetrahedra | 5.68 kB / 13,845,502 | 5.61 kB / 14,010,795 | +1.2% |
+| $32^3$ hexahedra, LES (Sigma) with statistics | 5.56 kB / 14,139,899 | 5.42 kB / 14,497,688 | +2.5% |
+| propane flame (`flame_3d` at $48 \times 24^2$), MUSCL | 3.83 kB / 20,248,291 | 3.70 kB / 20,948,656 | +3.5% |
+| 2D TENO5 Euler (`teno5_2d` at $256^2$) | 2.43 kB / 32,630,618 | 2.32 kB / 34,094,663 | +4.5% |
+
 ### 16. Cost of bitwise reproducibility (#429)
 
 Three places where the bitwise contract constrains the arithmetic were relaxed one at a time on a branch that is
