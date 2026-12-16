@@ -156,6 +156,10 @@ FlameletModel FlameletModel::from_input(const Input & input) {
             if (t.model() != "fpv" && t.model() != "fpi") {
                 throw std::runtime_error(file + ": its model is \"" + t.model() + "\", not \"fpv\" or \"fpi\"");
             }
+            if (t.heat_loss()) {
+                throw std::runtime_error(file + ": it has the heat-loss axis H_NORM, which the flamelet gas does not "
+                                                "look up yet: it does not couple the enthalpy to the table");
+            }
             return t;
         } catch (const InputError &) {
             throw;
