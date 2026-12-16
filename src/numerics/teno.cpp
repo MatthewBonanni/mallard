@@ -6090,15 +6090,18 @@ void TENO::init_wall_fits() {
             }
         }
         if (geometry) {
-            // No stencil reaches across curved walls without mirror images, whose central fits are one-sided
-            // already: the cells on them take fits for the walls' values
-            for (uint32_t k = 0; k < m.h_n_faces_of_cell(c); k++) {
-                const uint32_t f = m.h_face_of_cell(c, k);
-                if (m.h_cells_of_face(f, 1) >= 0 || !is_wall(static_cast<int32_t>(f))) continue;
-                if (teno_setup::one_sided_face(m, h_bcs(static_cast<size_t>(h_face_bc(f))), f, curved_mirrors)) {
-                    add_wall(static_cast<int32_t>(f), -1);
+            // No stencil reaches across curved walls without mirror images: the curved walls of the stencil's cells
+            auto add_walls_of = [&](const uint32_t j, const int8_t row) {
+                for (uint32_t k = 0; k < m.h_n_faces_of_cell(j); k++) {
+                    const uint32_t f = m.h_face_of_cell(j, k);
+                    if (m.h_cells_of_face(f, 1) >= 0 || !is_wall(static_cast<int32_t>(f))) continue;
+                    if (teno_setup::one_sided_face(m, h_bcs(static_cast<size_t>(h_face_bc(f))), f, curved_mirrors)) {
+                        add_wall(static_cast<int32_t>(f), row);
+                    }
                 }
-            }
+            };
+            add_walls_of(c, -1);
+            for (size_t s = 0; s < own.size(); s++) add_walls_of(own[s], own_turns[s]);
         }
         if (walls.empty()) return;
         const int32_t bc = h_face_bc(static_cast<size_t>(walls[0].first));

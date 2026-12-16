@@ -395,13 +395,12 @@ Walls and symmetry planes take polynomial gradients too:
   walls' temperature gradients keep their order; next to adiabatic and
   heat-flux walls the temperature gradients there lose one.
 - **Curved walls.** Stencils take no mirror images across
-  [curved walls](meshes.md#curved-boundaries), so the central polynomials
-  next to them are one-sided already; the cells on a curved wall take the
-  one-sided fits for its velocity (and isothermal temperature), at the
-  quadrature points of the curved faces and with their neighbors' averages
-  over the curved cells. Faces of curved cells, and in 3D faces sharing a
-  curved edge, take the gradients at their curved quadrature points and
-  normals.
+  [curved walls](meshes.md#curved-boundaries), so every cell whose stencil
+  holds a cell of a curved wall takes the one-sided fit instead, with the
+  wall velocity (and isothermal temperature) at the quadrature points of
+  those cells' curved wall faces, and its neighbors' averages over the
+  curved cells. Faces of curved cells, and in 3D faces sharing a curved
+  edge, take the gradients at their curved quadrature points and normals.
 - **Corners.** Cells whose stencils mirror across walls of different
   conditions keep their TENO polynomial, and their wall faces least squares.
 - **Symmetry planes** take the cell's polynomial, whose mirror images are
