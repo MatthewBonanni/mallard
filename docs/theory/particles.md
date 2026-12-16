@@ -410,6 +410,7 @@ dense suspensions should include (`volume_filtered` implies it).
     $(1 - \phi)$ of the total: $f = (1 - \phi)^2 F$. It is
     Schiller-Naumann's at $\phi = 0$. Fitted for $0.1 \le \phi \le 0.5$ and
     $0.01 \le Re_m \le 300$, with an average deviation of 2.5%.
+
 - **`gidaspow`**: [Gidaspow 1994](../references.md#gidaspow-1994)'s
     combination of [Ergun 1952](../references.md#ergun-1952) in dense beds
     and [Wen & Yu 1966](../references.md#wen-yu-1966) above a gas fraction of
@@ -430,6 +431,7 @@ dense suspensions should include (`volume_filtered` implies it).
     Ergun's pressure drop through a fixed bed exactly; Wen and Yu's is
     Schiller-Naumann's at $\phi = 0$. The two branches do not meet at
     $1 - \phi = 0.8$, as published: the drag jumps there.
+
 - **`khalloufi_capecelatro`**: the compressible law of
     [Khalloufi & Capecelatro 2023](../references.md#khalloufi-capecelatro-2023),
     fitted to particle-resolved simulations of compressible flow through
