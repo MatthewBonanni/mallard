@@ -1,6 +1,6 @@
 {
  "default": "false",
- "description": "`true`: the samples are the [particles](docs/guide/statistics.md#droplets-and-sprays), at the fields of their cells, instead of the cells (default `false`)",
+ "description": "`true`: the samples are the [particles](docs/guide/statistics.md#droplets-and-sprays), at the fields of their cells, instead of the cells",
  "dims": [
   2,
   3

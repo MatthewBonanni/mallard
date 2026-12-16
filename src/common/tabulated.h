@@ -304,12 +304,13 @@ struct Entry {
 
 /**
  * @brief Read a data entry's keys name, file, type, coordinates, columns,
- *        interpolation, neighbors, units, scale and reference, and add its
+ *        interpolation, neighbors, units, scale, reference and rotate, and add its
  *        file to data; where the set is read (at, region) is the caller's.
  *        scale rescales every column by the ratio of its scales to the
  *        reference's (length, velocity, density, temperature), each to the
  *        power of the column's dimension in them, mass and amount as density
- *        times length cubed.
+ *        times length cubed. rotate turns the vectors and tensors among the
+ *        value columns (their components named by tokens x, y, z) after that.
  * @param where The entry's key, for messages.
  * @param docs The guide section for messages.
  */

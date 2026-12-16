@@ -1,0 +1,10 @@
+{
+ "description": "Turn the vector and tensor columns, after `scale`: 2D an angle in degrees, counterclockwise; 3D `{axis = [x, y, z], angle = degrees}` or `{axes = [[...], [...], [...]]}`. A column named with one token `X`, `Y` or `Z` (`U_X`, `MEAN_U_Y`) is a vector component, with two (`COV_U_X_U_Y`) a tensor component; every component a turned value combines must be read. Default none",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#initializedata",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/profile_rotate.toml"
+ ]
+}
