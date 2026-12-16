@@ -1,0 +1,1 @@
+- Superheated droplets (above the boiling temperature at their gas pressure) cool and evaporate faster, by flash boiling, which is on by default; `flash_boiling = "none"` restores the previous results. Droplets that never superheat are bitwise unchanged.

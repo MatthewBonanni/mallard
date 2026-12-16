@@ -1,6 +1,6 @@
 {
  "default": "false",
- "description": "`true` starts the averages afresh on a restart instead of continuing those of the restart file (default `false`)",
+ "description": "`true`: start the averages, and those of the tables below, afresh on a restart instead of continuing the restart file's",
  "dims": [
   2,
   3

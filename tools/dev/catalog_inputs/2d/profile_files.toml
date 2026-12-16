@@ -24,6 +24,7 @@ at = ["y"]
 columns = ["u", "T"]
 scale = { length = 0.5 }
 reference = { length = 0.025 }
+outside = "hold"
 
 [physics]
 type = "euler"
