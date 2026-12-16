@@ -3739,7 +3739,7 @@ bool Probes::moves(const size_t k) const { return probes[k]->motion != nullptr |
 bool Probes::reduces_staged(const size_t k) const {
     const Probe & p = *probes[k];
     if (!p.isosurface) return true;
-    return p.isosurface->levels && !p.average && region::cuts_on_device(*p.isosurface->mesh, *p.isosurface->region);
+    return p.isosurface->levels && region::cuts_on_device(*p.isosurface->mesh, *p.isosurface->region);
 }
 
 bool Probes::follows_solution(const size_t k) const { return probes[k]->solution; }
@@ -3822,19 +3822,34 @@ void Probes::stage(const size_t k, const uint64_t n_records, const Statistics & 
         p.device_reduction = nullptr;
         if (!reduce) return;
         // Probe::reduce's samples: the crossed cells that hold points, each weighing their sum (per cell), or the
-        // cut's points with their weights, the first count() of either
+        // cut's points with their weights, the first count() of either; averaged, the cells the means hold
         auto r = std::make_shared<Probe::DeviceReduction>();
         std::vector<ProbeTerm> terms;
         std::vector<ProbeOutput> outputs;
         p.reduction_plan(terms, outputs);
         const Samples & S = iso.per_cell ? iso.crossed : iso.points;
-        const uint32_t n_local = static_cast<uint32_t>(S.cells.extent(0));
+        const uint32_t n_local = static_cast<uint32_t>(p.average ? n_owned : S.cells.extent(0));
         r->use_nccl = use_nccl;
-        r->count = iso.per_cell ? iso.levels->count() : iso.cut->total();
-        if (iso.per_cell) {
+        if (p.average) {
+            const uint32_t n_cols = static_cast<uint32_t>(p.n_evaluated());
+            r->crossed_weights = Kokkos::View<double *>("probe_crossed_weights", n_owned);
+            r->crossed_sums = Kokkos::View<double **, Kokkos::LayoutRight>("probe_crossed_sums", n_owned, n_cols);
+            r->crossed_points = Kokkos::View<uint32_t *>("probe_crossed_points", n_owned);
+            r->mean_weights = Kokkos::View<double *>("probe_mean_cell_weights", n_owned);
+            r->mean_quadrature = Kokkos::View<double **, Kokkos::LayoutRight>("probe_mean_quadrature", n_owned, n_cols);
+            r->held = Kokkos::View<uint32_t *>("probe_mean_held", n_owned);
+            r->sample_of = Kokkos::View<int32_t *>("probe_mean_sample_of", n_owned);
+            r->held_cells = Kokkos::View<uint32_t *>("probe_mean_held_cells", n_owned);
+            r->held_count = Kokkos::View<uint32_t>("probe_mean_held_count");
+            r->held_values = Kokkos::View<double **, Kokkos::LayoutRight>("probe_mean_held_values", n_owned, n_cols);
+            r->weights = Kokkos::View<double *>("probe_mean_held_weights", n_owned);
+            r->count = r->held_count;
+        } else if (iso.per_cell) {
+            r->count = iso.levels->count();
             r->weights = Kokkos::View<double *>("probe_reduction_weights", n_local);
             r->points = Kokkos::View<uint32_t *>("probe_reduction_points", n_local);
         } else {
+            r->count = iso.cut->total();
             r->weights = iso.cut->weights();
         }
         r->summed = std::any_of(outputs.begin(), outputs.end(), [](const ProbeOutput & o) {
@@ -3947,19 +3962,23 @@ void Probes::stage(const size_t k, const uint64_t n_records, const Statistics & 
 namespace {
 
 /**
- * @brief accumulate_cells on the device, of a moving region's sample (the first count() of covered, with their f V
- *        weights and values q) into the means per owned cell of f V and of f V q, if *sampled: every cell held
- *        or covered takes mean += a (x - mean), x zero where it is not covered, and is held from then on.
+ * @brief accumulate_cells on the device, of a sample (the first count() of covered, with their weights w and either
+ *        values q or, if sums is allocated, sums of w q; with points, only those that hold points) into the means per
+ *        owned cell of w and of w q, if *sampled: every cell held or covered takes mean += a (x - mean), x zero where
+ *        it is not covered, and is held from then on.
  */
 void average_cells(const Kokkos::View<const uint32_t *> & covered, const Kokkos::View<const uint32_t> & count,
-                   const Kokkos::View<const double *> & weights, const Kokkos::View<const rtype **, Kokkos::LayoutRight> & q,
+                   const Kokkos::View<const uint32_t *> & points, const Kokkos::View<const double *> & weights,
+                   const Kokkos::View<const rtype **, Kokkos::LayoutRight> & q,
+                   const Kokkos::View<const double **, Kokkos::LayoutRight> & sums,
                    const Kokkos::View<int32_t *> & sample_of, const Kokkos::View<uint32_t *> & held,
                    const Kokkos::View<double *> & mean_weights, const Kokkos::View<double **, Kokkos::LayoutRight> & mean,
                    const uint32_t * sampled, const double * a) {
     const uint32_t n = static_cast<uint32_t>(held.extent(0)), n_cols = static_cast<uint32_t>(mean.extent(1));
+    const bool summed = sums.is_allocated(), sparse = points.is_allocated();
     gated::parallel_for("probe_mean_cells_clear", n, KOKKOS_LAMBDA(const uint32_t c) { sample_of(c) = -1; });
     gated::parallel_for("probe_mean_cells_covered", n, KOKKOS_LAMBDA(const uint32_t i) {
-        if (i < count()) sample_of(covered(i)) = static_cast<int32_t>(i);
+        if (i < count() && (!sparse || points(i) > 0)) sample_of(covered(i)) = static_cast<int32_t>(i);
     });
     gated::parallel_for("probe_mean_cells", n, KOKKOS_LAMBDA(const uint32_t c) {
         const int32_t s = sample_of(c);
@@ -3967,7 +3986,7 @@ void average_cells(const Kokkos::View<const uint32_t *> & covered, const Kokkos:
         const double w = s >= 0 ? weights(s) : 0.0;
         mean_weights(c) += rounded_product(*a, w - mean_weights(c));
         for (uint32_t v = 0; v < n_cols; v++) {
-            const double x = s >= 0 ? rounded_product(static_cast<double>(q(s, v)), w) : 0.0;
+            const double x = s < 0 ? 0.0 : summed ? sums(s, v) : rounded_product(static_cast<double>(q(s, v)), w);
             mean(c, v) += rounded_product(*a, x - mean(c, v));
         }
         held(c) = 1;
@@ -4006,9 +4025,9 @@ void Probes::reduce_staged(const size_t k, const uint32_t * due, double * out, c
     const Probe::Isosurface * const iso = p.isosurface.get();
     const bool points = !p.motion && !iso && p.quadrature.n_global == 0;
     const Samples & S = iso ? (iso->per_cell ? iso->crossed : iso->points) : points ? p.nodes : p.quadrature;
-    const uint32_t n_local = static_cast<uint32_t>(S.cells.extent(0));
+    const uint32_t n_local = static_cast<uint32_t>(r.held.is_allocated() ? r.held.extent(0) : S.cells.extent(0));
     const bool spread = iso ? iso->mesh->n_global_cells > 0 : S.distributed;
-    if (iso && iso->per_cell) iso->cut->cell_weights(r.weights, r.points);
+    if (iso && iso->per_cell && !p.average) iso->cut->cell_weights(r.weights, r.points);
     // The samples' values, or an averaging probe's means of them (moving regions: of the cells they hold, as
     // Probe::mean_fields gives them)
     const auto q = S.values;
@@ -4025,7 +4044,7 @@ void Probes::reduce_staged(const size_t k, const uint32_t * due, double * out, c
     // Isosurfaces per cell reduce the crossed cells that hold points; extrema are of the samples of positive weight
     // in moving regions, of every sample in isosurfaces
     const auto present = r.points;
-    const bool sparse = present.is_allocated(), positive = p.motion != nullptr;
+    const bool sparse = present.is_allocated(), positive = p.motion != nullptr || r.held.is_allocated();
     if (r.summed) {
         const auto terms = r.terms;
         const auto positions = r.positions;
@@ -4120,9 +4139,30 @@ Probes::StagedClock Probes::staged_clock(const size_t k) const {
 void Probes::average_staged(const size_t k, const uint32_t * sampled, const double * a) {
     const Probe & p = *probes[k];
     const Probe::DeviceReduction & r = *p.device_reduction;
+    if (p.isosurface) {
+        // Each crossed cell's sums over its points (per cell: its one sample, weighing its points' weights)
+        const Probe::Isosurface & iso = *p.isosurface;
+        if (iso.per_cell) {
+            iso.cut->cell_weights(r.crossed_weights, r.crossed_points);
+            const auto q = iso.crossed.values;
+            const auto w = r.crossed_weights;
+            const auto sums = r.crossed_sums;
+            const auto count = iso.levels->count();
+            const uint32_t n_cols = static_cast<uint32_t>(sums.extent(1));
+            gated::parallel_for("probe_crossed_sums", static_cast<uint32_t>(sums.extent(0)), KOKKOS_LAMBDA(const uint32_t i) {
+                if (i >= count()) return;
+                for (uint32_t v = 0; v < n_cols; v++) sums(i, v) = rounded_product(w(i), static_cast<double>(q(i, v)));
+            });
+        } else {
+            iso.cut->cell_sums(iso.points.values, r.crossed_weights, r.crossed_sums, r.crossed_points);
+        }
+        average_cells(iso.levels->cells(), iso.levels->count(), r.crossed_points, r.crossed_weights, {}, r.crossed_sums,
+                      r.sample_of, r.held, r.mean_weights, r.mean_quadrature, sampled, a);
+        return;
+    }
     if (r.held.is_allocated()) {
-        average_cells(p.motion->covered, p.motion->count, p.motion->weights, p.quadrature.values, r.sample_of, r.held,
-                      r.mean_weights, r.mean_quadrature, sampled, a);
+        average_cells(p.motion->covered, p.motion->count, {}, p.motion->weights, p.quadrature.values, {}, r.sample_of,
+                      r.held, r.mean_weights, r.mean_quadrature, sampled, a);
         return;
     }
     for (const auto & [S, mean] : {std::pair(&p.nodes, r.mean_nodes), std::pair(&p.quadrature, r.mean_quadrature)}) {
@@ -4154,7 +4194,8 @@ void Probes::resume_staged(const size_t k) {
     if (p.samples_nodes()) copy(p.nodes, p.mean_nodes, r.mean_nodes);
     if (r.held.is_allocated()) {
         // Rank 0's means per cell, by global cell, to the ranks owning the cells
-        const bool spread = p.motion->distributed;
+        const Mesh & mesh = p.motion ? *p.motion->mesh : *p.isosurface->mesh;
+        const bool spread = p.motion ? p.motion->distributed : mesh.n_global_cells > 0;
         const bool holds = !spread || comm::is_root();
         const std::vector<uint64_t> cells = spread ? comm::allgatherv(holds ? p.mean_cells : std::vector<uint64_t>{})
                                                         : p.mean_cells;
@@ -4167,7 +4208,7 @@ void Probes::resume_staged(const size_t k) {
         const auto h_means = Kokkos::create_mirror_view(r.mean_quadrature);
         const size_t n_cols = h_means.extent(1);
         for (uint32_t c = 0; c < h_held.extent(0); c++) {
-            const uint64_t g = p.motion->mesh->h_global_cell(c);
+            const uint64_t g = mesh.h_global_cell(c);
             const auto at = std::lower_bound(cells.begin(), cells.end(), g);
             const bool held = at != cells.end() && *at == g;
             const size_t i = static_cast<size_t>(at - cells.begin());
@@ -5592,17 +5633,22 @@ void Probes::Probe::cell_sums(const std::vector<double> & quad, std::vector<uint
         }
         return;
     }
-    cells.assign(isosurface->quad_cells.begin(), isosurface->quad_cells.begin() + static_cast<std::ptrdiff_t>(n_q));
-    std::sort(cells.begin(), cells.end());
-    cells.erase(std::unique(cells.begin(), cells.end()), cells.end());
-    sums.assign(cells.size() * n_cols, 0.0);
-    weights.assign(cells.size(), 0.0);
-    for (size_t i = 0; i < n_q; i++) {
-        const size_t c = static_cast<size_t>(std::lower_bound(cells.begin(), cells.end(), isosurface->quad_cells[i]) -
-                                             cells.begin());
-        const double w = geometry.quad_weights[i];
-        weights[c] += w;
-        for (size_t v = 0; v < n_cols; v++) sums[c * n_cols + v] += w * quad[i * n_cols + v];
+    // The points come sorted by cell (element_samples); each cell's sums are exact, rounded once, so the device's
+    // (LevelCut::cell_sums), which adds the points in another order
+    const std::vector<uint64_t> & of = isosurface->quad_cells;
+    for (size_t i = 0, end = 0; i < n_q; i = end) {
+        while (end < n_q && of[end] == of[i]) end++;
+        cells.push_back(of[i]);
+        int64_t acc[EXACT_SUMS_WIDTH] = {};
+        for (size_t j = i; j < end; j++) exact_sums_add(acc, geometry.quad_weights[j]);
+        weights.push_back(exact_sums_total(acc));
+        for (size_t v = 0; v < n_cols; v++) {
+            std::fill(acc, acc + EXACT_SUMS_WIDTH, int64_t(0));
+            for (size_t j = i; j < end; j++) {
+                exact_sums_add(acc, rounded_product(geometry.quad_weights[j], quad[j * n_cols + v]));
+            }
+            sums.push_back(exact_sums_total(acc));
+        }
     }
 }
 

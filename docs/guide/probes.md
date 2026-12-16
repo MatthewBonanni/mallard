@@ -580,6 +580,8 @@ crosses, each cell weighed by the mean area (2D: length) of the isosurface in
 it: the integral is the mean of the integrals, the mean that integral over
 the mean area (the third column), and the extremes those of the cells it has
 crossed; like a moving region's, its means are kept for those cells only.
+A cell's area and its sums over the isosurface's points in it are exact,
+rounded once, so they do not depend on the order of the points.
 Isosurfaces take no `n_points`: their elements have no parameters to
 place a grid of samples on; a [`[[write_data]]`](output.md#snapshots-of-regions)
 entry with the isosurface as its region writes the values on its elements at

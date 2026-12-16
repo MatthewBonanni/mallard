@@ -19,7 +19,9 @@
 #include <stdexcept>
 #include <vector>
 
+#include "common_math.h"
 #include "curved.h"
+#include "exact_sums.h"
 #include "expression.h"
 #include "region_cut.h"
 #include "mesh.h"
@@ -763,6 +765,41 @@ void LevelCut::cell_weights(const Kokkos::View<double *> & weights, const Kokkos
         }
         weights(i) = sum;
         points(i) = n;
+    });
+}
+
+void LevelCut::cell_sums(const Kokkos::View<const rtype **, Kokkos::LayoutRight> & values,
+                         const Kokkos::View<double *> & weights, const Kokkos::View<double **, Kokkos::LayoutRight> & sums,
+                         const Kokkos::View<uint32_t *> & points) const {
+    const auto count_ = m_crossed->count();
+    const auto rows = row_offsets;
+    const auto w = m_weights;
+    const auto total_ = m_total;
+    const uint32_t n_slots = static_cast<uint32_t>(rows.extent(0)) - 1, cap = capacity();
+    const uint32_t n_pieces = static_cast<uint32_t>(m_geometry.pieces.extent(0));
+    const uint32_t n_rows = n_pieces > 0 ? n_slots / n_pieces : 0;
+    const uint32_t n_cols = static_cast<uint32_t>(sums.extent(1));
+    gated::parallel_for("region_cut_cell_sums", n_rows, KOKKOS_LAMBDA(const uint32_t i) {
+        if (i >= count_() || total_() > cap) return;
+        int64_t acc[EXACT_SUMS_WIDTH] = {};
+        uint32_t n = 0;
+        for (uint32_t p = 0; p < n_pieces; p++) {
+            const uint32_t s = p * n_rows + i;
+            for (uint32_t at = rows(s); at < rows(s + 1); at++) exact_sums_add(acc, w(at));
+            n += rows(s + 1) - rows(s);
+        }
+        weights(i) = exact_sums_total(acc);
+        points(i) = n;
+        for (uint32_t v = 0; v < n_cols; v++) {
+            for (int64_t & a : acc) a = 0;
+            for (uint32_t p = 0; p < n_pieces; p++) {
+                const uint32_t s = p * n_rows + i;
+                for (uint32_t at = rows(s); at < rows(s + 1); at++) {
+                    exact_sums_add(acc, rounded_product(w(at), static_cast<double>(values(at, v))));
+                }
+            }
+            sums(i, v) = exact_sums_total(acc);
+        }
     });
 }
 
