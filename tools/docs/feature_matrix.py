@@ -148,7 +148,6 @@ GUARDS = [
     ("src/solver/solver.cpp", "its thermodynamics are frozen over a step", "double_flux", "simpler"),
     ("src/solver/solver.cpp", '"hybrid" is not available with chemistry.coupling', "hybrid", "simpler"),
     ("src/solver/solver_les.cpp", "[les] is not available for axisymmetric runs", "les", "axisymmetric"),
-    ("src/solver/solver_wall_model.cpp", "gas mixtures are not supported", "wall_model", "mixture"),
     ("src/solver/solver_wall_model.cpp", "axisymmetric runs are not supported", "wall_model", "axisymmetric"),
     ("src/solver/solver_step_control.cpp", "is not available with [chemistry]", "error_control", "chemistry"),
     ("src/solver/solver_step_control.cpp", "is not available with numerics.double_flux", "error_control", "double_flux"),
@@ -169,6 +168,8 @@ REQUIRES = [
 DEFINITIONS = [("simpler", "chemistry"), ("rotational", "periodic")]
 # Guards of combinations with something that is not a feature of the matrix
 OTHER_GUARDS = [
+    ("src/solver/solver_wall_model.cpp", 'model "non_equilibrium" is not available with gas mixtures yet'),
+    ("src/solver/solver_wall_model.cpp", 'model "non_equilibrium" is not available in a rotating [frame]'),
     ("src/solver/probes.cpp", "through a cut plane or curve is not supported with physics.axisymmetric"),
     ("src/solver/probes.cpp", "moment is not supported with physics.axisymmetric"),
     ("src/solver/synthetic_turbulence.cpp", "is not available on axisymmetric meshes"),
