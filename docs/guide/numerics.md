@@ -179,16 +179,17 @@ Read off the curves (interpolated between the measured meshes):
   than TENO-E 5 only above about 3.5 × 10<sup>-3</sup>.
 - **Why `high_order` is order 5 nonetheless:** order 4 keeps its advantage
   on shocks and in 3D (0.3 to 0.7 times order 5's CPU time and 0.4 to 0.8
-  times its memory, at the same or lower error). It is not as robust, though:
-    - it amplifies an outgoing acoustic wave on the cylinder's stretched O-grid
-      (Mach 1 in a Mach 0.2 flow);
-    - it undershoots where shocks start from a corner on quads (the density by a
-      third in the first steps of the 2D Riemann problem);
-    - it grows acoustic modes on graded hexahedra (from 11% cell-to-cell grading).
-
-    Order 5 passes all of these ([robustness study](../design/teno4_robustness.md)).
-    For smooth flow, setting `order = 4` under
-    `[numerics.face_reconstruction]` is the cheaper choice.
+  times its memory, at the same or lower error). It is not yet as robust,
+  though: it undershoots where shocks start from a corner on quads (the density
+  by a third in the first steps of the 2D Riemann problem), which order 5 does
+  not ([robustness study](../design/teno4_robustness.md)). Its other failures
+  are fixed: it no longer amplifies the outgoing acoustic wave on the
+  cylinder's stretched O-grid, and no order from 3 to 6 grows acoustic modes
+  on graded hexahedra in 3D ([TENO-E: 3D stability](../numerics/teno_e.md#3d-stability)).
+  Order 6 still grows on a 2D box stretched along one axis
+  ([TENO-E: central stencil](../numerics/teno_e.md#central-stencil)).
+  For smooth flow, setting `order = 4` under
+  `[numerics.face_reconstruction]` is the cheaper choice.
 
 The same comparison on squares, in 3D, with a shock and on a GPU is in
 [Performance: choosing a scheme for an accuracy target](performance.md#accuracy-target).
