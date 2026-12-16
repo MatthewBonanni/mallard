@@ -19,6 +19,7 @@
 #include <utility>
 #include <sstream>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "mesh.h"
@@ -477,6 +478,72 @@ TEST(WallModel3D, RestartIsExact) {
     }
 }
 
+
+namespace {
+
+/**
+ * @brief The relative error of the modeled stress on the bottom wall of a channel of ny cells across whose
+ *        velocity u(y) is even about the wall (so that the slip ghosts mirror it exactly), with the exchange point
+ *        `cells` wall-cell heights up, against the model at the exact u there, with TENO of the given order and
+ *        viscous_gradients = "reconstruction".
+ */
+double exchange_stress_error(const uint32_t ny, const double cells, const uint32_t order, const std::string & u,
+                             const std::function<double(double)> & exact) {
+    const uint32_t n[3] = {4, ny, 4};
+    const std::string bottom = "type = \"wall_isothermal\"\nT = 1.0\n"
+                               "wall_model = { model = \"equilibrium\", exchange_cells = " +
+                               std::to_string(cells) + " }\n";
+    std::string input = channel_input("cartesian", n, bottom, "type = \"wall_isothermal\"\nT = 1.0\n",
+                                      "type = \"analytical\"\nrho = \"1.0\"\nu = [\"" + u +
+                                          "\", \"0.0\", \"0.0\"]\np = \"1.0\"\n",
+                                      "n_steps = 1\ncfl = 0.4\n");
+    const std::string muscl = "type = \"MUSCL\"\n";
+    input.replace(input.find(muscl), muscl.size(), "type = \"TENO\"\norder = " + std::to_string(order) + "\n");
+    const std::string numerics = "[numerics]\n";
+    input.replace(input.find(numerics), numerics.size(), numerics + "viscous_gradients = \"reconstruction\"\n");
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(input));
+    const double tau = double(solver.calc_force(device_zone_faces(*solver.get_mesh(), "bottom"))[3]) / 0.6;
+    WallInput in;
+    in.h = cells / ny;
+    in.U = exact(in.h);
+    in.T = 1.0;
+    in.p = 1.0;
+    in.T_w = 1.0;
+    const double tau_exact = wall_model::evaluate(parameters(WallModelType::EQUILIBRIUM),
+                                                  wall_model::Gas{solver.get_physics()}, in)
+                                 .tau_w;
+    return std::abs(tau / tau_exact - 1.0);
+}
+
+} // namespace
+
+// With viscous_gradients = "reconstruction" the exchange point's state is the
+// polynomial of the cell holding it: exact for a profile of the polynomials'
+// degree, where the cell average plus its least-squares gradient misses the
+// profile's curvature (1.7e-3 here). The point (y = 0.3) lies off its cell's
+// centroid. Fails if the wall model samples least squares, or the polynomials
+// at the wrong offset or of the wrong cell.
+TEST(WallModel3D, ExchangePointsOfReconstructionGradientsAreExact) {
+    const double error = exchange_stress_error(
+        12, 3.6, 5, "0.1 + 0.3 * y * y + 0.2 * y * y * y * y",
+        [](const double y) { return 0.1 + 0.3 * y * y + 0.2 * y * y * y * y; });
+    EXPECT_LT(error, precision_tol<double>(1e-9, 1e-4));
+}
+
+// A smooth profile that no polynomial reproduces, with the point at the same
+// place in its cell on every mesh: the exchange-point error of TENO of order
+// 4 falls at its order (least squares: 2). Fails if the point values lose the
+// polynomials' accuracy (a lower degree, the cell mean, or least squares in
+// some cells).
+TEST(WallModel3D, ExchangePointsOfReconstructionGradientsConverge) {
+    if (std::is_same_v<rtype, float>) GTEST_SKIP() << "the finer error is below single-precision round-off";
+    auto exact = [](const double y) { return 0.1 + 0.05 * std::cos(3.14159265358979 * y); };
+    const std::string u = "0.1 + 0.05 * cos(3.14159265358979 * y)";
+    const double coarse = exchange_stress_error(12, 3.3, 4, u, exact), fine = exchange_stress_error(24, 3.3, 4, u, exact);
+    EXPECT_GT(std::log2(coarse / fine), 3.5) << coarse << " " << fine;
+}
 
 // Each wall takes its own model and parameters: in one run, a gfm wall and an
 // equilibrium wall at different exchange heights each carry the stress they

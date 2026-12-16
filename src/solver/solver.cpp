@@ -342,6 +342,7 @@ void Solver::setup_from_input() {
             init_les();
             if (particles && particles->disperses()) particles->set_subgrid(les_coefficients, les_width);
             init_rhs_split();
+            init_wall_model_polynomials();
         }
         statistics.init(input, species_names, *mesh, derived_selection,
                         {.chemistry = reacting,

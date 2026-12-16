@@ -405,6 +405,10 @@ Pitfalls:
   wall face or in its halo; the halo deepens until they are, which is costly
   when a partition boundary runs parallel to a wall within `h` (or
   `edge_distance`) of it.
+- **Gradients.** With `[numerics] viscous_gradients = "reconstruction"` the
+  points take the TENO polynomial of the cell holding them, exact to its
+  degree, instead of the cell average plus its least-squares gradient
+  ([Numerics: viscous gradients](numerics.md#viscous-gradients)).
 - Single gases only, not
   `axisymmetric`. `[[forces]]` of modeled zones report the modeled stress
   and add a column `Q`, the heat flux into the fluid.

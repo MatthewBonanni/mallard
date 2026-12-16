@@ -737,7 +737,7 @@ class Solver {
          *        the one exchange_for_first_stage() started.
          */
         void update_reconstruction_gradients(uint32_t n, bool of_state);
-        void update_wall_model();  // the modeled walls' flux from W_cells and viscous_gradients
+        void update_wall_model();  // the modeled walls' flux from W_cells and viscous_gradients (or the polynomials)
         /** @brief LES: the eddy viscosity of the current state for the time step (owned cells) or output (all). */
         void eddy_viscosity_of_state(uint32_t n);
         /**
@@ -1495,6 +1495,13 @@ class Solver {
         void init_les();
         /** @brief Exchange points of the modeled walls (after the boundary data). */
         void init_wall_model(const std::vector<int32_t> & face_bc, const std::vector<BoundaryCondition> & bcs);
+        /**
+         * @brief viscous_gradients = "reconstruction": the points wall_model_evaluation evaluates and sends, and
+         *        WallModelData::point_W (after init_rhs_split; collective).
+         */
+        void init_wall_model_polynomials();
+        /** @brief WallModelData::point_W of the current W_cells and viscous_gradients. */
+        void evaluate_wall_model_points();
         /** @brief W of the owned cells, and the reconstruction of the cells independent of the halo on overlap_space. */
         void start_reconstruction(StateView solution);
         /**
@@ -1783,6 +1790,16 @@ class Solver {
         std::vector<WallModelSpec> wall_model_specs;  // by boundary condition (default for unmodeled ones)
         WallModelData wall_model;
         WallModelPoints wall_model_points;
+        // viscous_gradients = "reconstruction": the exchange and edge points in owned cells, this rank's and those
+        // other ranks ask for, with each cell's wall fit (-1: none), W at them, and the exchange of the asked ones
+        struct {
+            Kokkos::View<uint32_t *> cells;
+            Kokkos::View<rtype *[N_DIM]> offsets;
+            Kokkos::View<int32_t *> fits;
+            Kokkos::View<rtype *[N_CONSERVATIVE]> W;
+            FaceExchange exchange;
+            bool on = false;
+        } wall_model_evaluation;
 
         // Gas mixtures
         ScalarView cell_scalars;                              // (cell, [Y_1 .. Y_Ns, gamma, e0])

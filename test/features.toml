@@ -217,6 +217,7 @@
     ["mpi", "navier_stokes", "wall_model", "muscl", "hllc", "ssprk3", "periodic"],
     ["mpi", "navier_stokes", "wall_model", "les", "hybrid", "muscl", "hllc", "ssprk3", "periodic"],
 ]
+"MPI3DTest.WallModelsOfReconstructionGradientsMatchSerialWithAndWithoutStepGraphs" = ["mpi", "navier_stokes", "wall_model", "teno4", "hllc", "ssprk3", "periodic"]
 "MPI3DTest.DynamicFlameEfficiencyOnTetrahedraMatchesSerial" = ["mpi", "mixture", "navier_stokes", "chemistry", "les", "muscl", "hllc", "ssprk3"]
 "MPI3DTest.PeriodicZonePairsOfAGmshMeshMatchSerial" = ["mpi", "euler", "teno3", "hllc", "ssprk3", "periodic"]
 "MPI3DTest.CurvedWallsMatchSerial" = ["mpi", "euler", "teno3", "hllc", "ssprk3", "curved"]
@@ -388,3 +389,5 @@
 "WallModel3D.LaminarCouetteFlowOverAModeledWall" = ["wall_model", "navier_stokes", "muscl", "hllc", "ssprk3", "periodic"]
 "WallModel3D.EachWallTakesItsOwnModel" = ["wall_model", "navier_stokes", "muscl", "hllc", "ssprk3", "periodic"]
 "WallModel3D.RestartIsExact" = ["wall_model", "navier_stokes", "muscl", "hllc", "ssprk3", "periodic", "restart"]
+"WallModel3D.ExchangePointsOfReconstructionGradientsAreExact" = ["wall_model", "navier_stokes", "teno5", "hllc", "ssprk3", "periodic"]
+"WallModel3D.ExchangePointsOfReconstructionGradientsConverge" = ["wall_model", "navier_stokes", "teno4", "hllc", "ssprk3", "periodic"]

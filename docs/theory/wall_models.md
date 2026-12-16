@@ -257,6 +257,16 @@ number of ranks, and the results are independent of the partition. The
 cost is a deeper halo where a partition boundary runs parallel to a wall
 within $h$ (or `edge_distance`) of it.
 
+With `viscous_gradients = "reconstruction"` the state at the points comes
+from the containing cells' TENO polynomials
+([Boundary conditions and sources](boundaries_sources.md#exchange-point)),
+which only the cells' owners have. At setup each rank sends the owners of the
+halo cells holding its points their global ids and offsets; at every
+evaluation the owners evaluate those points with their own and send the
+values back, in the order of the setup. A point's value is then the same
+whichever rank owns the wall face, and the results stay independent of the
+partition.
+
 The models keep no state between stages, so restart files carry nothing new
 and a restarted run reproduces an uninterrupted one bitwise.
 

@@ -461,8 +461,34 @@ T_e = \frac{p_e}{\rho_e R},
 $$
 
 exact for linear fields on every cell type; if the reconstruction gives a
-non-positive density or pressure, the cell average is used instead. The
-model's inputs are the speed relative to the wall in the plane of the face,
+non-positive density or pressure, the cell average is used instead.
+
+With `viscous_gradients = "reconstruction"`
+([Polynomial face gradients](fluxes.md#polynomial-face-gradients)) the state
+at the point is that of the containing cell's central TENO polynomial of the
+conservative variables, of degree $p - 1$ for TENO of order $p$,
+
+$$
+\begin{equation}
+\mathbf{U}_e = \overline{\mathbf{U}}_c + \sum_{l} a_{c,l}\left(\phi_l(\mathbf{x}_e) - \overline{\phi_l}^{\,c}\right),
+\label{eq:polynomial-sampling}
+\end{equation}
+$$
+
+converted to $\mathbf{W}_e$, with $\phi_l$ the monomials about $\mathbf{x}_c$
+and $\overline{\phi_l}^{\,c}$ their cell means: exact for fields of degree
+$p - 1$, so the error at the point is $O(h^p)$ against the linear
+reconstruction's $O(h^2)$. A cell whose stencil mirrors cells across a wall
+that is not modeled takes its wall fit instead; a fit at a modeled wall is not
+used, because it asks for the no-slip state, which the outer flow over a
+modeled wall does not have. Cells that TENO finds troubled, and points where
+the polynomial's density or pressure is not positive, keep eq.
+$\eqref{eq:sampling}$. Only the owner of a cell has its polynomial, so the
+owner evaluates every point in its owned cells, also those of other ranks'
+walls, and sends them their values once per evaluation, in an order fixed
+at setup ([Wall models](wall_models.md#parallel-runs-and-restarts)).
+
+The model's inputs are the speed relative to the wall in the plane of the face,
 
 $$
 \begin{equation}

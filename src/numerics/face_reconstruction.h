@@ -588,6 +588,14 @@ class TENO : public FaceReconstruction {
                              Kokkos::View<rtype *[N_DIM]> offsets, Kokkos::View<rtype *[N_CONSERVATIVE]> out,
                              Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients,
                              Kokkos::View<uint8_t *> exact, bool by_cell, bool select_troubled = true) override;
+        /**
+         * @brief The wall model's exchange points (Solver::update_wall_model): W at point k, cells(k) + offsets(k),
+         *        of the cell's central polynomial, or of its wall fit fits(k) if that is not negative, where
+         *        the cell is smooth and the value admissible; out(k) of the other points is left as it is.
+         */
+        void fitted_point_values(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<uint32_t *> cells,
+                                 Kokkos::View<rtype *[N_DIM]> offsets, Kokkos::View<int32_t *> fits,
+                                 Kokkos::View<rtype *[N_CONSERVATIVE]> out);
 
         uint8_t degree = 4;
         uint8_t n_dof_large = 0;
@@ -869,7 +877,11 @@ class TENO : public FaceReconstruction {
         void launch_points(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<uint32_t *> cells,
                            Kokkos::View<rtype *[N_DIM]> offsets, Kokkos::View<rtype *[N_CONSERVATIVE]> out,
                            Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients, Kokkos::View<uint8_t *> exact,
-                           bool select_troubled, bool by_cell);
+                           bool select_troubled, bool by_cell, Kokkos::View<int32_t *> fits = {});
+        void dispatch_points(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<uint32_t *> cells,
+                             Kokkos::View<rtype *[N_DIM]> offsets, Kokkos::View<rtype *[N_CONSERVATIVE]> out,
+                             Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients, Kokkos::View<uint8_t *> exact,
+                             bool select_troubled, bool by_cell, Kokkos::View<int32_t *> fits);
         template <uint8_t DEG, bool PRIM, typename TABLE>
         void launch_gradients(Kokkos::View<rtype *[N_CONSERVATIVE]> solution,
                               Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients, uint32_t n_cells);
