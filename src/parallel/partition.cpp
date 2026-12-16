@@ -379,17 +379,182 @@ std::vector<uint64_t> particle_weights(const DistributedMesh & mesh, const int n
     return weights;
 }
 
-std::vector<uint64_t> particles_per_part(const DistributedMesh & mesh, const std::vector<int> & owner, const int n_parts,
-                                         std::span<const double> particle_cells) {
-    std::vector<uint64_t> count(static_cast<size_t>(n_parts), 0);
-    const uint64_t first = mesh.first_cell();
-    for (const double cell : particle_cells) {
-        const auto g = static_cast<uint64_t>(cell);
-        if (g < first || g - first >= owner.size()) continue;
-        count[static_cast<size_t>(owner[g - first])]++;
+std::vector<double> nearest_block_cells(const DistributedMesh & mesh, std::span<const std::array<double, N_DIM>> points) {
+    if (points.empty()) return {};
+    using Point = std::array<double, N_DIM>;
+    constexpr double INF = std::numeric_limits<double>::infinity();
+    const auto centers = mesh.block_cell_centers();
+    Point lo, hi;
+    lo.fill(INF);
+    hi.fill(-INF);
+    for (const Point & x : centers) {
+        FOR_I_DIM {
+            lo[i] = std::min(lo[i], x[i]);
+            hi[i] = std::max(hi[i], x[i]);
+        }
     }
-    comm::allreduce(std::span<uint64_t>(count), comm::Op::SUM);
-    return count;
+    const auto box_distance2 = [](const Point & x, const Point & a, const Point & b) {
+        double d2 = 0.0;
+        FOR_I_DIM {
+            const double t = x[i] < a[i] ? a[i] - x[i] : x[i] > b[i] ? x[i] - b[i] : 0.0;
+            d2 += t * t;
+        }
+        return d2;
+    };
+    // Every center lies in its rank's box, so the farthest corner of the nearest box bounds the nearest center
+    std::vector<double> mine(lo.begin(), lo.end());
+    mine.insert(mine.end(), hi.begin(), hi.end());
+    const std::vector<double> boxes = comm::allgatherv(mine);
+    const auto bound2 = [&](const Point & x) {
+        double best = INF;
+        for (size_t r = 0; r < boxes.size(); r += 2 * N_DIM) {
+            if (!(boxes[r] <= boxes[r + N_DIM])) continue;
+            double d2 = 0.0;
+            FOR_I_DIM {
+                const double t = std::max(std::abs(x[i] - boxes[r + i]), std::abs(x[i] - boxes[r + N_DIM + i]));
+                d2 += t * t;
+            }
+            best = std::min(best, d2);
+        }
+        return best;
+    };
+
+    // Buckets of about two centers each over the box
+    std::array<uint64_t, N_DIM> n_buckets;
+    n_buckets.fill(1);
+    Point width{};
+    if (!centers.empty()) {
+        // Axes narrower than a bucket get one, so that the buckets number about half the centers
+        std::array<bool, N_DIM> split;
+        FOR_I_DIM split[i] = hi[i] > lo[i];
+        double side = 0.0;
+        for (bool changed = true; changed;) {
+            double volume = 1.0;
+            int spread = 0;
+            FOR_I_DIM {
+                if (!split[i]) continue;
+                volume *= hi[i] - lo[i];
+                spread++;
+            }
+            if (spread == 0) break;
+            side = std::pow(volume / std::max(1.0, double(centers.size()) / 2.0), 1.0 / spread);
+            changed = false;
+            FOR_I_DIM {
+                if (split[i] && hi[i] - lo[i] < side) {
+                    split[i] = false;
+                    changed = true;
+                }
+            }
+        }
+        FOR_I_DIM {
+            if (split[i]) n_buckets[i] = uint64_t(std::ceil((hi[i] - lo[i]) / side));
+            width[i] = (hi[i] - lo[i]) / double(n_buckets[i]);
+        }
+    }
+    const auto index = [&](const double x, const size_t i) {
+        if (n_buckets[i] == 1) return uint64_t(0);
+        const double k = std::floor((x - lo[i]) / width[i]);
+        return k <= 0.0 ? uint64_t(0) : std::min(uint64_t(k), n_buckets[i] - 1);
+    };
+    uint64_t n_total = 1;
+    FOR_I_DIM n_total *= n_buckets[i];
+    const auto flat = [&](const std::array<uint64_t, N_DIM> & k) {
+        uint64_t b = 0;
+        for (size_t i = N_DIM; i-- > 0;) b = b * n_buckets[i] + k[i];
+        return b;
+    };
+    std::vector<uint64_t> offsets(n_total + 1, 0), bucket_of(centers.size());
+    for (size_t c = 0; c < centers.size(); c++) {
+        std::array<uint64_t, N_DIM> k;
+        FOR_I_DIM k[i] = index(centers[c][i], i);
+        bucket_of[c] = flat(k);
+        offsets[bucket_of[c] + 1]++;
+    }
+    std::partial_sum(offsets.begin(), offsets.end(), offsets.begin());
+    std::vector<uint32_t> in_bucket(centers.size());
+    {
+        std::vector<uint64_t> fill(offsets.begin(), offsets.end() - 1);
+        for (size_t c = 0; c < centers.size(); c++) in_bucket[fill[bucket_of[c]]++] = uint32_t(c);
+    }
+    double step = INF;
+    uint64_t max_ring = 0;
+    FOR_I_DIM {
+        if (n_buckets[i] > 1) step = std::min(step, width[i]);
+        max_ring = std::max(max_ring, n_buckets[i] - 1);
+    }
+
+    // Each point's nearest local center (ties to the lowest id), then the nearest over the ranks
+    const uint64_t first = mesh.first_cell();
+    std::vector<double> distance2(points.size(), INF);
+    std::vector<uint64_t> nearest(points.size(), UINT64_MAX);
+    for (size_t p = 0; p < points.size(); p++) {
+        const Point & x = points[p];
+        if (centers.empty()) continue;
+        double best = bound2(x);
+        if (box_distance2(x, lo, hi) > best) continue;
+        uint64_t best_g = UINT64_MAX;
+        std::array<int64_t, N_DIM> home;
+        FOR_I_DIM home[i] = int64_t(index(x[i], i));
+        const auto visit = [&](const std::array<int64_t, N_DIM> & k) {
+            std::array<uint64_t, N_DIM> u;
+            FOR_I_DIM {
+                if (k[i] < 0 || k[i] >= int64_t(n_buckets[i])) return;
+                u[i] = uint64_t(k[i]);
+            }
+            const uint64_t b = flat(u);
+            for (uint64_t j = offsets[b]; j < offsets[b + 1]; j++) {
+                const uint32_t c = in_bucket[j];
+                double d2 = 0.0;
+                FOR_I_DIM d2 += (x[i] - centers[c][i]) * (x[i] - centers[c][i]);
+                const uint64_t g = first + c;
+                if (d2 < best || (d2 == best && g < best_g)) {
+                    best = d2;
+                    best_g = g;
+                }
+            }
+        };
+        for (uint64_t ring = 0; ring <= max_ring; ring++) {
+            // Centers r buckets away are at least (r - 1) bucket widths from the point's projection onto the box
+            const double reach = ring > 0 ? 0.999 * double(ring - 1) * step : 0.0;
+            if (reach * reach > best) break;
+            const int64_t r = int64_t(ring);
+            // The shell of buckets r away: the last axis spans the cube where another axis is on the shell
+            std::array<int64_t, N_DIM> k;
+            std::array<int64_t, N_DIM> o;
+            o.fill(-r);
+            while (true) {
+                bool on_shell = false;
+                for (size_t i = 0; i + 1 < N_DIM; i++) on_shell = on_shell || o[i] == -r || o[i] == r;
+                FOR_I_DIM k[i] = home[i] + o[i];
+                if (on_shell || r == 0) {
+                    for (int64_t z = -r; z <= r; z++) {
+                        k[N_DIM - 1] = home[N_DIM - 1] + z;
+                        visit(k);
+                    }
+                } else {
+                    k[N_DIM - 1] = home[N_DIM - 1] - r;
+                    visit(k);
+                    k[N_DIM - 1] = home[N_DIM - 1] + r;
+                    visit(k);
+                }
+                size_t i = 0;
+                while (i + 1 < N_DIM && o[i] == r) o[i++] = -r;
+                if (i + 1 >= N_DIM) break;
+                o[i]++;
+            }
+        }
+        if (best_g != UINT64_MAX) {
+            distance2[p] = best;
+            nearest[p] = best_g;
+        }
+    }
+    std::vector<double> least = distance2;
+    comm::allreduce(std::span<double>(least), comm::Op::MIN);
+    for (size_t p = 0; p < points.size(); p++) {
+        if (distance2[p] != least[p]) nearest[p] = UINT64_MAX;
+    }
+    comm::allreduce(std::span<uint64_t>(nearest), comm::Op::MIN);
+    return std::vector<double>(nearest.begin(), nearest.end());
 }
 
 PartSize largest_part(const MeshBlock & block, const std::vector<int> & owner, const int n_parts,

@@ -1,0 +1,46 @@
+# sobol.toml with continuation: each point starts from the steady state of its
+# nearest point, remapped, instead of from the uniform inflow
+# (docs/tutorials/sampling.md). Next to input.toml:
+#
+#   mallard campaign run sobol_continued.toml
+#   mallard campaign results sobol_continued.toml
+
+base = "input.toml"
+directory = "sobol_continued"
+
+[design]
+type = "sobol"
+n = 16
+
+[run]
+concurrency = 2
+threads = 1
+
+# The inflow speed is M times the sound speed at 300 K, with Mallard's gas
+# constant R = p_ref / (rho_ref T_ref)
+[[axis]]
+name = "M"
+range = [1.6, 2.6]
+[axis.set]
+"boundaries[left].u" = ["M * sqrt(gamma * 101325 / (1.225 * 298.15) * 300)", 0.0]
+"initialize.u" = ["M * sqrt(gamma * 101325 / (1.225 * 298.15) * 300)", 0.0]
+
+[[axis]]
+name = "gamma"
+range = [1.15, 1.67]
+set = {"physics.gamma" = "gamma"}
+
+# The probe behind the shock, at the end of the run
+[[qoi]]
+name = "p_ratio"
+file = "probe_ramp.csv"
+value = "P / 101325"
+reduce = "last"
+
+[[qoi]]
+name = "M2"
+file = "probe_ramp.csv"
+value = "((U_X**2 + U_Y**2) / (gamma * 101325 / (1.225 * 298.15) * T)) ** 0.5"
+reduce = "last"
+
+[continuation]

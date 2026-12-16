@@ -10,7 +10,7 @@ From short Mallard runs (a 2D build, about 2 min in all on 2 CPU threads):
   colored by diameter, and the diameters it drew against the distribution's
   density by number and by mass;
 - particle_injection_sites: where each kind of injector puts its particles: a
-  boundary zone (the inner circle of an annulus, along its inward normal), a
+  boundary zone (the curved inner circle of an annulus, along its normal), a
   filled region (a disk and a tilted rectangle, uniformly in area) and points
   with and without a cone;
 - particle_size_distributions: the diameters drawn from each of the five
@@ -206,6 +206,11 @@ r_inner = {R_IN}
 r_outer = {R_OUT}
 Ntheta = 48
 Nr = 8
+[[mesh.curved]]
+zone = "inner"
+type = "circle"
+center = [0.0, 0.0]
+radius = {R_IN}
 [[boundaries]]
 name = "inner"
 type = "symmetry"
@@ -268,7 +273,7 @@ def particle_injection_sites(P, args):
                    (R_IN * 1e3 * np.cos(t), R_IN * 1e3 * np.sin(t)),
                    arrowprops=dict(arrowstyle="-|>", color=P["flame"], lw=1.4))
     label(a, 0, 0, 'zone\n"inner"', P, size=10)
-    a.set_title('a boundary zone: region = "inner"', fontsize=12)
+    a.set_title('a curved boundary zone: region = "inner"', fontsize=12)
     lim = R_OUT * 1e3 * 1.02
     a.set_xlim(-lim, lim)
     a.set_ylim(-lim, lim)

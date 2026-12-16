@@ -1,5 +1,5 @@
 {
- "description": "Monitored values, named as in `[[triggers]]`: `integrals_<column>`, `forces_<zone>_<column>`, `<probe>_<REDUCTION>_<variable>`, `<probe>_<variable>`. Required",
+ "description": "Monitored values, named as in `[[triggers]]`: `integrals_<column>`, `forces_<zone>_<column>`, `<probe>_<REDUCTION>_<variable>`, `<probe>_<variable>`",
  "dims": [
   2,
   3

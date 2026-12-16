@@ -93,6 +93,9 @@ struct Surfaces {
     bool empty() const { return faces.empty(); }
 };
 
+/** @brief The n-point Gauss-Legendre rule on [-1, 1]: points x, ascending, and weights w. */
+void gauss_legendre(size_t n, std::vector<double> & x, std::vector<double> & w);
+
 /** @brief Shapes of the [[mesh.curved]] entries. */
 std::vector<Shape> read_shapes(const Input & input);
 

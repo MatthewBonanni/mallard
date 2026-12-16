@@ -1,6 +1,6 @@
 {
  "default": "\"convergence.csv\"",
- "description": "Output CSV (`step, t` and the values, with units), default `convergence.csv`",
+ "description": "Output CSV (`step, t` and the values, with units)",
  "dims": [
   2,
   3
