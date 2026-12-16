@@ -1664,9 +1664,9 @@ when it enters ([Settings that vary](guide/particles.md#injectors)).
 | `point` | Where a nozzle injects, `[x, y]` (`[x, y, z]` in 3D) |
 | `region` | Boundary zones (a zone name, injecting uniformly over their faces, by area or by `weighting`), or a filled region of shapes or of the mesh that does not move (uniformly in its volume), inline or a name |
 | `count` | Parcels released at once, at random, at `start` (at the run's start by default, before the first step); a restarted run does not release them again |
-| `mass` | Total mass released at once at `start`, as `count` (`"solid"`; per meter of depth in 2D): `count` is `mass / (weight m)` rounded, `m` the mean particle mass of `diameter` |
+| `mass` | Total mass released at once at `start`, as `count` (`"solid"`; per meter of depth in 2D): `count` is `mass / (weight m)` rounded, `m` the mean particle mass of `diameter` (a droplet's at its `temperature`) |
 | `rate` | Parcels per second; an expression of `t` |
-| `mass_flow` | Mass per second (`"solid"`; per meter of depth in 2D): `rate` is `mass_flow / (weight m)`, `m` the mean particle mass of `diameter` (a number, as `weight`); an expression of `t` |
+| `mass_flow` | Mass per second (`"solid"`; per meter of depth in 2D): `rate` is `mass_flow / (weight m)`, `m` the mean particle mass of `diameter` (a number, as `weight`; a droplet's at its `temperature`); an expression of `t` |
 | `start`, `end` | Times it injects between, default 0 and for ever (`count` and `mass`: `start` only) |
 | `velocity` | Velocity of the particles (`"solid"`; components are *expressions*), default the gas velocity where each enters |
 | `speed` | Their speed (`"solid"`; *expression*), along `direction`, default the gas velocity where each enters |
@@ -1675,7 +1675,7 @@ when it enters ([Settings that vary](guide/particles.md#injectors)).
 | `weighting` | How the faces of boundary zones share the parcels: `"area"` (uniformly over the faces), or `"mass_flux"` (in proportion to the gas's inflow `rho u . n` times the area of each, recomputed every step; none where the gas leaves, by area where none enters), default `"area"` |
 | `diameter` | A diameter (*expression*), or a size distribution `{distribution, basis, ...}` (`"solid"`), default `[particles] diameter` |
 | `weight` | Particles per parcel (`"solid"`; *expression*), default `[particles] weight` |
-| `temperature` | Temperature of the particles (`"solid"` with `specific_heat`; *expression*), default `[particles] temperature`, else the gas temperature where each enters |
+| `temperature` | Temperature of the particles (`"solid"` with `specific_heat`, or `"droplet"`, below the liquid's critical temperature; *expression*, a number with `mass` or `mass_flow` of droplets), default `[particles] temperature`, else the gas temperature where each enters |
 | `subgrid_dispersion` | `true`: its particles have [subgrid dispersion](guide/particles.md#subgrid-dispersion) (`"tracer"`), default `[particles] subgrid_dispersion` |
 
 A size distribution is a table of (its parameters `size`, `spread`, `median`, `sigma`,

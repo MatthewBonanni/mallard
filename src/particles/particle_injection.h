@@ -28,6 +28,7 @@
 #include "common.h"
 #include "input.h"
 #include "kexpr.h"
+#include "particle_evaporation.h"
 #include "particle_forces.h"
 #include "pinned_mirrors.h"
 #include "region.h"
@@ -623,10 +624,12 @@ struct InjectionTarget {
     uint32_t width = N_DIM;
     Kokkos::View<rtype **, Kokkos::LayoutRight> aux;
     Kokkos::View<const rtype *> initial_aux;
-    Kokkos::View<rtype **, Kokkos::LayoutRight> props;  // (slot, k): diameter, weight (solid particles)
+    Kokkos::View<rtype **, Kokkos::LayoutRight> props;  // (slot, k): diameter, weight, breakup state (solid particles)
     bool solid = false;
     bool heated = false;
     Solid sphere;
+    bool droplet = false;
+    Droplet drop;  // the liquid a droplet's mass, momentum and energy start from
     uint32_t first_quantity = N_DIM;
     uint32_t dispersion = 0;  // the subgrid velocity's first column, then the column of subgrid_dispersion; 0 without
     Kokkos::View<uint8_t *> at_gas;  // (slot): SETTLE_VELOCITY | SETTLE_TEMPERATURE of the particles to take the gas's
@@ -681,6 +684,7 @@ class Injectors {
             bool heated = false;
             const SizeDistribution * diameter = nullptr;  // null: each injector gives its own
             rtype density = 0.0_r;
+            const Droplet * droplet = nullptr;  // droplets: their liquid, whose density is that at their temperature
             rtype weight = 1.0_r;
             bool temperature_given = false;
             rtype temperature = 0.0_r;

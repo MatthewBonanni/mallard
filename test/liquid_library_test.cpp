@@ -5,8 +5,8 @@
  *        evaluated on the device against an analytic liquid, their inverses
  *        exact to round-off, and with CoolProp every library fluid's tables
  *        against CoolProp itself and an isolated water droplet's wet-bulb
- *        temperature against CoolProp's water; the input errors of a named
- *        fluid.
+ *        temperature against CoolProp's water and the mass injectors count in
+ *        its droplets; the input errors of a named fluid.
  * @version 0.1
  * @date 2026-11-25
  *
@@ -354,6 +354,40 @@ TEST(LiquidLibraryTest, WaterDropletHeatsToTheWetBulbTemperatureOfCoolPropsWater
     ASSERT_EQ(records.size(), 1u);
     EXPECT_NEAR(records[0].T, T_wb, 1e-6 * T_wb);
     EXPECT_LT(records[0].d, 0.9 * 50e-6);
+}
+
+TEST(LiquidLibraryTest, InjectorsCountTheLiquidMassAtTheDropletsTemperature) {
+    // Water at 300 K is 4% denser than at its boiling point: mass_flow and mass count parcels of the mass of a
+    // droplet as it enters, which is that of a seed at its temperature
+    const std::string point = N_DIM == 3 ? "[0.2, 0.3, 0.1]" : "[0.2, 0.3]";
+    const std::string at_rest = N_DIM == 3 ? "[0.0, 0.0, 0.0]" : "[0.0, 0.0]";
+    std::string input = droplet_case("fluid = \"water\"\n", "weight = 20.0\n") +
+                        "[[particles.injectors]]\nname = \"flow\"\npoint = " + point +
+                        "\nmass_flow = 1e-6\nvelocity = " + at_rest + "\ndiameter = 40e-6\n"
+                        "[[particles.injectors]]\nname = \"lump\"\npoint = " + point +
+                        "\nmass = 2e-6\nvelocity = " + at_rest + "\ndiameter = 40e-6\n"
+                        "[[particles.injectors]]\nname = \"rate\"\npoint = " + point +
+                        "\nrate = 1000.0\nvelocity = " + at_rest + "\ndiameter = 40e-6\n";
+    input.replace(input.find("n_steps = 200"), 13, "n_steps = 1");
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(input));
+    solver.run();
+    const auto records = solver.get_particles()->gather();
+    ASSERT_GT(records.size(), 2u);
+    // The seed (50 um) and the injected droplets (40 um), all at 300 K, within a step of 0.1 ms of their start (evaporating 0.03% of their mass)
+    const double m = records[0].m * std::pow(40.0 / 50.0, 3);
+    for (size_t k = 1; k < records.size(); k++) EXPECT_NEAR(records[k].m, m, 3e-3 * m) << k;
+    const auto & info = solver.get_particles()->injector_info();
+    ASSERT_EQ(info.size(), 3u);
+    EXPECT_NEAR(info[0].rate * 20.0 * m, 1e-6, 5e-3 * 1e-6);
+    EXPECT_EQ(info[0].mass_flow, 1e-6);
+    EXPECT_NEAR(static_cast<double>(info[1].count), 2e-6 / (20.0 * m), 5e-3 * 2e-6 / (20.0 * m));
+    EXPECT_NEAR(info[2].mass_flow, 1000.0 * 20.0 * m, 5e-3 * info[2].mass_flow);
+    for (const auto & j : info) {
+        EXPECT_DOUBLE_EQ(j.mean_diameter, 40e-6) << j.name;
+        EXPECT_DOUBLE_EQ(j.sauter_diameter, 40e-6) << j.name;
+    }
 }
 
 #endif

@@ -609,6 +609,135 @@ TEST(DropletTest, CoupledDropletsAreBitwiseIndependentOfRanksAndStepGraphs) {
     }
 }
 
+namespace {
+
+/**
+ * @brief A seed at p of thrown()'s flow and diameter d0, and injectors_keys after the liquid table (one-way coupled,
+ *        with [particles] velocity unless at_gas).
+ */
+std::string seed_and_injectors(double d0, const std::array<double, 3> & p, bool at_gas, const std::string & injector_keys) {
+    std::ostringstream keys;
+    keys.precision(17);
+    keys << "diameter = " << d0 << "\ntemperature = 320.0\nweight = 50.0\n";
+    if (!at_gas) keys << "velocity = " << vector3(9.0, -4.0, 2.0) << "\n";
+    keys << "points = [" << vector3(p[0], p[1], p[2]) << "]\n";
+    return box(0.1, 8,
+               "[\"5 * sin(2 * pi * x / 0.1) * cos(2 * pi * y / 0.1)\", \"-5 * cos(2 * pi * x / 0.1) * sin(2 * pi * y / "
+               "0.1)\"" + std::string(N_DIM == 3 ? ", \"0.0\"]" : "]"),
+               run(60, 5e-6), keys.str(), "", "1000 + 400 * sin(2 * pi * x / 0.1)") +
+           injector_keys;
+}
+
+/**
+ * @brief A two-way coupled point spray of droplets of diameter d0 at rate parcels per second into thrown()'s hot
+ *        gas, from t = 0 on, with no seeds.
+ */
+std::string spray(double d0, double rate, uint32_t n_steps) {
+    std::ostringstream keys;
+    keys.precision(17);
+    keys << "coupling = \"two-way\"\ndeposition_width = 0.02\nweight = " << WEIGHT << "\ndiameter = " << d0
+         << "\ntemperature = 320.0\n";
+    std::ostringstream injector;
+    injector.precision(17);
+    injector << "[[particles.injectors]]\nname = \"nozzle\"\npoint = " << vector3(0.031, 0.047, 0.023) << "\nrate = " << rate
+             << "\nspeed = 12.0\ndirection = " << vector3(1.0, 0.3, 0.2) << "\ncone_angle = 25.0\n";
+    return box(0.1, 8,
+               "[\"5 * sin(2 * pi * x / 0.1) * cos(2 * pi * y / 0.1)\", \"-5 * cos(2 * pi * x / 0.1) * sin(2 * pi * y / "
+               "0.1)\"" + std::string(N_DIM == 3 ? ", \"0.0\"]" : "]"),
+               run(n_steps, 5e-6), keys.str(), "", "1000 + 400 * sin(2 * pi * x / 0.1)") +
+           injector.str();
+}
+
+} // namespace
+
+TEST(DropletTest, InjectedDropletsCarryTheLiquidStateOfASeedOfTheirDiameter) {
+    // A droplet released by an injector where a seed of the same diameter starts is that seed, bit for bit, at its
+    // velocity or the gas's, as both evaporate; another temperature is the injected droplet's own
+    const double d0 = 30e-6, m0 = RHO_L * PI / 6.0 * d0 * d0 * d0;
+    const std::array<double, 3> p = {0.031, 0.047, 0.023};
+    for (const bool at_gas : {false, true}) {
+        const std::string twin = "[[particles.injectors]]\nname = \"twin\"\npoint = " + vector3(p[0], p[1], p[2]) +
+                                 "\ncount = 1\n" + (at_gas ? "" : "velocity = " + vector3(9.0, -4.0, 2.0) + "\n");
+        const std::string cold = "[[particles.injectors]]\nname = \"cold\"\npoint = " + vector3(0.07, 0.05, 0.025) +
+                                 "\ncount = 1\nvelocity = " + vector3(0.0, 0.0, 0.0) + "\ntemperature = 290.0\n";
+        for (const uint32_t n_steps : {1u, 60u}) {
+            std::string input = seed_and_injectors(d0, p, at_gas, twin + cold);
+            input.replace(input.find("n_steps = 60"), 12, "n_steps = " + std::to_string(n_steps));
+            Solver solver;
+            solver.set_distributed(false);
+            solver.init(parse_toml(input));
+            solver.run();
+            const std::vector<particles::Record> records = solver.get_particles()->gather();
+            ASSERT_EQ(records.size(), 3u) << at_gas;
+            EXPECT_EQ(records[1].x, records[0].x) << at_gas << n_steps;
+            EXPECT_EQ(records[1].v, records[0].v) << at_gas << n_steps;
+            EXPECT_EQ(records[1].T, records[0].T) << at_gas << n_steps;
+            EXPECT_EQ(records[1].m, records[0].m) << at_gas << n_steps;
+            EXPECT_EQ(records[1].d, records[0].d) << at_gas << n_steps;
+            EXPECT_EQ(records[1].w, records[0].w) << at_gas << n_steps;
+            if (n_steps == 1) {
+                // Within a step of 5 us of their start: the seed's velocity or the gas's, and each its temperature
+                const double u = at_gas ? 5.0 * std::sin(2.0 * PI * p[0] / 0.1) * std::cos(2.0 * PI * p[1] / 0.1) : 9.0;
+                EXPECT_NEAR(records[1].v[0], u, 0.3) << at_gas;
+                EXPECT_NEAR(records[0].T, 320.0, 0.5);
+                EXPECT_NEAR(records[2].T, 290.0, 0.5);
+                EXPECT_NEAR(records[2].m, m0, 1e-3 * m0);
+                EXPECT_EQ(records[2].w, 50.0);
+            } else {
+                EXPECT_LT(records[0].m, 0.999 * m0) << at_gas;
+            }
+        }
+    }
+}
+
+TEST(DropletTest, PointSprayConservesGasAndLiquidMassBitwiseOnAnyRankCount) {
+    // Droplets enter at the nozzle all run long and evaporate in the hot gas, the first entirely: the gas's mass and
+    // vapor and the droplets' liquid grow by the liquid injected, to round-off, on any rank count bit for bit
+    const double d0 = 8e-6, rate = 3e5;
+    const uint32_t n_steps = 140;
+    const std::string input = spray(d0, rate, n_steps);
+    const double m0 = RHO_L * PI / 6.0 * d0 * d0 * d0;
+    Solver serial;
+    serial.set_distributed(false);
+    serial.init(parse_toml(input));
+    EXPECT_EQ(serial.get_particles()->count(), 0u);
+    const auto before = totals(serial);
+    serial.run();
+    const auto after = totals(serial);
+    const uint64_t evaporated = serial.get_particles()->evaporated();
+    const uint64_t injected = serial.get_particles()->count() + evaporated;
+    EXPECT_GT(evaporated, 0u);
+    EXPECT_GT(serial.get_particles()->count(), 0u);
+    EXPECT_NEAR(static_cast<double>(injected), rate * n_steps * 5e-6, 1.0);
+    const double liquid = static_cast<double>(injected) * WEIGHT * m0;
+    if constexpr (sizeof(rtype) == sizeof(double)) {
+        EXPECT_NEAR(after[0] - before[0], liquid, 1e-13 * before[0]);
+        EXPECT_NEAR(after[1] - before[1], liquid, 1e-13 * before[0]);
+    }
+    // The vapor the droplets gave the gas
+    double carried = 0.0;
+    const std::vector<particles::Record> expected = serial.get_particles()->gather();
+    for (const auto & r : expected) carried += WEIGHT * r.m;
+    EXPECT_GT(after[1] - carried - before[1], 0.1 * liquid);
+    auto check = [&](const Solver & s) {
+        const std::vector<particles::Record> records = s.get_particles()->gather();
+        ASSERT_EQ(records.size(), expected.size());
+        for (size_t k = 0; k < records.size(); k++) {
+            EXPECT_EQ(records[k].id, expected[k].id) << "droplet " << k;
+            EXPECT_EQ(records[k].x, expected[k].x) << "droplet " << k;
+            EXPECT_EQ(records[k].v, expected[k].v) << "droplet " << k;
+            EXPECT_EQ(records[k].T, expected[k].T) << "droplet " << k;
+            EXPECT_EQ(records[k].m, expected[k].m) << "droplet " << k;
+        }
+        EXPECT_EQ(s.get_particles()->evaporated(), evaporated);
+    };
+    if (comm::size() == 1) {
+        expect_matches_serial_with_and_without_step_graphs(input, check);
+    } else {
+        expect_matches_serial(input, check);
+    }
+}
+
 TEST(DropletTest, FlashingDropletsAreBitwiseIndependentOfRanksAndStepGraphs) {
     // Released 80 K above the boiling temperature, the droplets flash-boil, the small ones away within the run
     const std::string input = thrown(12e-6, 120, "deposition_width = 0.02\n", 453.15);
@@ -829,17 +958,14 @@ TEST(DropletTest, UnsupportedInputIsRefusedNamingTheKey) {
     expect_error(replaced("specific_heat = 4216.0", "specific_heat = 42160.0"), "particles.liquid.specific_heat");
     expect_error(replaced("critical_temperature = 647.1", "critical_temperature = 350"), "particles.liquid.critical_temperature");
     expect_error(replaced("latent_heat = 2257000.0", "antoine = [1.0, 2.0]\nlatent_heat = 2257000.0"), "particles.liquid.antoine");
-    // Refused as droplets' injectors, not for the keys of one (a temperature is for heated solid particles)
-    try {
-        Solver solver;
-        solver.set_distributed(false);
-        solver.init(parse_toml(good + "[[particles.injectors]]\nname = \"cold\"\npoint = " + vector3(0.7, 0.5, 0.25) +
-                               "\ncount = 1\ntemperature = 275.0\n"));
-        ADD_FAILURE() << "no error for particles.injectors";
-    } catch (const InputError & e) {
-        EXPECT_NE(std::string(e.what()).find("particles.injectors: are not available for droplets"), std::string::npos)
-            << e.what();
-    }
+    // An injector's droplets below the liquid's critical temperature, as the seeds
+    expect_error(good + "[[particles.injectors]]\nname = \"hot\"\npoint = " + vector3(0.7, 0.5, 0.25) +
+                     "\ncount = 1\ntemperature = 700.0\n",
+                 "particles.injectors[0].temperature");
+    // whose mean mass, for mass_flow, is that of a temperature that is a number
+    expect_error(good + "[[particles.injectors]]\nname = \"warm\"\npoint = " + vector3(0.7, 0.5, 0.25) +
+                     "\nmass_flow = 1e-6\ntemperature = \"300 + 10 * t\"\n",
+                 "particles.injectors[0].mass_flow");
     std::string no_liquid = good;
     no_liquid.erase(no_liquid.find("[particles.liquid]"));
     expect_error(no_liquid, "particles.liquid");
