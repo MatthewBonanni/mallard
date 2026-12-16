@@ -24,7 +24,8 @@ TFLES needs the flame on the mesh. Tabulated chemistry replaces the species by a
 few transported control variables (mixture fraction, its variance, a progress
 variable, an enthalpy defect) and looks everything else up in a table computed
 beforehand from laminar flames, so that large reacting LES costs little more
-than non-reacting LES.
+than non-reacting LES. The equations as built are in the theory manual,
+[Tabulated chemistry: flamelet/progress variable](../theory/flamelet.md).
 
 ## Goals
 
