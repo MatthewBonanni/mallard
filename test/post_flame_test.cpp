@@ -148,6 +148,9 @@ json::Value measure(std::vector<std::string> words) {
     return json::parse(comm::broadcast(report));
 }
 
+// Relative tolerance of quantities that are exact up to the build's rounding (the mesh is stored in rtype)
+const double EXACT = std::max(1e-10, 64 * static_cast<double>(std::numeric_limits<rtype>::epsilon()));
+
 double number(const json::Value & v, const char * key) {
     const json::Value * x = v.find(key);
     EXPECT_NE(x, nullptr) << key;
@@ -223,13 +226,10 @@ TEST(PostFlameTest, ConsumptionSpeedBurnsTheFuelTheStripLoses) {
     const double side = 10 * LENGTH / 60;
     const double cross = N_DIM == 3 ? side * side : side;
     for (const json::Value & row : f.find("snapshots")->array) {
-        EXPECT_NEAR(number(row, "A_F"), cross, 1e-10 * cross);
-        EXPECT_NEAR(number(row, "A_P"), cross, 1e-10 * cross);
+        EXPECT_NEAR(number(row, "A_F"), cross, EXACT * cross);
+        EXPECT_NEAR(number(row, "A_P"), cross, EXACT * cross);
     }
 }
-
-// Relative tolerance of quantities that are exact up to the build's rounding (the mesh is stored in rtype)
-const double EXACT = std::max(1e-10, 64 * static_cast<double>(std::numeric_limits<rtype>::epsilon()));
 
 TEST(PostFlameTest, PositionAndThicknessOfAResolvedTanhProfileAreItsCenterAndTwiceItsWidth) {
     // T = T_u + (T_b - T_u) (1 + tanh((x - X_0) / W)) / 2: midway at X_0, (T_b - T_u) / max dT/dx = 2 W

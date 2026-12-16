@@ -2146,6 +2146,8 @@ SurfaceMesh surface_mesh(const Input & input) {
     distributed.distribute(partition_multijagged(distributed, comm::size()));
     out.mesh = std::move(distributed).build_local_mesh(remap::halo_layers(1), *out.dist);
     if (find_value_or<bool>(input, "physics", "axisymmetric", false)) out.mesh->make_axisymmetric();
+    // build_local_mesh fills the host views alone: field_levels reads the centroids and shifts on the device
+    out.mesh->copy_host_to_device();
     out.layout = std::make_unique<node_projection::Layout>(*out.mesh, 1, comm::size() > 1 ? out.dist.get() : nullptr,
                                                            false);
     return out;
