@@ -3,8 +3,8 @@
  * @author Matthew Bonanni (mbonanni001@gmail.com)
  * @brief Evaporating droplets of one liquid in a gas mixture: the liquid's
  *        properties, the gas film at the surface, the d^2-law and
- *        Abramzon-Sirignano evaporation rates, and the droplet's rates of
- *        mass, momentum and energy. Design: docs/design/particles.md.
+ *        Abramzon-Sirignano evaporation rates, flash boiling of superheated
+ *        droplets, and the droplet's rates of mass, momentum and energy. Design: docs/design/particles.md.
  * @version 0.1
  * @date 2026-11-21
  *
@@ -28,6 +28,19 @@ namespace particles {
 
 /** @brief Evaporation model: the classical d^2 law, or Abramzon and Sirignano's film model. */
 enum class Evaporation : uint8_t { D2_LAW, ABRAMZON_SIRIGNANO };
+
+/** @brief Flash boiling of superheated droplets: none, or Adachi et al.'s heat transfer to the bubbles inside. */
+enum class FlashBoiling : uint8_t { NONE, ADACHI };
+
+/**
+ * @brief Adachi et al.'s (1997) coefficient of the heat transfer (W/m^2/K) from a liquid superheated by dT (K) to
+ *        the vapor bubbles nucleating inside it: 760 dT^0.26, 27 dT^2.33 and 13800 dT^0.39 below 5 K, from 5 to
+ *        25 K and above, joined where the branches cross (5.01 and 24.9 K) so that it is continuous in dT.
+ */
+KOKKOS_INLINE_FUNCTION double flash_coefficient(const double dT) {
+    return Kokkos::fmax(760.0 * Kokkos::pow(dT, 0.26),
+                        Kokkos::fmin(27.0 * Kokkos::pow(dT, 2.33), 13800.0 * Kokkos::pow(dT, 0.39)));
+}
 
 /**
  * @brief A liquid of one component whose vapor is a species of the mechanism.
@@ -215,12 +228,15 @@ struct Transfer {
  * liquid. T_s is the droplet's temperature up to the boiling temperature at
  * the gas pressure; above it the droplet boils: the heat it receives
  * evaporates it, and its superheat relaxes to the boiling temperature at its
- * heating rate.
+ * heating rate and, with flash boiling, through the heat flux
+ * flash_coefficient(T_p - T_b) (T_p - T_b) over its surface to the bubbles
+ * nucleating inside it.
  */
 struct Droplet {
     Solid motion;  // density of the liquid, drag, gravity and forces; per-droplet diameter
     Liquid liquid;
     Evaporation model = Evaporation::ABRAMZON_SIRIGNANO;
+    FlashBoiling flash = FlashBoiling::ADACHI;
     Mixture gas;
     double minimum_mass = 0.0;  // below it a droplet is inert until it is removed after the step
 
@@ -294,7 +310,8 @@ struct Droplet {
      *        in gas W with gradients G and mass fractions Y.
      * @param work n_species values of work memory.
      */
-    KOKKOS_INLINE_FUNCTION Transfer transfer(const rtype * W, const rtype * G, const rtype * Y, const rtype * v,
+    KOKKOS_INLINE_FUNCTION Transfer transfer(const rtype * W, const rtype * G, const rtype * Y, const rtype * x,
+                                             const rtype * v,
                                              const double Tp, const double M, double * work) const {
         const double pi = Kokkos::numbers::pi_v<double>;
         const double rho = static_cast<double>(W[0]), p = static_cast<double>(W[N_DIM + 1]);
@@ -341,7 +358,7 @@ struct Droplet {
         const double cp_gas = gas.thermo.cp_mass(t.T_gas, y_gas);
         Solid moving = motion;
         moving.density = static_cast<rtype>(rho_l);
-        const Solid::Response r = moving.motion(W, G, v, static_cast<rtype>(Tp), static_cast<rtype>(t.T_gas),
+        const Solid::Response r = moving.motion(W, G, x, v, static_cast<rtype>(Tp), static_cast<rtype>(t.T_gas),
                                          static_cast<rtype>(mu_f), static_cast<rtype>(k_f),
                                          static_cast<rtype>(cp_gas / (cp_gas - R_gas)),
                                          static_cast<rtype>(d));
@@ -355,10 +372,14 @@ struct Droplet {
         const double dT = t.T_gas - Ts;
         double Nu = Nu0, G_T = 1.0;
         if (saturated) {
-            // Boiling: the heat received evaporates the droplet, and its superheat relaxes at its heating rate
+            // Boiling: the heat received evaporates the droplet, and its superheat relaxes at its heating rate,
+            // and by flash boiling through the heat it gives the bubbles inside it
             t.Q = pi * d * k_f * Nu0 * dT;
             t.heat_up = rho_l * c_l * d * d / (6.0 * k_f * Nu0);
-            const double superheat = M * c_l * (Tp - Ts) / t.heat_up;
+            double superheat = M * c_l * (Tp - Ts) / t.heat_up;
+            if (flash == FlashBoiling::ADACHI && Tp > T_boil) {
+                superheat += pi * d * d * flash_coefficient(Tp - T_boil) * (Tp - T_boil);
+            }
             t.mdot = Kokkos::fmax(t.Q + superheat, 0.0) / t.latent;
             return t;
         }
@@ -397,7 +418,7 @@ struct Droplet {
      *        evaporates at that rate, at its temperature.
      * @param work n_species values of work memory.
      */
-    KOKKOS_INLINE_FUNCTION void rates(const rtype * W, const rtype * G, const rtype * Y, const rtype * y,
+    KOKKOS_INLINE_FUNCTION void rates(const rtype * W, const rtype * G, const rtype * Y, const rtype * x, const rtype * y,
                                       const rtype dt, const bool first, rtype * start, rtype * rate,
                                       double * work) const {
         const double M = static_cast<double>(y[MASS]);
@@ -417,7 +438,7 @@ struct Droplet {
         const double cp = liquid.specific_heat_at(Tp);
         // Properties of a droplet driven past its critical temperature are those at it
         const double T_eval = Kokkos::fmin(Tp, liquid.critical_temperature);
-        const Transfer t = transfer(W, G, Y, v, T_eval, M, work);
+        const Transfer t = transfer(W, G, Y, x, v, T_eval, M, work);
         if (first) {
             FOR_I_DIM {
                 start[V + i] = v[i];
@@ -432,7 +453,7 @@ struct Droplet {
             const double f0 = heating(t, M, static_cast<double>(dt)) / (M * cp);
             double tau_T = 0.0;
             const double delta = 1e-6 * T_eval;
-            const Transfer cooler = transfer(W, G, Y, v, T_eval - delta, M, work);
+            const Transfer cooler = transfer(W, G, Y, x, v, T_eval - delta, M, work);
             const double f1 = heating(cooler, M, static_cast<double>(dt)) / (M * liquid.specific_heat_at(T_eval - delta));
             const double J = (f0 - f1) / delta;
             if (J < 0.0) tau_T = -1.0 / J;
@@ -503,15 +524,23 @@ struct Droplet {
      *        gravity's, and energy (from the gas's reference: E + M h_l(T_b)) less gravity's work. The vapor's
      *        mass is out[0].
      */
-    KOKKOS_INLINE_FUNCTION void exchange(const rtype * y, const rtype * rate, rtype * out) const {
+    KOKKOS_INLINE_FUNCTION void exchange(const rtype * x, const rtype * y, const rtype * rate, rtype * out) const {
         const double M = static_cast<double>(y[MASS]);
         const double dM = static_cast<double>(rate[N_DIM + MASS]);
         double gravity_work = 0.0;
+        rtype g[N_DIM];
+        FOR_I_DIM g[i] = motion.gravity[i];
+        if (motion.frame.on) {
+            rtype v[N_DIM], b[N_DIM];
+            velocity(y, v);
+            motion.apparent(x, v, b);
+            FOR_I_DIM g[i] += b[i];
+        }
         out[0] = static_cast<rtype>(-dM);
         FOR_I_DIM {
             out[1 + i] = static_cast<rtype>(-(static_cast<double>(rate[N_DIM + MOMENTUM + i]) -
-                                              M * static_cast<double>(motion.gravity[i])));
-            gravity_work += static_cast<double>(motion.gravity[i]) * static_cast<double>(y[MOMENTUM + i]);
+                                              M * static_cast<double>(g[i])));
+            gravity_work += static_cast<double>(g[i]) * static_cast<double>(y[MOMENTUM + i]);
         }
         out[N_DIM + 1] = static_cast<rtype>(-(static_cast<double>(rate[N_DIM + ENERGY]) + dM * liquid.h_ref - gravity_work));
     }

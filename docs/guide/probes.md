@@ -39,8 +39,8 @@ interval = 10
 [`pulsed_jet`](https://matthewbonanni.github.io/mallard/docs/examples/#pulsed-jet),
 [`source_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#source-regions),
 [`moving_heaters`](https://matthewbonanni.github.io/mallard/docs/examples/#moving-heaters),
-[`hot_gas_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#hot-gas-regions),
-[`cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#cylinder)
+[`cad_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#cad-regions),
+[`hot_gas_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#hot-gas-regions)
 and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 ```toml
@@ -359,6 +359,50 @@ wall keeps its ends.
 ![Volume fractions of a disk partly outside a square triangle mesh, its part outside the domain hatched, under the warning the run prints with the share outside](../images/guide/region-outside-light.svg#gh-light-mode-only)
 ![Volume fractions of a disk partly outside a square triangle mesh, its part outside the domain hatched, under the warning the run prints with the share outside](../images/guide/region-outside-dark.svg#gh-dark-mode-only)
 
+### Moving probes
+
+```toml
+# A rake of points carried at 3 m/s, and a line turning about its middle
+[[probes]]
+name = "rake"
+type = "points"
+points = [[0.1, 0.2], [0.1, 0.3], [0.1, 0.4]]
+translate = ["3 * t", 0]
+fields = ["U", "T"]
+sampling = "point"
+
+[[probes]]
+name = "blade"
+start = [0.3, 0.5]
+end = [0.7, 0.5]
+n_points = 41
+rotate = "360 * 50 * t"      # degrees: 50 turns per second
+pivot = [0.5, 0.5]
+fields = ["P"]
+reductions = ["mean"]
+```
+
+The `translate` components and the `rotate` angle (3D: `rotate.angle`) of
+`point`, `points`, `line`, `polyline`, `circle`, `arc` and `curve` probes may
+be expressions of `t`, the time in seconds: the probe moves rigidly. Mallard
+places it where it is at `t = 0` at setup, and at each of its writes moves its
+samples where they are then and finds their cells again, searching a tree of
+the cells' boxes built once at setup. Nothing happens between writes, so a
+moving probe costs no more per step than a fixed one; its writes stop a step
+queue (`[run] step_queue`).
+
+- The samples file gives each sample's coordinates at the write; a sample
+  keeps its index (`point`) while it moves.
+- A sample outside the domain at a write, where a fixed probe would be an
+  error or clipped, is `NaN` in the samples file and left out of the
+  reductions: the measure column (`COUNT`, `LENGTH`) is that of the samples
+  inside then. Samples come back as the probe reenters.
+- `average = true`, formats other than CSV, `continuity = "C0"`, `spectra`,
+  `n_points = "cells"`, moving cut planes and surfaces, and `[[write_data]]`
+  snapshots of moving probe types are errors for now
+  ([#747](https://github.com/MatthewBonanni/mallard/issues/747)). Surfaces
+  and filled regions that move are [moving regions](geometry.md#moving-regions).
+
 ### Time averages
 
 `[statistics]` keeps time averages per cell. A probe reads them: `MEAN_P`,
@@ -487,6 +531,7 @@ interval = 10
 *Used in:*
 [`source_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#source-regions),
 [`moving_heaters`](https://matthewbonanni.github.io/mallard/docs/examples/#moving-heaters),
+[`cad_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#cad-regions),
 [`hot_gas_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#hot-gas-regions),
 [`hydrogen_slab`](https://matthewbonanni.github.io/mallard/docs/examples/#hydrogen-slab).
 
@@ -563,7 +608,10 @@ the integrals, the mean that integral over the mean measure in the domain
 means are kept, and written to restart files, for the cells it has covered
 only, so their memory follows the region's sweep, not the mesh. With
 `copies = "each"`, a region with [`repeat`](geometry.md#arrays-of-copies) gives
-one probe per copy, `<name>_copy<k>`, each with its own reductions file.
+one probe per copy, `<name>_copy<k>`, each with its own reductions file. A
+surface, curve or points that moves is extracted by the host where it is at
+each write (and each sample of `average = true`), and averaged per cell it
+crosses, as an isosurface is below; its writes stop a step queue.
 
 **Regions defined by the solution.** A `where` region and an `isosurface`
 ([Regions defined by the solution](geometry.md#regions-defined-by-the-solution))
@@ -656,9 +704,10 @@ Pitfalls:
   include cells the region only touches.
 - Only a surface or a filled region with `n_points` has samples: otherwise
   `type`, `format`, `file` and `samples` do not apply to a region probe.
-- A [moving](geometry.md#moving-regions) region and one
+- A [moving](geometry.md#moving-regions) filled region and one
   [defined by the solution](geometry.md#regions-defined-by-the-solution) take
-  neither `sampling = "point"` nor `n_points`.
+  neither `sampling = "point"` nor `n_points`; a moving surface or curve
+  takes `sampling = "point"` but not `n_points`.
 
 ### Probes of existing output
 
@@ -680,7 +729,16 @@ mallard post extract solut/flow.vtkhdf --times 0.1:0.5 --fields MASS_FLUX --redu
 `--region` takes what a probe's `region` takes: a name of `[regions]` or of
 the mesh (`domain`, a boundary or cell zone), or an inline table, a region or
 a probe type; its files are `probe_extract.csv` and
-`probe_extract_reductions.csv` (`--name` renames them). `--steps`, `--times`,
+`probe_extract_reductions.csv` (`--name` renames them). A boundary zone of
+the input's `[[boundaries]]` is extracted as a [boundary probe](#boundary-data)
+(`boundary = "ZONE"`): one sample per face, the face values the run's
+boundary probes write, with `s` along the wall in 2D, the normals, `AREA` and
+the face quantities, so a wall's distribution comes from any restart file or
+snapshot (`--sampling point` for the reconstruction at the face centroids):
+
+```sh
+mallard post extract solut/restart_000400.restart --region cylinder --fields CP,CF,Y_PLUS --name cylinder
+``` `--steps`, `--times`,
 `--every` and `--latest` choose the snapshots, and `--snapshot vtkhdf`
 also writes the chosen fields (`--fields`, of `--region` if given) as
 `[[write_data]]` would have. Files go to `extract/` (`-o DIR`) under the names

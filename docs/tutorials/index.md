@@ -22,8 +22,10 @@ the commands stay working.
 | 10 | [Laminar airfoil](airfoil.md) | A structured Gmsh C-grid, steady state by time marching, wall forces, Cp and Cf, separation | 15 minutes, one GPU | High-Order CFD Workshop case C1.3 |
 | 11 | [Tracers in a cylinder wake](tracers.md) | Tracers added to a developed flow from its restart file, pathlines and streaklines, quantities along each path, particle probes and crossings, and a residence time | 11 minutes, laptop | The gas velocity at the tracers, and the bubble's length and reverse flow |
 | 12 | [Campaigns](campaigns.md) | A campaign file, a Reynolds sweep run two points at a time and resumed, quantities of interest with confidence intervals in one table, a mesh study with the GCI | 1.5 hours, laptop | Williamson's Strouhal curve |
+| 13 | [Single-droplet evaporation](droplet_evaporation.md) | Lagrangian droplets in a gas mixture, a liquid and its saturation curve, the d² law and the wet-bulb temperature, particle probes, a time step sized by `mallard check` | seconds, laptop | d² law (Cantera) and Ranz & Marshall's experiment |
+| 14 | [Sampling a design space](sampling.md) | Sobol and Latin hypercube designs over two parameters, axes that read each other, a steady-state trigger, quantities from a probe, continuation from the nearest point, the cluster launchers | 2 minutes, laptop | θ-β-M relation |
 
-Tutorials 1 to 5, 7 to 9, 11, and 12 run on a laptop CPU; 8, 9, 11, and 12 follow on from 3. For more cases, the
+Tutorials 1 to 5, 7 to 9, and 11 to 14 run on a laptop CPU; 8, 9, 11, and 12 follow on from 3, and 14 from 2 and 12. For more cases, the
 [examples](https://matthewbonanni.github.io/mallard/docs/examples/) are a catalog of ready-to-run inputs,
 each with what it demonstrates and how long it takes, and the
 [verification and validation](https://matthewbonanni.github.io/mallard/validation/) page shows the accuracy to expect.
@@ -31,7 +33,7 @@ each with what it demonstrates and how long it takes, and the
 The tutorials assume a build of Mallard (see the
 [first simulation](first_simulation.md)), here with MPI for the
 multi-rank runs, and Python 3 with the packages of
-`tutorials/requirements.txt` (numpy, scipy, matplotlib, gmsh, cantera), which
+`tutorials/requirements.txt` (numpy, scipy, matplotlib, h5py, gmsh, cantera), which
 also provide the `gmsh` command, and the [Python package](../guide/python.md) of `tools/`, which reads
 the output through Mallard's own reader: every tutorial's scripts use it, and so can your own analysis.
 The builds below make its library:

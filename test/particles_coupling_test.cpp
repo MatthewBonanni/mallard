@@ -117,6 +117,19 @@ std::array<double, N_DIM + 1> gas_totals(Solver & solver) {
     return total;
 }
 
+/** @brief Every cell's conservative state by global id, on every rank, whatever the partition (collective). */
+std::vector<double> gas_by_cell(Solver & solver) {
+    solver.copy_device_to_host();
+    const Mesh & mesh = *solver.get_mesh();
+    const uint64_t n = solver.is_distributed() ? mesh.n_global_cells : mesh.n_cells;
+    std::vector<double> U(n * N_CONSERVATIVE, 0.0);
+    for (uint32_t c = 0; c < mesh.n_owned(); c++) {
+        FOR_I_CONSERVATIVE U[mesh.h_global_cell(c) * N_CONSERVATIVE + i] = static_cast<double>(solver.h_conservatives(c, i));
+    }
+    if (solver.is_distributed()) comm::allreduce(std::span<double>(U), comm::Op::SUM);
+    return U;
+}
+
 /** @brief The momentum and total energy of the particles, weight m (v, c_p T_p + |v|^2 / 2) (collective). */
 std::array<double, N_DIM + 1> particle_totals(const Solver & solver, double mass, double c_p) {
     std::array<double, N_DIM + 1> total{};
@@ -324,8 +337,8 @@ TEST(ParticleCouplingTest, RestartedCoupledRunContinuesExactly) {
         EXPECT_EQ(records[k].v, expected[k].v) << "particle " << k;
         EXPECT_EQ(records[k].T, expected[k].T) << "particle " << k;
     }
-    const std::array<double, N_DIM + 1> gas = gas_totals(straight), restarted = gas_totals(second);
-    EXPECT_EQ(gas, restarted);
+    // By cell: the restart partitions by its particles
+    EXPECT_EQ(gas_by_cell(straight), gas_by_cell(second));
 }
 
 TEST(ParticleCouplingTest, CheckWarnsWhereThePointParticleModelBreaks) {
@@ -500,6 +513,26 @@ TEST(ParticleCouplingTest, DispersedPhaseFieldsOfAUniformSuspension) {
         EXPECT_NEAR(static_cast<double>(f(c, 2)), 1.0, roundoff(1e-14));
         EXPECT_NEAR(static_cast<double>(f(c, 3)), 0.5, roundoff(1e-14));
         // Drag per volume on the gas: w m (v - u) / tau / V
+        EXPECT_NEAR(static_cast<double>(f(c, N_DIM + 3)), weight * m * (1.0 - 0.2) / tau / V, roundoff(1e-10));
+        EXPECT_NEAR(static_cast<double>(f(c, N_DIM + 4)), weight * m * 0.5 / tau / V, roundoff(1e-10));
+    }
+}
+
+TEST(ParticleCouplingTest, DispersedPhaseSourcesHaveNoHistoryForceBeforeTheFirstStep) {
+    // Before any step the Basset history is empty: the explicit source is the drag alone
+    const uint32_t n = 8;
+    const double tau = 0.1, density = 1000.0, weight = 50.0;
+    const double d = diameter_for(tau, density), m = sphere_mass(density, d), V = cell_volume(n);
+    const std::string input =
+        box(n, strings("0.2", "0.0", "0.0"), run(1, 0.01),
+            sphere(density, tau, weight, "velocity = " + numbers(1.0, 0.5, 0.0) + "\nforces = [\"basset_history\"]\n") +
+                every_cell(n));
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(input));
+    solver.update_particle_fields();
+    const auto f = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), solver.get_particle_fields());
+    for (uint32_t c = 0; c < solver.get_mesh()->n_owned(); c++) {
         EXPECT_NEAR(static_cast<double>(f(c, N_DIM + 3)), weight * m * (1.0 - 0.2) / tau / V, roundoff(1e-10));
         EXPECT_NEAR(static_cast<double>(f(c, N_DIM + 4)), weight * m * 0.5 / tau / V, roundoff(1e-10));
     }

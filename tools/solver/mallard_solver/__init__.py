@@ -51,7 +51,7 @@ def _cuda_driver():
 
 
 def cuda_bin_dir():
-    """The directory of the CUDA solvers of mallard-solver-cuda13 (pip install "mallard-solver[cuda]") when it
+    """The directory of the CUDA solvers of mallard-solver-cuda13 (uv pip install "mallard-solver[cuda]") when it
     is installed and this machine runs them, else None, saying on stderr why when it is installed."""
     try:
         import mallard_cuda

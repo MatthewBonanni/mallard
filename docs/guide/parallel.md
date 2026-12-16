@@ -134,6 +134,17 @@ A volume region's VTU (`region = ...`) likewise holds each rank's own cells of i
 
 Restart files have the same layout whatever the number of ranks, cells in global order, and each rank reads only its cells by global id. A run can therefore restart on a different number of ranks, or serially from a parallel run and vice versa: a run written at step 50 on 3 ranks and continued to step 100 on 2 ranks ends with a restart file identical to that of an uninterrupted serial run.
 
+### Particles
+
+The particles a run starts with weigh the partition: those of a restart file, of a remap's file, or else the seeds (`points` and `[particles.lattice]`). Each counts as `particle_weight` cells (default 0.1, the cost measured on CPUs) in the cell that holds it (for seeds and a remap's particles, the cell whose vertex average is nearest, found before the mesh is distributed), so a dense spray is spread over several ranks instead of crowding the rank whose piece holds the nozzle. Every partitioner takes the weights (`graph` as dKaMinPar's node weights). A cell weighs at most 1/32 of the average rank's weight, which keeps every piece nonempty. Results are bitwise those of an unweighted or serial run, so a restart is a rebalance that changes no bit: checkpoint a spray once it has developed and restart it ([Restarts](#restarts)).
+
+```toml
+[parallel]
+particle_weight = 0.1   # cells' worth of work per particle; 0 weighs cells alone
+```
+
+Runs without particles, and runs whose particles all come from injectors, are partitioned by cells alone: an injector's particles, even those released at once at the start (`count`, `mass`), are placed after the partition. When a run starts with particles, the run report's Mesh section gives the fewest and most on a rank and the work imbalance: the largest over the mean of the ranks' cells plus `particle_weight` per particle (0.1 when it is 0).
+
 ## GPUs and cores
 
 Before Kokkos starts, the ranks of each node find out which of them share a node (`MPI_COMM_TYPE_SHARED`) and give each rank its own GPU among those it can see:

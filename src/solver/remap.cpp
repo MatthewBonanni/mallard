@@ -700,8 +700,17 @@ namespace {
 struct Request {
     std::string file;
     Options options;
+    bool zero_time = false;  // start at step 0 and t = 0, as a new run, instead of at the file's
     Input source_input = Input(Input::table_type{});
 };
+
+/** @brief Whether a restart variable is of the run's history (its averages and maxima) rather than its state. */
+bool history(const std::string & name) {
+    for (const char * prefix : {"MEAN_", "COV_", "PHASE_", "BATCH_"}) {
+        if (name.rfind(prefix, 0) == 0) return true;
+    }
+    return name == "P_MAX";
+}
 
 Request read_request(const Input & input) {
     const Input & init = input.at("initialize");
@@ -714,11 +723,16 @@ Request read_request(const Input & input) {
         throw InputError("initialize.degree must be between 0 and " + std::to_string(MAX_DEGREE) + ".");
     }
     r.options.degree = static_cast<uint8_t>(degree);
+    record_options("initialize.limiter", {"bounds", "none"});
     const std::string limiter = find_value_or<std::string>(init, "limiter", "bounds");
     if (limiter != "bounds" && limiter != "none") {
-        throw InputError("initialize.limiter = \"" + limiter + "\" is not one of: bounds, none.");
+        throw not_accepted(init, "initialize.limiter", limiter, {"bounds", "none"});
     }
     r.options.limit = limiter == "bounds";
+    record_options("initialize.time", {"file", "zero"});
+    const std::string time = find_value_or<std::string>(init, "time", "file");
+    if (time != "file" && time != "zero") throw not_accepted(init, "initialize.time", time, {"file", "zero"});
+    r.zero_time = time == "zero";
     r.source_input.as_table()["mesh"] = init.at("mesh");
     if (init.contains("periodic")) {
         r.source_input.as_table()["periodic"] = init.at("periodic");
@@ -758,6 +772,19 @@ RestartData remap_restart(const Input & input, const Mesh & target, bool axisymm
     if (data.n_cells != n_source) {
         throw InputError("initialize: restart file " + file + " has " + std::to_string(data.n_cells) +
                          " cells, but [initialize.mesh] has " + std::to_string(n_source) + ".");
+    }
+    if (request.zero_time) {
+        RestartData state;
+        state.n_cells = data.n_cells;
+        for (size_t v = 0; v < data.names.size(); v++) {
+            if (history(data.names[v])) continue;
+            state.names.push_back(data.names[v]);
+            state.fields.push_back(std::move(data.fields[v]));
+        }
+        if (const double * pending = data.attribute("CHEMISTRY_PENDING")) {
+            state.attributes.emplace_back("CHEMISTRY_PENDING", *pending);
+        }
+        data = std::move(state);
     }
     std::vector<std::vector<double>> values(data.names.size());
     std::vector<int> groups(data.names.size(), -1);

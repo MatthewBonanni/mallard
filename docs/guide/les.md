@@ -38,10 +38,10 @@ budget = true              # model vs numerical dissipation in integrals.csv
 
 *Used in:*
 [`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
+[`couette_dispersion`](https://matthewbonanni.github.io/mallard/docs/examples/#couette-dispersion),
 [`cbc_les`](https://matthewbonanni.github.io/mallard/docs/examples/#cbc-les),
 [`channel_les`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-les),
-[`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles),
-[`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body)
+[`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles)
 and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 The `les` [preset](numerics.md#presets), second order (MUSCL), is the setup of the `channel_les`
@@ -60,10 +60,10 @@ model = "wale"     # sigma (default in 3D), wale, vreman or smagorinsky
 
 *Used in:*
 [`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
+[`couette_dispersion`](https://matthewbonanni.github.io/mallard/docs/examples/#couette-dispersion),
 [`cbc_les`](https://matthewbonanni.github.io/mallard/docs/examples/#cbc-les),
 [`channel_les`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-les),
-[`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles),
-[`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body)
+[`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles)
 and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 | `model` | Eddy viscosity vanishes for | Use |
@@ -201,6 +201,11 @@ such gases with traces of each other, or keep `dissipation = "riemann"` with an 
 entropy-stable dissipation acts on the cells' values, so it is first order where the sensor fires. On a hydrogen
 shock tube its pressure error is 2.8 times the Riemann solver's, against 1.9 times for `gouasmi` with Riemann
 dissipation.
+
+`[integrals] entropy = true` measures it: `ENTROPY` and `ENTROPY_PRODUCTION`, the entropy the convective fluxes
+of interior faces produce, zero with the entropy-conservative flux alone, positive where the scheme dissipates and
+negative where it adds energy at the grid scale, whatever the flux
+([theory](../theory/fluxes.md#entropy-budget)).
 
 ## Thickened flames: `[les.combustion]`
 

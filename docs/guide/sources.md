@@ -94,23 +94,56 @@ Everything the input says about velocities is relative to the frame:
 - **Initial state:** `[initialize]` gives the relative velocity. Gas at rest
   in the laboratory turns backward in the frame, `u = -Omega x r`.
 - **Walls:** a wall without `u` is at rest in the frame (it turns with it).
-  A wall at rest in the laboratory moves at `u = -Omega x r` relative to the
-  frame; in 2D, with the origin at `(0, 0)`, `u = ["Omega * y", "-Omega * x"]`.
+  A wall at rest in the laboratory, such as a casing around a rotor, takes
+  `frame = "absolute"` and no `u`: it moves at `u = -Omega x r` relative to
+  the frame, which Mallard computes at each face.
   Walls and symmetry planes continue the centrifugal pressure gradient in
   their ghost states, as they do the hydrostatic one under gravity.
-- **Inflow and outflow:** the velocity of `inlet_state`, `farfield` and
-  `dirichlet` conditions is relative, and the stagnation state of
+- **Laboratory velocities:** `frame = "absolute"` on a wall, an
+  `inlet_state` (without `nscbc`) or a `farfield` gives its `u` in the
+  laboratory frame, numbers or expressions alike; each face takes
+  `u - Omega x r`. An axial inflow into a rotor, `u = [0, 0, 20]` in the
+  laboratory, enters the frame with the swirl `-Omega x r`:
+
+    ```toml
+    [[boundaries]]
+    name = "casing"
+    type = "wall_adiabatic"
+    frame = "absolute"            # at rest in the laboratory
+
+    [[boundaries]]
+    name = "inflow"
+    type = "inlet_state"
+    u = [0.0, 0.0, 20.0]          # laboratory velocity
+    p = 101325.0
+    T = 300.0
+    frame = "absolute"
+    ```
+
+- **Inflow and outflow:** without `frame`, the velocity of `inlet_state`,
+  `farfield` and `dirichlet` conditions is relative, and the stagnation state of
   `inlet_stagnation` is the relative one, `p0 = p + rho |u|^2 / 2` at low
   Mach numbers. The pressure of `outlet_pressure` is static and the same in
   every frame; an outlet spanning several radii sees the centrifugal pressure
   rise across it, so give its pressure as an expression of position (for a
   uniform density, `p = "p0 + 0.5 * rho0 * Omega^2 * (x^2 + y^2)"`).
+- **Particles:** positions and velocities are relative to the frame too
+  (`velocity` of `[particles]` and of injectors). Solid particles and
+  droplets feel the Coriolis acceleration `-2 Omega x v` (with their added
+  mass) and the centrifugal one, which acts on them as gravity does,
+  buoyancy and added mass included; with two-way coupling the gas receives
+  neither, as it does not receive gravity. Tracers follow the relative gas
+  velocity.
 - **Output:** `U`, `MACH`, `P0` and the other velocity fields are relative.
-  The absolute velocity is `U + Omega x r`.
+  The derived fields `U_ABS_X`, `U_ABS_Y` (and `U_ABS_Z` in 3D) are the
+  absolute velocity `U + Omega x r`, and `ROTHALPY` the rothalpy below
+  ([derived fields](output.md#derived-fields); `mallard post derive` writes
+  them afterwards too).
 
 In steady inviscid adiabatic flow the rothalpy
-`h + |u|^2 / 2 - |Omega x r|^2 / 2` is constant along the relative
-streamlines, the quantity a rotor conserves in place of the total enthalpy.
+`h + |u|^2 / 2 - |Omega x r|^2 / 2` (output field `ROTHALPY`) is constant
+along the relative streamlines, the quantity a rotor conserves in place of
+the total enthalpy.
 
 The circular Couette flow of the `taylor_couette_rotating` example, solved in
 the frame of the inner cylinder and in the laboratory frame, reaches the
@@ -128,10 +161,16 @@ Pitfalls:
   limits the step).
 - Gas of uniform density at rest in the frame stays at rest to round-off with
   TENO on quadrilaterals and hexahedra between walls and symmetry planes; on
-  other cells, with MUSCL, and where the density varies over a cell, the
-  equilibrium holds to the truncation error.
-- Not available with `[particles]` or in axisymmetric runs. With rotational
-  periodicity, the periodic rotation must be about the frame's axis.
+  other cells and with MUSCL the equilibrium holds to the truncation error.
+  Where the density varies over a cell, TENO integrates the centrifugal force
+  and its work over the cell's polynomial, to the reconstruction's order;
+  MUSCL, gas mixtures and cells TENO finds troubled take the centroid's
+  value, which is second order
+  ([theory](../theory/boundaries_sources.md#rotating-frame)).
+- Not available in axisymmetric runs. With rotational
+  periodicity, the periodic rotation must be about the frame's axis: the
+  setup checks that every rotational `[[periodic]]` pair turns about it
+  (parallel axes, and the frame's origin on the pair's axis).
 
 ## `[[sources]]`
 
@@ -224,6 +263,53 @@ region = {type = "sphere", center = [0, 0, 0], radius = 2e-3, edge = 5e-4}
 ```
 
 In 2D totals are per unit depth, in axisymmetric runs per radian.
+
+### Moving heat sources
+
+A laser, a spark carried by the flow, or a torch sweeping a surface is a
+source whose position moves with time. Write it as an expression of `x`, `y`,
+`z`, and `t`: the expression is evaluated on the device at every stage, so the
+source follows any path, and a captured step (CUDA graphs) follows it too. A
+Gaussian beam of power `P` per unit depth (2D) moving at speed `v` along `y`:
+
+```toml
+# examples/moving_heat_source: 6 kW/m in a Gaussian of radius 0.15 mm, centered
+# at x = 0.8 mm and moving up at 25 m/s
+[[sources]]
+name = "laser"
+rhoE = """\
+    var r := 1.5e-4; var yc := -4e-4 + 25 * t; \
+    6e3 / (pi * r^2) * exp(-((x - 8e-4)^2 + (y - yc)^2) / r^2)"""
+```
+
+Any path works the same way: an arc (`xc := x0 + R cos(w t)`,
+`yc := y0 + R sin(w t)`), a raster scan (`floor` and `%` of `t`), or a helix
+in 3D with `z`. The beam above integrates to `P` wherever its center is at
+least `2 r` from the boundaries. A moving region with `total = true`
+([moving regions](geometry.md#moving-regions)) gives instead a sharp-edged
+spot whose integral is exact on any mesh.
+
+![A Gaussian beam sweeping up through H2/air at 25 m/s: the temperature and the flame front at four times, the time each point of the path ignites against the beam's passage, and the consumption speed of the flame it leaves against Cantera's laminar flame speed](../images/guide/moving_heat_source-light.svg#gh-light-mode-only)
+![A Gaussian beam sweeping up through H2/air at 25 m/s: the temperature and the flame front at four times, the time each point of the path ignites against the beam's passage, and the consumption speed of the flame it leaves against Cantera's laminar flame speed](../images/guide/moving_heat_source-dark.svg#gh-dark-mode-only)
+
+In `examples/moving_heat_source` the beam ignites stoichiometric H2/air at
+1 atm along its path: every point burns within 11 us of the beam's center
+passing it, and the flame it leaves runs on alone at a consumption speed 1.3%
+above Cantera's 2.331 m/s, on 2,257 cells in 8 minutes on 2 CPU threads
+(`check_ignition.py` checks the run).
+
+Pitfalls:
+
+- Resolve the beam: a radius of at least 3 cells. A narrower Gaussian falls
+  between the cell centroids, where the expression is sampled, and the energy
+  deposited depends on where its center is.
+- The energy goes into the gas at whatever density it has, so gas that expands
+  as it heats takes more energy per unit mass. In the example 6 kW/m ignites
+  the mixture at about 2,400 K, 8 kW/m overheats it to 3,300 K under the beam
+  (and the time step falls by a third), and 4 kW/m heats it to 1,270 K without
+  igniting it.
+- The pressure waves of the heating need a way out: a characteristic
+  (`nscbc`) outlet lets them leave instead of ringing in a closed domain.
 
 ### Sources of the solution
 

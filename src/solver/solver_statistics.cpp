@@ -202,6 +202,7 @@ void Solver::update_derived_fields() {
                            .gamma = physics.get_gamma(),
                            .radius_coords = axisymmetric ? mesh->cell_coords : Kokkos::View<rtype *[N_DIM]>(),
                            .primitives = primitives};
+    if (frame.on) inputs.coords = mesh->cell_coords;
     if (is_mixture()) {
         inputs.cell_gamma = Kokkos::subview(cell_scalars, Kokkos::ALL(), species_names.size());
         inputs.Y = cell_scalars;
@@ -236,8 +237,8 @@ void Solver::write_integrals() {
 void Solver::write_integral_row(const double * monitored) {
     std::vector<double> values;
     for (size_t i = 0; i < N_FLOW_STATISTICS; i++) values.push_back(double(static_cast<rtype>(monitored[i])));
-    if (integral_monitor.budget) values.insert(values.end(), monitored + N_FLOW_STATISTICS + 2,
-                                               monitored + N_FLOW_STATISTICS + 2 + N_BUDGET);
+    const size_t n_rates = (integral_monitor.budget ? N_BUDGET : 0) + (integral_monitor.entropy ? N_ENTROPY : 0);
+    values.insert(values.end(), monitored + N_FLOW_STATISTICS + 2, monitored + N_FLOW_STATISTICS + 2 + n_rates);
     if (les_on && les.dynamic) values.push_back(double(static_cast<rtype>(monitored[N_FLOW_STATISTICS])));
     if (dynamic_efficiency()) values.push_back(monitored[N_FLOW_STATISTICS + 1]);
     const auto columns = integral_columns();

@@ -304,8 +304,8 @@ class FaceReconstruction {
         }
 
         /**
-         * @brief As point_values for output (select_troubled), with the gradients
-         *        of W at the points from the derivatives of the same polynomials:
+         * @brief As point_values (for output by default, select_troubled), with the
+         *        gradients of W at the points from the derivatives of the same polynomials:
          *        where point_values writes out(i), also gradients(i) and exact(i) = 1; other
          *        points are left as they are.
          * @return Whether the scheme has such polynomials (nothing written otherwise).
@@ -314,7 +314,8 @@ class FaceReconstruction {
                                      Kokkos::View<uint32_t *> /*cells*/, Kokkos::View<rtype *[N_DIM]> /*offsets*/,
                                      Kokkos::View<rtype *[N_CONSERVATIVE]> /*out*/,
                                      Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> /*gradients*/,
-                                     Kokkos::View<uint8_t *> /*exact*/, bool /*by_cell*/) {
+                                     Kokkos::View<uint8_t *> /*exact*/, bool /*by_cell*/,
+                                     bool /*select_troubled*/ = true) {
             return false;
         }
 
@@ -586,7 +587,7 @@ class TENO : public FaceReconstruction {
         bool point_gradients(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<uint32_t *> cells,
                              Kokkos::View<rtype *[N_DIM]> offsets, Kokkos::View<rtype *[N_CONSERVATIVE]> out,
                              Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients,
-                             Kokkos::View<uint8_t *> exact, bool by_cell) override;
+                             Kokkos::View<uint8_t *> exact, bool by_cell, bool select_troubled = true) override;
 
         uint8_t degree = 4;
         uint8_t n_dof_large = 0;
@@ -669,6 +670,14 @@ class TENO : public FaceReconstruction {
         // polynomials of the cells it finds smooth at their face points, and marks the sides of the troubled
         // cells and of those whose face values fall back to the cell mean (inadmissible at a face point)
         FacePointGradients face_point_gradients;
+        // When allocated (cell, v, d), cells [0, extent(0)), the smooth passes of the conservative variables also
+        // write there the first moments, mean of (U_v - avg U_v) (x - x_c)_d, of the density and momentum (v <=
+        // N_DIM) of their cells' central polynomials, and NaN at (0, 0) for the troubled cells and those whose face
+        // values fall back to the cell mean
+        Kokkos::View<rtype *[N_DIM + 1][N_DIM]> first_moments;
+        // With first_moments (cell, l, d): mean of xi^a_l xi_d - mean of xi^a_l mean of xi_d over the cell, xi =
+        // (x - x_c) / scale, for the monomials a_l of the central polynomials
+        Kokkos::View<rtype ***> first_moment_geometry;
         // With face_point_gradients: the wall fits that replace the central polynomials' point gradients and values
         // of the cells whose stencils mirror cells across a wall, and (face) 1 on the wall faces of their cells
         teno::WallFits wall_fits;

@@ -314,7 +314,7 @@ struct InjectorSpec {
     Site site = Site::POINT;
     uint8_t dimension = 0;     // of its simplices: 0 a point, N_DIM - 1 faces, N_DIM cells
     bool reject = false;       // points outside its region's shapes are drawn again
-    bool along_normal = false; // the direction is the zone's inward normal at each face
+    bool along_normal = false; // the direction is the zone's inward normal where each particle enters
     bool gas_velocity = false;     // solid particles start at the gas velocity where they enter
     bool gas_temperature = false;  // and at the gas temperature (with heat transfer)
     double rate = 0.0;         // parcels per second
@@ -329,6 +329,7 @@ struct InjectorSpec {
     double rate_scale = 1.0;  // parcels per unit of the rate's expression (mass_flow: 1 / (weight m))
     Law law = Law::TABLE;     // a size distribution of expressions, in place of the table
     bool by_mass = false;     // and its basis
+    bool dispersed = false;     // subgrid_dispersion
     bool by_mass_flux = false;  // weighting = "mass_flux": its faces by the gas's inflow through them
     uint32_t flux_first = 0;    // its first entry in Injectors::flux_entries
 };
@@ -343,6 +344,39 @@ enum Draw : uint32_t { ENTRY = 0, DIAMETER = 1, CONE_POLAR = 2, CONE_AZIMUTH = 3
 
 /** @brief Attempts at a point inside an injector's region before the last one is kept. */
 inline constexpr uint32_t MAX_ATTEMPTS = 1024;
+
+/** @brief The largest degree of the Chebyshev interpolants of curved faces. */
+inline constexpr uint32_t CURVE_MAX_DEGREE = N_DIM == 2 ? 64 : 32;
+
+/**
+ * @brief The point x of a curved face at t in [-1, 1]^(N_DIM - 1) and its area vector m (dx/dt turned clockwise
+ *        in 2D, dx/dt0 x dx/dt1 in 3D), from the Chebyshev interpolants of degree p of both, of coefficients c
+ *        ((k0 (p + 1) + k1) 2 N_DIM + j, j < N_DIM of x then of m; 2D: k 2 N_DIM + j). Returns |m|, the area element.
+ */
+KOKKOS_INLINE_FUNCTION double chebyshev_map(const double * c, const uint32_t p, const double * t, double * x,
+                                            double * m) {
+    double T[2][CURVE_MAX_DEGREE + 1] = {};
+    for (uint32_t a = 0; a + 1 < N_DIM; a++) {
+        T[a][0] = 1.0;
+        T[a][1] = t[a];
+        for (uint32_t k = 1; k < p; k++) T[a][k + 1] = 2.0 * t[a] * T[a][k] - T[a][k - 1];
+    }
+    const uint32_t n1 = N_DIM == 3 ? p + 1 : 1;
+    FOR_I_DIM x[i] = m[i] = 0.0;
+    for (uint32_t k0 = 0; k0 <= p; k0++) {
+        for (uint32_t k1 = 0; k1 < n1; k1++) {
+            const double b = T[0][k0] * (N_DIM == 3 ? T[1][k1] : 1.0);
+            const double * ck = c + 2 * N_DIM * (k0 * n1 + k1);
+            FOR_I_DIM {
+                x[i] += ck[i] * b;
+                m[i] += ck[N_DIM + i] * b;
+            }
+        }
+    }
+    double area = 0.0;
+    FOR_I_DIM area += m[i] * m[i];
+    return Kokkos::sqrt(area);
+}
 
 /**
  * @brief The injectors' geometry and constants on the device, by value in
@@ -364,6 +398,11 @@ struct Sampler {
     Kokkos::View<const double *> simplex_cdf;      // (simplex): cumulative measure within its element
     Kokkos::View<const double *[4][N_DIM]> vertices;  // (simplex, vertex, axis)
     Kokkos::View<const double *[N_DIM]> inside_of;    // (local element): a point in the region (rejection)
+    Kokkos::View<const int32_t *> curve_of;           // (local element): its curved face, or -1
+    Kokkos::View<const uint32_t *> curve_degree;      // (curved face): of its map's Chebyshev interpolant
+    Kokkos::View<const uint32_t *> curve_offsets;     // (curved face): its first coefficient
+    Kokkos::View<const double *> curve_coefficients;  // the interpolants' coefficients (chebyshev_map)
+    Kokkos::View<const double *> curve_peak;          // (curved face): a bound of its area element
     Kokkos::View<const double *> size_log_d, size_cdf;
     kexpr::ProgramTable<> programs;          // the settings that are expressions
     Kokkos::View<uint64_t> fault;            // 1 + injector * N_SETTINGS + setting of the first invalid value, or 0
@@ -447,8 +486,28 @@ struct Sampler {
         }
     }
 
-    /** @brief The position, in local element e, of the particle of injector j with numbers r. */
-    KOKKOS_INLINE_FUNCTION void place(const uint32_t j, const uint32_t e, const Random & r, double * x) const {
+    /**
+     * @brief The position x, in local element e, of the particle of injector j with numbers r, and the inward unit
+     *        normal there: on a curved face, uniform in its area by rejection, the curve's normal at x.
+     */
+    KOKKOS_INLINE_FUNCTION void place(const uint32_t j, const uint32_t e, const Random & r, double * x,
+                                      double * normal) const {
+        const int32_t c = curve_of(e);
+        FOR_I_DIM normal[i] = static_cast<double>(normal_of(e, i));
+        if (c >= 0) {
+            const double * coefficients = curve_coefficients.data() + curve_offsets(c);
+            double m[N_DIM], area = 0.0;
+            for (uint32_t a = 0; a < MAX_ATTEMPTS; a++) {
+                const uint32_t base = POINT + 4 * a;
+                const double t[2] = {2.0 * r.uniform(base + 1) - 1.0, 2.0 * r.uniform(base + 2) - 1.0};
+                area = chebyshev_map(coefficients, curve_degree(c), t, x, m);
+                if (r.uniform(base) * curve_peak(c) < area) break;
+            }
+            double along = 0.0;
+            FOR_I_DIM along += m[i] * normal[i];
+            if (area > 0.0) FOR_I_DIM normal[i] = (along < 0.0 ? -m[i] : m[i]) / area;
+            return;
+        }
         for (uint32_t a = 0; a < MAX_ATTEMPTS; a++) {
             point(j, e, r, a, x);
             if (!spec[j].reject) return;
@@ -459,14 +518,14 @@ struct Sampler {
     }
 
     /**
-     * @brief The velocity of the particle of injector j in local element e at xt = (x, y, z, t): its speed along a
-     *        direction in the cone. False (recorded) if a setting that is an expression is invalid there.
+     * @brief The velocity of the particle of injector j at xt = (x, y, z, t), where the inward normal is normal: its
+     *        speed along a direction in the cone. False (recorded) if a setting that is an expression is invalid there.
      */
-    KOKKOS_INLINE_FUNCTION bool velocity(const uint32_t j, const uint32_t e, const Random & r, const double * xt,
+    KOKKOS_INLINE_FUNCTION bool velocity(const uint32_t j, const double * normal, const Random & r, const double * xt,
                                          rtype * v) const {
         const InjectorSpec & p = spec[j];
         double b[N_DIM];
-        FOR_I_DIM b[i] = static_cast<double>(p.along_normal ? normal_of(e, i) : p.direction[i]);
+        FOR_I_DIM b[i] = p.along_normal ? normal[i] : static_cast<double>(p.direction[i]);
         rtype speed = p.speed, cone_angle = p.cone;
         if (given(j, setting::VELOCITY) || given(j, setting::DIRECTION)) {
             const uint32_t first = given(j, setting::VELOCITY) ? setting::VELOCITY : setting::DIRECTION;
@@ -569,6 +628,7 @@ struct InjectionTarget {
     bool heated = false;
     Solid sphere;
     uint32_t first_quantity = N_DIM;
+    uint32_t dispersion = 0;  // the subgrid velocity's first column, then the column of subgrid_dispersion; 0 without
     Kokkos::View<uint8_t *> at_gas;  // (slot): SETTLE_VELOCITY | SETTLE_TEMPERATURE of the particles to take the gas's
 };
 
@@ -587,6 +647,7 @@ struct InjectorInfo {
     bool along_normal = false;       // direction: the zones' inward normal
     bool gas_velocity = false;       // the gas velocity where each particle enters
     bool gas_temperature = false;    // the gas temperature there (with heat transfer)
+    bool dispersed = false;          // subgrid_dispersion
     bool by_mass_flux = false;       // faces weighted by the gas's mass flux in, else by area
     std::array<double, 3> direction{};
     double speed = 0.0, cone_angle = 0.0;  // m/s, degrees (half angle)
@@ -623,6 +684,7 @@ class Injectors {
             rtype weight = 1.0_r;
             bool temperature_given = false;
             rtype temperature = 0.0_r;
+            bool dispersed = false;  // [particles] subgrid_dispersion
         };
 
         /**

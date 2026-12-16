@@ -1043,6 +1043,49 @@ TEST(StepQueueTest, ProbesOfIsosurfacesCutOnTheDeviceAreStagedWithoutStoppingThe
     EXPECT_EQ(run_case("isosurface_cuts", c, 3).queued, run_case("bare", bare, 3).queued);
 }
 
+TEST(StepQueueTest, ProbesOfMovingSurfacesAreTheSameWhenTheHostExtractsThemAtTheirWrites) {
+    // A sphere's surface (2D: a circle) leaving the box, extracted by the host at each write and sample; the
+    // queue stops at those and its outputs are the unqueued run's
+    const std::string shell = "{type = \"sphere\", center = " + vector_of("0.5 + 10 * t", "0.5", "0.2") +
+                              ", radius = 0.3, filled = false}";
+    Case c;
+    c.run = "n_steps = 24\ncfl = 0.5\n";
+    c.extra = "check_interval = 1000\n"
+              "[[probes]]\nname = \"shell\"\nregion = " + shell + "\nfields = [\"RHO\", \"MASS_FLUX\"]\ninterval = 3\n"
+              "sampling = \"point\"\nreductions = [\"integral\", \"mean\", \"max\"]\nreductions_file = \"{dir}/shell.csv\"\n"
+              "[[probes]]\nname = \"mean_shell\"\nregion = " + shell + "\nfields = [\"RHO\", \"P\"]\naverage = true\n"
+              "interval = 5\nreductions = [\"integral\", \"mean\"]\nreductions_file = \"{dir}/mean_shell.csv\"\n"
+              "[statistics]\ninterval = 2\nt_start = 0.01\n";
+    c.distributed = comm::size() > 1;
+    const Outcome o = expect_queue_invariant("moving_surfaces", c);
+    if (comm::is_root()) {
+        EXPECT_GT(std::count(o.files.at("shell.csv").begin(), o.files.at("shell.csv").end(), '\n'), 8);
+        EXPECT_GT(std::count(o.files.at("mean_shell.csv").begin(), o.files.at("mean_shell.csv").end(), '\n'), 4);
+    }
+}
+
+TEST(StepQueueTest, MovingPointsAndCurvesAreTheSameWhenTheHostLocatesThemAtTheirWrites) {
+    // Points and a line carried out of the box, located by the host at each write: the queue stops at those (they
+    // are never staged) and the outputs are the unqueued run's
+    Case c;
+    c.run = "n_steps = 24\ncfl = 0.5\n";
+    c.extra = "check_interval = 1000\n"
+              "[[probes]]\nname = \"points\"\ntype = \"points\"\npoints = [" + point_of("0.3", "0.5", "0.5") + ", " +
+              point_of("0.7", "0.4", "0.5") + "]\ntranslate = " + vector_of("10 * t", "0", "0") +
+              "\nfields = [\"RHO\", \"P\"]\ninterval = 3\nsampling = \"point\"\nreductions = [\"mean\", \"max\"]\n"
+              "file = \"{dir}/points.csv\"\nreductions_file = \"{dir}/points_red.csv\"\n"
+              "[[probes]]\nname = \"line\"\nstart = " + point_of("0.2", "0.5", "0.5") + "\nend = " +
+              point_of("0.8", "0.5", "0.5") + "\nn_points = 9\ntranslate = " + vector_of("8 * t", "0", "0") +
+              "\nfields = [\"RHO\"]\ninterval = 4\nreductions = [\"integral\"]\nfile = \"{dir}/line.csv\"\n"
+              "reductions_file = \"{dir}/line_red.csv\"\n";
+    c.distributed = comm::size() > 1;
+    const Outcome o = expect_queue_invariant("moving_points", c);
+    if (comm::is_root()) {
+        EXPECT_GT(std::count(o.files.at("points_red.csv").begin(), o.files.at("points_red.csv").end(), '\n'), 8);
+        EXPECT_NE(o.files.at("line.csv").find("nan"), std::string::npos);
+    }
+}
+
 TEST(StepQueueTest, ProbesOfClippedIsosurfacesAreCutOnTheDeviceWithoutStoppingIt) {
     // The isobar's mass flux above a line and outside the hot side's condition, and point values of it flipped and
     // joined with another isobar: cut and sampled by the device, then cut again by the host from the levels it staged

@@ -43,11 +43,11 @@ X = { H2 = 2.0, O2 = 1.0, N2 = 3.76 }   # mole fractions, normalized
 ```
 
 *Used in:*
+[`droplet_breakup`](https://matthewbonanni.github.io/mallard/docs/examples/#droplet-breakup),
 [`droplet_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#droplet-turbulence),
+[`flash_boiling`](https://matthewbonanni.github.io/mallard/docs/examples/#flash-boiling),
 [`methane_spray`](https://matthewbonanni.github.io/mallard/docs/examples/#methane-spray),
-[`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body),
-[`flame_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#flame-turbulence),
-[`h2_ignition`](https://matthewbonanni.github.io/mallard/docs/examples/#h2-ignition)
+[`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body)
 and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 | Key | Default | Meaning |
@@ -152,8 +152,10 @@ A mixture whose mechanism has reactions reacts when the input has a
 `[chemistry]` table.
 
 Each owned cell is advanced as an adiabatic, constant-volume reactor by RODAS,
-an adaptive Rosenbrock method with the analytical Jacobian (or by a BDF method,
-`integrator = "bdf"`); cells whose
+an adaptive Rosenbrock method with the analytical Jacobian
+([theory](../theory/time_integration.md#stiff-integration-rodas)), or by a
+variable-order BDF method, `integrator = "bdf"`
+([theory](../theory/time_integration.md#stiff-integration-bdf)); cells whose
 composition would change by less than `atol / 100` over the step are skipped.
 Chemistry and flow are split:
 
@@ -184,7 +186,7 @@ Chemistry and flow are split:
 | `load_balance` | `false` | MPI: move chemistry work from loaded to idle ranks, bitwise the same results ([performance](performance.md#chemistry-load-balancing)) |
 | `sparse` | automatic | Sparse LU (`true`) or dense (`false`); automatic picks sparse from 30 species when it pays (GRI-3.0 and larger) |
 | `lanes` | 0 (automatic) | GPU lanes per cell; automatic: a warp per cell from 16 species |
-| `integrator` | `"rosenbrock"` | `rosenbrock` (RODAS) or `bdf`: variable-order BDF reusing its Jacobian over many sub-steps; 1.0-1.7 times RODAS's throughput on large mechanisms, most at small time steps. Less accurate than RODAS at the same `atol` where trace species matter: lower `atol` (e.g. `1e-14`) for ignition with it |
+| `integrator` | `"rosenbrock"` | `rosenbrock` (RODAS) or `bdf`: variable-order BDF reusing its Jacobian over many sub-steps; 1.0-1.7 times RODAS's throughput on large mechanisms, most at small time steps. Less accurate than RODAS at the same `atol` where trace species matter: lower `atol` (e.g. `1e-14`) for ignition with it ([theory](../theory/time_integration.md#stiff-integration-bdf)) |
 
 `explicit_step` pays where the reacting cells are not stiff over a step, as
 in H2/air flames, and costs little where they are, as in CH4/air with

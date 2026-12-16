@@ -1544,6 +1544,36 @@ TEST(CliTest, KeyCatalogHasNoValueStandingForOffOrAutomatic) {
     EXPECT_TRUE(has_row(text.out, {"run.t_wall_stop", "number", "s", "unset: no wall-clock limit"})) << text.out;
 }
 
+TEST(CliTest, ListKeysGivesWhatEachDescribedValueDoesAndCosts) {
+    SKIP_UNDER_MPI();
+    const bool three = Mallard_DIM == 3;
+    std::ofstream("particles.toml")
+        << "[run]\nn_steps = 1\ndt = 1.0e-3\n[mesh]\ntype = \"cartesian\"\nNx = 4\nNy = 4\nLx = 1.0\nLy = 1.0\n"
+        << (three ? "Nz = 4\nLz = 1.0\n[[periodic]]\nzones = [\"back\", \"front\"]\n" : "")
+        << "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
+        << "[initialize]\np = 1.0\nT = 1.0\nu = " << (three ? "[0.1, 0.0, 0.0]" : "[0.1, 0.0]") << "\n"
+        << "[physics]\ntype = \"navier_stokes\"\nunits = \"nondimensional\"\nmu = 0.01\ngamma = 1.4\n"
+        << "p_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n"
+        << "[particles]\ntype = \"solid\"\ndiameter = 0.01\ndensity = 1000.0\nforces = [\"saffman_lift\"]\n"
+        << "points = [" << (three ? "[0.5, 0.5, 0.5]" : "[0.5, 0.5]") << "]\n";
+    const Result listed = run({"list", "keys", "particles", "particles.toml", "--format", "json"}, true);
+    ASSERT_EQ(listed.status, 0) << listed.err;
+    const json::Value forces = json::parse(listed.out)["keys"]["particles.forces"];
+    const json::Value * notes = forces.find("value_notes");
+    ASSERT_NE(notes, nullptr) << listed.out;
+    for (const json::Value & value : forces["values"].array) {
+        const json::Value * note = notes->find(value.string);
+        ASSERT_NE(note, nullptr) << value.string;
+        EXPECT_FALSE((*note)["summary"].string.empty()) << value.string;
+        EXPECT_FALSE((*note)["cost_why"].string.empty()) << value.string;
+        EXPECT_EQ((*note)["cost"].string, value.string == "basset_history" ? "expensive" : "cheap") << value.string;
+    }
+    const Result text = run({"list", "keys", "particles.forces", "particles.toml"}, true);
+    ASSERT_EQ(text.status, 0) << text.err;
+    EXPECT_TRUE(contains(text.out, "basset_history (expensive)")) << text.out;
+    EXPECT_TRUE(contains(text.out, "pressure_gradient (cheap)")) << text.out;
+}
+
 TEST(CliTest, ListTemplatesIsWhatNewListShowedWhichStillWorks) {
     SKIP_UNDER_MPI();
     const Result listed = run({"list", "templates"});
@@ -1553,6 +1583,38 @@ TEST(CliTest, ListTemplatesIsWhatNewListShowedWhichStillWorks) {
     EXPECT_EQ(old.status, 0);
     EXPECT_EQ(old.out, listed.out);
     EXPECT_TRUE(contains(old.err, "use mallard list templates")) << old.err;
+}
+
+// The JSON a front end creates cases from lists every template of the text listing, in its group, with the
+// dimension and summary the text shows and a source directory that exists.
+TEST(CliTest, ListTemplatesJsonIsTheTextListing) {
+    SKIP_UNDER_MPI();
+    const Result text = run({"list", "templates"});
+    ASSERT_EQ(text.status, 0) << text.err;
+    const Result listed = run({"list", "templates", "--format", "json"});
+    ASSERT_EQ(listed.status, 0) << listed.err;
+    const json::Value v = json::parse(listed.out);
+    EXPECT_EQ(v["schema"].string, interfaces::TEMPLATES.name);
+    EXPECT_EQ(v["version"].number, interfaces::TEMPLATES.version);
+    std::vector<std::string> groups;
+    for (const json::Value & g : v["groups"].array) {
+        groups.push_back(g["name"].string);
+        EXPECT_TRUE(contains(text.out, "\n" + g["title"].string + "\n")) << g["title"].string;
+    }
+    const std::regex row("\n  \\S+ +[23]D  ");
+    const auto rows = std::distance(std::sregex_iterator(text.out.begin(), text.out.end(), row), std::sregex_iterator());
+    ASSERT_GT(rows, 0);
+    EXPECT_EQ(v["templates"].array.size(), static_cast<size_t>(rows));
+    for (const json::Value & t : v["templates"].array) {
+        const std::string & name = t["name"].string;
+        EXPECT_NE(std::find(groups.begin(), groups.end(), t["group"].string), groups.end()) << name;
+        const std::string dim = t["dim"].number == 3 ? "3D  " : "2D  ";
+        EXPECT_TRUE(std::regex_search(text.out, std::regex("\n  " + name + " +" + dim))) << name;
+        EXPECT_TRUE(contains(text.out, dim + t["summary"].string + "\n")) << name;
+        EXPECT_TRUE(std::filesystem::is_directory(source_dir() + "/" + t["source"].string)) << name;
+        EXPECT_FALSE(t["files"].array.empty()) << name;
+    }
+    EXPECT_EQ(run({"list", "templates", "--format", "yaml"}).status, 2);
 }
 
 namespace {
@@ -2024,6 +2086,15 @@ TEST(CliTest, TableCheckReadsTablesAsARunDoes) {
     ASSERT_EQ(premixed["flammability"].array.size(), 2u);
     EXPECT_EQ(premixed["flammability"].array[0].number, 0.05);
     EXPECT_EQ(premixed["flammability"].array[1].number, 0.8);
+
+    const Result heated =
+        run({"table", "check", source_dir() + "/test/data/flamelet/fixture_fpv_heat_loss.h5", "--format", "json"});
+    ASSERT_EQ(heated.status, 0) << heated.err;
+    const json::Value heated_table = json::parse(heated.out);
+    const json::Value & heated_axes = heated_table["table"]["axes"];
+    ASSERT_EQ(heated_axes.array.size(), 4u);
+    EXPECT_EQ(heated_axes.array[2]["name"].string, "H_NORM");
+    EXPECT_EQ(heated_axes.array[2]["quantity"].string, "H");
 
     const Result text = run({"table", "check", fixture});
     EXPECT_EQ(text.status, 0) << text.err;

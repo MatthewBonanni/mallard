@@ -337,12 +337,10 @@ void Solver::setup_from_input() {
         allocate_memory();
         used_regions = std::make_unique<region::Regions>(input, *mesh);
         // Output of states read from files takes no steps
-        if (!state_reader) {
-            init_particles(*used_regions);
-            if (!geometry_only) allocate_time_stepping();
-        }
+        if (!state_reader) init_particles(*used_regions);
         if (!geometry_only) {
             init_les();
+            if (particles && particles->disperses()) particles->set_subgrid(les_coefficients, les_width);
             init_rhs_split();
         }
         statistics.init(input, species_names, *mesh, derived_selection,
@@ -360,16 +358,18 @@ void Solver::setup_from_input() {
         init_mixture_fractions();
         init_check_inputs();
     });
+    if (!geometry_only) timed_phase("initial solution", [&] { init_solution(); });
+    // The initial solution is the last to read the mesh's node lists on the device: the stages and face buffers
+    // take their place rather than adding to them. A kept mesh keeps its setup data for the setups that take it
+    if (!setup_cache) mesh->release_setup_data();
     if (!geometry_only) {
-        timed_phase("initial solution", [&] { init_solution(); });
+        if (!state_reader) allocate_time_stepping();
         init_health();
         // A geometry-only setup is no setup for SetupCache to keep
         stages.end_rest();
     }
     setup_check_json.clear();
     if (run_log_on && !check_only) timed_phase("mesh quality and resolution", [&] { setup_check_json = setup_check(); });
-    // A kept mesh keeps its setup data for the setups that take it
-    if (!setup_cache) mesh->release_setup_data();
     if (!check_only) used_regions.reset();
     // glibc keeps what the setup freed in its arenas; hand it back to the system
 #ifdef __GLIBC__
@@ -421,6 +421,14 @@ void Solver::read_mesh_keys() {
     record_options("parallel.partitioner", {"graph", "hilbert", "multijagged"});
     if (partitioner != "graph" && partitioner != "hilbert" && partitioner != "multijagged") {
         throw not_accepted(input.at("parallel"), "parallel.partitioner", partitioner, {"graph", "hilbert", "multijagged"});
+    }
+    particle_weight = find_value_or<double>(input, "parallel", "particle_weight", DEFAULT_PARTICLE_WEIGHT);
+    if (!(particle_weight >= 0.0) || particle_weight > 1e6) {
+        throw InputError(Diagnostic{.key = "parallel.particle_weight",
+                                    .line = line_of(input.at("parallel"), "particle_weight"),
+                                    .message = "must be between 0 and 1e6",
+                                    .fix = "Give the cost of a particle relative to a cell; 0 weighs cells alone",
+                                    .docs = "docs/guide/parallel.md#particles"});
     }
     const std::string exchange =
         find_value_or<std::string>(input, "parallel", "halo_exchange", comm::nccl_available() ? "nccl" : "mpi");
@@ -503,6 +511,12 @@ void Solver::init_physics() {
     }
     const std::string gas = find_value_or<std::string>(input, "physics", "gas", "perfect");
     record_options("physics.gas", {"perfect", "mixture", "flamelet"});
+    describe_options("physics.gas",
+                     {{"flamelet",
+                       {"Reacting gas from a flamelet table, transporting the mixture fraction and a progress variable"}},
+                      {"mixture",
+                       {"Mixture of species from a mechanism, with mixture-averaged transport and finite-rate chemistry"}},
+                      {"perfect", {"A single calorically perfect gas"}}});
     const std::string unit_system = find_value_or<std::string>(input, "physics", "units", "SI");
     record_options("physics.units", {"SI", "nondimensional"});
     if (unit_system != "SI" && unit_system != "nondimensional") {
@@ -582,6 +596,11 @@ void Solver::read_numerics() {
     const auto numerics_line = [&](const char * key) {
         return input.contains("numerics") ? line_of(input.at("numerics"), key) : size_t(0);
     };
+    describe_options("numerics.face_reconstruction.type",
+                     {{"FO", {"First order: the cell values on both sides of each face"}},
+                      {"MUSCL", {"Second order: limited linear states from one least-squares gradient per cell"}},
+                      {"TENO",
+                       {"High order (TENO-E, order face_reconstruction.order): nonlinear weights of candidate stencils"}}});
     auto it_face = find_option(FACE_RECONSTRUCTION_TYPES, "numerics.face_reconstruction.type", face_reconstruction_str,
                                line_of(face_reconstruction_input, "type"));
     auto it_riemann =
@@ -667,6 +686,7 @@ void Solver::read_numerics() {
     hybrid_dilatation_scale = find_real_or(hybrid_input, "dilatation_scale", dim::none, hybrid_dilatation_scale);
     static const std::map<std::string, HybridDissipation> dissipations = {
         {"riemann", HybridDissipation::RIEMANN}, {"entropy_stable", HybridDissipation::ENTROPY_STABLE}};
+    record_options("numerics.hybrid.dissipation", {"entropy_stable", "riemann"});
     const std::string dissipation = find_value_or<std::string>(hybrid_input, "dissipation", "riemann");
     if (!dissipations.contains(dissipation)) {
         throw not_accepted(hybrid_input, "numerics.hybrid.dissipation", dissipation, {"entropy_stable", "riemann"});
@@ -677,6 +697,7 @@ void Solver::read_numerics() {
                                                                          {"keep", TwoPointFlux::KEEP},
                                                                          {"ranocha", TwoPointFlux::RANOCHA},
                                                                          {"pep", TwoPointFlux::PEP}};
+    record_options("numerics.hybrid.two_point", {"gouasmi", "keep", "pep", "ranocha"});
     const char * entropy_conservative = is_mixture() ? "gouasmi" : "ranocha";
     const std::string two_point =
         find_value_or<std::string>(hybrid_input, "two_point", entropy_stable ? entropy_conservative : "keep");
@@ -717,6 +738,7 @@ void Solver::read_numerics() {
     // entropy-conservative flux conserves entropy on the cells' values only
     const bool cell_default =
         teno || hybrid_two_point == TwoPointFlux::RANOCHA || hybrid_two_point == TwoPointFlux::GOUASMI;
+    record_options("numerics.hybrid.central", {"cell_averages", "reconstructed"});
     const std::string central =
         find_value_or<std::string>(hybrid_input, "central", cell_default ? "cell_averages" : "reconstructed");
     if (!central_fluxes.contains(central)) {
@@ -822,8 +844,10 @@ void Solver::init_numerics() {
         if (particles) {
             if (particles->reads_time()) set_stage_time(t_stage, c);
             // The first stage of every integrator is the step's start, c = 0
+            // calc_rhs left the least-squares gradients of the stage where the fluxes or the hybrid sensor read them
+            const bool gradients_current = !is_mixture() && (physics.is_viscous() || hybrid_flux);
             particles->velocity(solution.particles, rhs.particles, W_cells, *face_reconstruction, viscous_gradient(),
-                                viscous_gradients, c == 0.0_r, stage_time, dt,
+                                viscous_gradients, gradients_current, c == 0.0_r, stage_time, dt,
                                 recording_step ? step_dt_device() : nullptr);
             if (particles->two_way()) couple_particles(solution, rhs);
         }
@@ -925,20 +949,7 @@ void Solver::init_run_parameters() {
                               .fix = "Give the time step in seconds, or use cfl for one that adapts to the flow"});
         }
     }
-    n_steps = find_optional<uint64_t>(input, "run", "n_steps", "no step limit");
-    t_stop = find_real_optional(input, "run", "t_stop", dim::time, "no simulated-time limit");
-    t_wall_stop = find_real_optional(input, "run", "t_wall_stop", dim::time, "no wall-clock limit");
-    for (const auto & [key, limit, none] : {std::tuple{"n_steps", n_steps ? rtype(*n_steps) : 1.0_r, "step limit"},
-                                            {"t_stop", t_stop.value_or(1.0_r), "simulated-time limit"},
-                                            {"t_wall_stop", t_wall_stop.value_or(1.0_r), "wall-clock limit"}}) {
-        if (!(limit > 0.0_r)) {
-            throw InputError({.key = std::string("run.") + key,
-                              .line = line_of(run, key),
-                              .message = "must be positive",
-                              .fix = std::string("Leave ") + key + " out for no " + none +
-                                     " (before 0.12.0, 0 or a negative value meant that)"});
-        }
-    }
+    triggers.read_limits(input);
     cuda_graphs = find_value_or<bool>(input, "run", "cuda_graphs", true) && !cuda_graphs_off;
     keep_last_good = find_value_or<bool>(input, "run", "keep_last_good", true);
     control_socket = find_value_or<bool>(input, "run", "control_socket", true);
@@ -989,15 +1000,17 @@ void Solver::init_particles(region::Regions & regions) {
     }
     // The latest the run can stop, which sizes the slots for the particles injected until then
     double t_end = std::numeric_limits<double>::infinity();
-    if (t_stop) {
-        t_end = static_cast<double>(*t_stop);
-    } else if (!use_cfl && n_steps) {
-        t_end = t_begin + static_cast<double>(*n_steps) * static_cast<double>(dt_fixed);
+    const Triggers::Limits & limits = triggers.limits();
+    if (limits.t_stop) {
+        t_end = static_cast<double>(*limits.t_stop);
+    } else if (!use_cfl && limits.n_steps) {
+        t_end = t_begin + static_cast<double>(*limits.n_steps) * static_cast<double>(dt_fixed);
     }
     particles = std::make_unique<Particles>();
     particles->init(input, mesh, boundary_data, is_distributed() ? &distribution : nullptr,
                     restart ? &*restart : nullptr, relocate, regions, is_mixture() ? nullptr : &physics, mixture_model.get(),
                     cell_scalars, t_begin, t_end);
+    if (frame.on) particles->set_frame(frame);
     if (particles->two_way() && axisymmetric) {
         throw InputError(Diagnostic{.key = "particles.coupling",
                                     .line = line_of(input.at("particles"), "coupling"),
@@ -1009,4 +1022,5 @@ void Solver::init_particles(region::Regions & regions) {
     if (particles->reads_time() && !stage_time.is_allocated()) stage_time = Kokkos::View<rtype>("stage_time");
     allocate_viscous_gradients();
     for (auto & setting : particles->settings()) mesh_setup.settings.push_back(setting);
+    describe_particle_balance();
 }

@@ -33,8 +33,10 @@ class Mesh;
  * @brief The [boundaries.precursor] table of an `inlet_state` with `nscbc`
  *        (docs/design/precursor_inflow.md).
  *
- * The planes of the directory from start_time on are loaded at setup onto the
- * device, with the time mean of each grid point; run time 0 is the first. At each stage every face interpolates the
+ * The planes of the directory from start_time on are read at setup, with the
+ * time mean of each grid point; run time 0 is the first. The device holds all
+ * of them, or with resident_planes a window of that many that prepare() moves
+ * along with the time. At each stage every face interpolates the
  * planes bilinearly in space and linearly in time; a run longer than the
  * record loops over it, cross-fading the record's end into its start over
  * blend_time with weights that keep the variance of the fluctuations. The
@@ -43,7 +45,8 @@ class Mesh;
  * a temperature or density target is the mean plus fluctuation_scale times the
  * fluctuation. Every rank reads the same files and evaluates its own faces,
  * so the targets do not depend on the partition, and the time is the only
- * state, so a restart continues bitwise.
+ * state, so a restart continues bitwise; the window changes where planes are,
+ * not the arithmetic.
  */
 class PrecursorInflow : public InflowGenerator {
     public:
@@ -61,6 +64,7 @@ class PrecursorInflow : public InflowGenerator {
             std::array<std::array<double, N_DIM>, N_DIM> rotation{};
             std::array<double, N_DIM> pivot{};
             enum class Thermo : uint8_t { NONE, T, RHO } thermo = Thermo::NONE;  // fields: "T" or "RHO" besides "U"
+            uint32_t resident_planes = 0;  // planes on the device at once; 0: the whole record
         };
         static Settings read(const Input & boundary, const std::string & where);
 
@@ -77,6 +81,9 @@ class PrecursorInflow : public InflowGenerator {
         void fill(double t, const Kokkos::View<rtype *[N_DIM]> & target) override;
         void fill(const Kokkos::View<rtype> & time, const Kokkos::View<rtype *[N_DIM]> & target) override;
         void fill_thermo(const Kokkos::View<rtype> & time, const Kokkos::View<rtype *> & target) override;
+        double prepare(double t, double reach) override;
+        void check() const override;
+        void flag_error(const Kokkos::View<double *> & failed) const override;
         std::string summary() const override { return summary_; }
 
         /** @brief Planes in the record, and the time between them. */
@@ -84,6 +91,9 @@ class PrecursorInflow : public InflowGenerator {
         double spacing() const { return dt_plane; }
         /** @brief Period of the loop: the record's length less the blend. */
         double period() const { return period_; }
+        /** @brief Planes the device holds at once, and planes read into it since setup. */
+        uint32_t capacity() const { return capacity_; }
+        uint64_t loads() const { return loads_; }
 
     private:
         static constexpr uint32_t N_T = N_DIM - 1;
@@ -101,7 +111,23 @@ class PrecursorInflow : public InflowGenerator {
         Kokkos::Array<rtype, N_DIM * N_DIM> rotation{};  // row-major
         bool thermo = false;  // the planes' component N_DIM is a temperature or density
 
-        Kokkos::View<rtype ***> planes;   // (plane, component, point): the velocity, then T or rho
+        uint32_t capacity_ = 0;
+        uint64_t loads_ = 0;
+        std::string where_;
+        std::vector<std::string> record_files;
+        std::vector<double> record_times;
+        std::vector<size_t> columns;  // of the components in a plane file's fields
+        // The window: the plane in each slot (-1: free), and the slot of each plane (-1: not resident)
+        std::vector<int32_t> h_plane_in, h_slot_of;
+        double covered_from = 0.0, covered_to = -1.0;  // the run times whose planes are all resident
+
+        /** @brief The planes stages from run time t0 to t1 read (with a margin for rounding), as flags. */
+        std::vector<char> needed(double t0, double t1) const;
+        void load(uint32_t plane, int32_t slot, std::vector<double> * sum);
+
+        Kokkos::View<rtype ***, Kokkos::LayoutRight> planes;  // (slot, component, point): the velocity, then T or rho
+        Kokkos::View<int32_t *> slot_of;
+        Kokkos::View<int32_t> missed;  // a stage read a plane that was not resident
         Kokkos::View<rtype **> mean;      // (component, point)
         Kokkos::View<int32_t *> face_char;
         Kokkos::View<int32_t *[N_T]> face_corner;  // grid index below, per direction

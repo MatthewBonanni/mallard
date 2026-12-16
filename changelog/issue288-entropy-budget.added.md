@@ -1,0 +1,1 @@
+- `[integrals] entropy = true` writes `ENTROPY`, the integral of `rho s`, and `ENTROPY_PRODUCTION`, the entropy the convective fluxes of interior faces produce: zero for the entropy-conservative fluxes, positive where the scheme dissipates, negative where it is antidissipative; for single gases and thermally perfect mixtures, any convective flux (#288).

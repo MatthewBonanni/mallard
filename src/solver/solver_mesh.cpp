@@ -21,9 +21,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <fstream>
 #include <limits>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <stdexcept>
 
 #include <Kokkos_Core.hpp>
@@ -52,10 +54,11 @@ MeshSetup describe_mesh(const Mesh & mesh) {
     auto owned = [&](int32_t c) { return c >= 0 && static_cast<uint32_t>(c) < n_owned; };
 
     constexpr int MAX_NODES = 9;
-    std::array<uint64_t, MAX_NODES + 2> counts{};  // cells by node count, then faces, boundary faces
+    constexpr int POLYHEDRA = MAX_NODES + 2;
+    std::array<uint64_t, MAX_NODES + 3> counts{};  // cells by node count, then faces, boundary faces, polyhedra
     rtype v_min = std::numeric_limits<rtype>::max(), v_max = 0.0;
     for (uint32_t i = 0; i < n_owned; i++) {
-        counts[std::min<uint32_t>(mesh.h_n_nodes_of_cell(i), MAX_NODES - 1)]++;
+        counts[mesh.h_polyhedron(i).empty() ? std::min<uint32_t>(mesh.h_n_nodes_of_cell(i), MAX_NODES - 1) : POLYHEDRA]++;
         v_min = std::min(v_min, mesh.h_cell_volume(i));
         v_max = std::max(v_max, mesh.h_cell_volume(i));
     }
@@ -96,6 +99,7 @@ MeshSetup describe_mesh(const Mesh & mesh) {
         const auto it = names.find(k);
         m.cells.emplace_back(it != names.end() ? std::string(it->second) : std::to_string(k) + "-node", counts[k]);
     }
+    if (counts[POLYHEDRA] > 0) m.cells.emplace_back("polyhedron", counts[POLYHEDRA]);
     m.faces = counts[MAX_NODES];
     m.boundary_faces = counts[MAX_NODES + 1];
     for (size_t d = 0; d < N_DIM; d++) {
@@ -108,6 +112,43 @@ MeshSetup describe_mesh(const Mesh & mesh) {
 }
 
 } // namespace
+
+std::vector<double> Solver::initial_particle_cells(const DistributedMesh & setup) const {
+    if (!Particles::configured(input)) return {};
+    const std::string type = find_value_or<std::string>(input, "initialize", "type", "constant");
+    if ((type == "restart" || type == "remap") && input.at("initialize").contains("file")) {
+        const std::string file = find_value<std::string>(input, "initialize", "file");
+        std::ifstream in(file, std::ios::binary);
+        if (in) {
+            RestartHeader header = read_restart_header(in, file);
+            for (auto & [name, values] : header.arrays) {
+                if (type == "restart" && name == "PARTICLE_CELL") return std::move(values);
+                if (type == "remap" && name == "PARTICLE_X") {
+                    std::vector<std::array<double, N_DIM>> points(values.size() / N_DIM);
+                    for (size_t k = 0; k < points.size(); k++) FOR_I_DIM points[k][i] = values[N_DIM * k + i];
+                    return nearest_block_cells(setup, points);
+                }
+            }
+        }
+    }
+    return nearest_block_cells(setup, Particles::seed_points(input));
+}
+
+void Solver::describe_particle_balance() {
+    if (!mesh_setup.partition) return;
+    const std::vector<uint64_t> per_rank = comm::allgatherv(std::vector<uint64_t>{particles->local_count()});
+    MeshSetup::Partition & p = *mesh_setup.partition;
+    const auto [fewest, most] = std::minmax_element(per_rank.begin(), per_rank.end());
+    p.particles_min = *fewest;
+    p.particles_max = *most;
+    p.particles = std::accumulate(per_rank.begin(), per_rank.end(), uint64_t(0));
+    if (p.particles == 0) return;
+    // Unweighted runs report the work at the default cost
+    p.particle_weight = particle_weight > 0.0 ? particle_weight : DEFAULT_PARTICLE_WEIGHT;
+    const double work = double(distribution.n_owned) + p.particle_weight * double(per_rank[size_t(comm::rank())]);
+    const double total = double(n_cells_global) + p.particle_weight * double(p.particles);
+    p.work_imbalance = comm::allreduce(work, comm::Op::MAX) * comm::size() / total;
+}
 
 void Solver::init_mesh() {
     const std::string type = find_value_or<std::string>(input, "mesh", "type", "file");
@@ -131,9 +172,15 @@ void Solver::init_mesh() {
         // halo_too_shallow) reads it again; it keeps the partition
         DistributedMesh setup(read_mesh_block(input), Mesh::periodic_pairs(input));
         if (!block_owners) {
-            block_owners = partitioner == "graph"         ? partition_graph(setup, comm::size())
-                         : partitioner == "multijagged" ? partition_multijagged(setup, comm::size())
-                                                        : partition_hilbert(setup, comm::size());
+            // The starting particles weigh their cells, so that a dense spray spreads over the ranks
+            const std::vector<uint64_t> weights =
+                particle_weight > 0.0
+                    ? particle_weights(setup, comm::size(), initial_particle_cells(setup), particle_weight)
+                    : std::vector<uint64_t>{};
+            partition_weighted = !weights.empty();
+            block_owners = partitioner == "graph"         ? partition_graph(setup, comm::size(), weights)
+                         : partitioner == "multijagged" ? partition_multijagged(setup, comm::size(), weights)
+                                                        : partition_hilbert(setup, comm::size(), weights);
         }
         setup.distribute(*block_owners);
         surfaces = curved::surfaces_of_block(setup.mesh_block(), input);
@@ -169,9 +216,13 @@ void Solver::init_mesh() {
         const uint64_t min_owned = comm::allreduce(n_owned, comm::Op::MIN);
         const uint64_t max_owned = comm::allreduce(n_owned, comm::Op::MAX);
         const uint64_t max_halo = comm::allreduce(n_halo, comm::Op::MAX);
-        mesh_setup.partition = MeshSetup::Partition{.partitioner = partitioner == "graph"         ? "graph (KaMinPar)"
-                                                                   : partitioner == "multijagged" ? "multi-jagged"
-                                                                                                  : "Hilbert curve",
+        std::string described = partitioner == "graph"         ? "graph (KaMinPar)"
+                              : partitioner == "multijagged" ? "multi-jagged"
+                                                             : "Hilbert curve";
+        if (partition_weighted) {
+            described += ", weighted by particles (" + logging::real(particle_weight) + " cell each)";
+        }
+        mesh_setup.partition = MeshSetup::Partition{.partitioner = described,
                                                     .exchange = halo.uses_nccl() ? "NCCL" : "MPI",
                                                     .ranks = comm::size(),
                                                     .halo_layers = halo_layers,
@@ -416,7 +467,8 @@ void Solver::init_rhs_split() {
         local_faces = IndexSet::of(local, "local_faces");
         partition_faces = IndexSet::of(remote, "partition_faces");
         const FacePlan plan = plan_face_exchange(distribution, *mesh, needed);
-        face_exchange = FaceExchange(plan, static_cast<uint8_t>(face_solution.extent(1)), halo.uses_nccl());
+        face_exchange = FaceExchange(plan, static_cast<uint8_t>(face_reconstruction->n_face_quadrature_points()),
+                                     halo.uses_nccl());
         if (polynomial_viscous) {
             point_gradient_exchange = FaceExchange(
                 plan, static_cast<uint8_t>(FacePointGradients::n_slots(face_reconstruction->n_face_quadrature_points())),

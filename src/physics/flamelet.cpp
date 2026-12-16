@@ -107,6 +107,7 @@ FlameletModel FlameletModel::from_input(const Input & input) {
     if (les) {
         // A thickened flame resolves the flame on the mesh: its lookups are at zero subgrid variance
         const bool thickened = input.at("les").contains("combustion");
+        record_options("physics.variance", {"algebraic", "none", "transported"});
         const std::string name = thickened && !physics.contains("variance")
                                      ? "none"
                                      : find_value_or<std::string>(physics, "variance", "algebraic");
@@ -154,6 +155,10 @@ FlameletModel FlameletModel::from_input(const Input & input) {
             Table t = Table::read(file);
             if (t.model() != "fpv" && t.model() != "fpi") {
                 throw std::runtime_error(file + ": its model is \"" + t.model() + "\", not \"fpv\" or \"fpi\"");
+            }
+            if (t.heat_loss()) {
+                throw std::runtime_error(file + ": it has the heat-loss axis H_NORM, which the flamelet gas does not "
+                                                "look up yet: it does not couple the enthalpy to the table");
             }
             return t;
         } catch (const InputError &) {

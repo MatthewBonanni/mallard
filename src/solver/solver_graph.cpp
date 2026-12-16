@@ -185,6 +185,7 @@ void Solver::flag_timed_boundaries() {
     timed_fields.flag_error(boundary_failed);
     dirichlet_states.flag_error(boundary_failed);
     timed_inlets.flag_error(boundary_failed);
+    for (const auto & inflow : inflows) inflow->flag_error(boundary_failed);
     if (is_distributed()) comm::allreduce_device(boundary_failed, comm::Op::MAX, halo.uses_nccl());
     const Kokkos::View<step_queue::Loop> loop = step_loop;
     const Kokkos::View<step_queue::Record *, Kokkos::SharedHostPinnedSpace> records = step_records;
@@ -300,7 +301,8 @@ void Solver::record_step() {
     }
     // After a rejected step the positions are those of its start, where they stay
     if (particles) {
-        particles->remove_evaporated(state(), [this](const State & exchanged) { halo.exchange(exchanged); });
+        particles->remove_evaporated(state(), [this](const State & exchanged) { halo.exchange(exchanged); },
+                                     controlled ? step_controller.accepted_device() : nullptr);
         particles->relocate();
     }
     if (double_flux) {
@@ -1040,10 +1042,11 @@ void Solver::allocate_monitors() {
     if (monitor_results.is_allocated()) return;
     monitor_offsets.assign(1, 0);
     for (size_t k = 0; k < force_monitors.size(); k++) monitor_offsets.push_back(monitor_offsets.back() + 2 * N_DIM + 1);
-    monitor_offsets.push_back(monitor_offsets.back() + N_FLOW_STATISTICS + 2 + (integral_monitor.budget ? N_BUDGET : 0));
+    const size_t n_rates = (integral_monitor.budget ? N_BUDGET : 0) + (integral_monitor.entropy ? N_ENTROPY : 0);
+    monitor_offsets.push_back(monitor_offsets.back() + N_FLOW_STATISTICS + 2 + n_rates);
     monitor_results = Kokkos::View<double *>("step_monitor_results", monitor_offsets.back());
     monitor_sums = Kokkos::View<rtype *>("step_monitor_sums", std::max<size_t>(2 * N_DIM + 1, N_FLOW_STATISTICS));
-    if (integral_monitor.budget) allocate_budget();
+    if (integral_monitor.budget || integral_monitor.entropy) allocate_budget();
 }
 
 void Solver::monitor_reductions(const size_t k) {
@@ -1061,17 +1064,25 @@ void Solver::monitor_reductions(const size_t k) {
         out[N_FLOW_STATISTICS] = has_state ? state(0) : C;
         out[N_FLOW_STATISTICS + 1] = has_state ? state(2) : 0.0;
     });
-    if (!integral_monitor.budget) return;
+    const bool budget = integral_monitor.budget, entropy = integral_monitor.entropy;
+    if (!budget && !entropy) return;
     enqueue_kinetic_energy_budget();
     const Kokkos::View<rtype *> b = budget_rates;
     gated::parallel_for("integrals_budget", 1, KOKKOS_LAMBDA(const int) {
-        // The exact convective rate is the pressure work; the rest is numerical
-        double * const budget = out + N_FLOW_STATISTICS + 2;
-        budget[0] = double(b(0));
-        budget[1] = double(b(1));
-        budget[2] = double(b(2));
-        budget[3] = double(b(3) - b(0));
-        budget[4] = double(b(3));
+        double * columns = out + N_FLOW_STATISTICS + 2;
+        if (budget) {
+            // The exact convective rate is the pressure work; the rest is numerical
+            columns[0] = double(b(0));
+            columns[1] = double(b(1));
+            columns[2] = double(b(2));
+            columns[3] = double(b(3) - b(0));
+            columns[4] = double(b(3));
+            columns += N_BUDGET;
+        }
+        if (entropy) {
+            columns[0] = double(b(5));
+            columns[1] = double(b(4));
+        }
     });
 }
 
@@ -1244,9 +1255,9 @@ void Solver::begin_device_steps() {
             const uint32_t at = static_cast<uint32_t>(monitor_offsets[n_forces]);
             std::vector<std::pair<uint32_t, uint32_t>> columns;  // column, rounded
             for (uint32_t i = 0; i < N_FLOW_STATISTICS; i++) columns.emplace_back(at + i, 1u);
-            if (integral_monitor.budget) {
-                for (uint32_t i = 0; i < N_BUDGET; i++) columns.emplace_back(at + N_FLOW_STATISTICS + 2 + i, 0u);
-            }
+            const uint32_t n_rates = (integral_monitor.budget ? uint32_t(N_BUDGET) : 0u) +
+                                     (integral_monitor.entropy ? uint32_t(N_ENTROPY) : 0u);
+            for (uint32_t i = 0; i < n_rates; i++) columns.emplace_back(at + N_FLOW_STATISTICS + 2 + i, 0u);
             if (les_on && les.dynamic) columns.emplace_back(at + N_FLOW_STATISTICS, 1u);
             if (dynamic_efficiency()) columns.emplace_back(at + N_FLOW_STATISTICS + 1, 0u);
             for (const auto & [column, rounded] : columns) sources.push_back({v++, n_forces, column, rounded});
@@ -1371,8 +1382,8 @@ void Solver::begin_device_steps() {
 
 step_queue::Horizon Solver::step_horizon() const {
     step_queue::Horizon h;
-    if (n_steps) h.at_step(*n_steps);
-    if (t_stop) h.at_time(t_stop_reached());
+    if (triggers.limits().n_steps) h.at_step(*triggers.limits().n_steps);
+    if (triggers.limits().t_stop) h.at_time(triggers.t_stop_reached());
     h.at_step(pause_step);
     if (pause_time < std::numeric_limits<rtype>::infinity()) {
         h.at_time(pause_time - precision_tol(1e-9, 1e-5) * Kokkos::abs(pause_time));
@@ -1411,6 +1422,9 @@ void Solver::resume_device_steps() {
     loop.active = 1;
     loop.check_interval = check_interval;
     loop.horizon = step_horizon();
+    if (const double limit = prepare_inflows_ahead(); limit < std::numeric_limits<double>::infinity()) {
+        loop.horizon.at_time(static_cast<rtype>(limit));
+    }
     if (staged_intervals) statistics.refresh_intervals(step, loop.horizon.step_limit);
     loop.outputs_staged = n_staged_outputs;
     if (reacting) {
@@ -1458,7 +1472,7 @@ void Solver::resume_device_steps() {
 void Solver::post_requests() {
     // Acted on by every rank after the step whose time-step reduction carries it
     poll_control_files();
-    if (t_wall_stop && timer.seconds() >= double(*t_wall_stop)) run_control::request(run_control::WALL_TIME);
+    if (triggers.wall_due(timer.seconds())) run_control::request(run_control::WALL_TIME);
     const int pending = run_control::pending();
     for (int k = 0; k < run_control::N_REQUESTS; k++) requests_posted(k) = (pending >> k) & 1 ? rtype(-1) : rtype(0);
     // Rank 0's wall time, as the host's triggers read it: the reduction's minimum of its negative

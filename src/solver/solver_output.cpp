@@ -52,7 +52,7 @@ void Solver::read_output() {
         find_value<double>(input.at("output"), "steady_residual");
         find_value_or<uint64_t>(input, "output", "stall_steps", 10000);
     }
-    const derived::Settings on_request = derived::Settings::from_input(input, physics, mixture_model.get(), is_viscous());
+    const derived::Settings on_request = derived::Settings::from_input(input, physics, mixture_model.get(), is_viscous(), frame);
     for (uint8_t f = 0; f < derived::N_FIELDS; f++) {
         if (writes_variable(input, derived::FIELDS[f].name)) on_request.require(static_cast<derived::Field>(f), input);
     }
@@ -98,6 +98,17 @@ void Solver::read_output() {
         if (integral_monitor.budget && axisymmetric) {
             throw InputError("integrals.budget is for planar runs (the geometric source of axisymmetric runs is not "
                              "in it).");
+        }
+        integral_monitor.entropy = find_value_or<bool>(input, "integrals", "entropy", false);
+        if (integral_monitor.entropy && (axisymmetric || mixture.tabulated() || double_flux)) {
+            throw InputError({.key = "integrals.entropy",
+                              .line = line_of(input.at("integrals"), "entropy"),
+                              .message = axisymmetric          ? "is for planar runs"
+                                         : mixture.tabulated() ? "needs the species' thermodynamics, which a "
+                                                                 "flamelet gas does not have"
+                                                               : "is not for double_flux, which does not conserve "
+                                                                 "the mixture's energy",
+                              .fix = "Remove integrals.entropy"});
         }
         integral_monitor.file = find_value_or<std::string>(input, "integrals", "file", "integrals.csv");
     }
@@ -421,6 +432,11 @@ std::vector<std::pair<std::string, Dimension>> Solver::integral_columns() const 
         for (const char * name : {"KE_RATE_CONVECTIVE", "KE_RATE_VISCOUS", "KE_RATE_SGS", "EPS_NUMERICAL", "PRESSURE_WORK"}) {
             columns.emplace_back(name, power);
         }
+    }
+    if (integral_monitor.entropy) {
+        const Dimension entropy = dim::density.times(dim::specific_heat).times(V);
+        columns.emplace_back("ENTROPY", entropy);
+        columns.emplace_back("ENTROPY_PRODUCTION", entropy.times(dim::time, -1));
     }
     if (les_on && les.dynamic) columns.emplace_back("LES_C", dim::none);
     if (dynamic_efficiency()) columns.emplace_back("TF_BETA", dim::none);

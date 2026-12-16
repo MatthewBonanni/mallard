@@ -1,12 +1,17 @@
 # Finite-rate chemistry
 
 Status: accepted (see [Decisions on the open questions](#decisions-on-the-open-questions)).
-Implementation follows the [milestones](#10-milestones); done: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11.
 
-Mallard today solves a single calorically perfect gas. This document adds
-multicomponent, thermally perfect mixtures and finite-rate chemistry with
-mechanisms read at runtime, on NVIDIA GPUs (A100 class) and CPUs, within the
-existing C++20 / Kokkos / CMake / TOML stack.
+Multicomponent, thermally perfect mixtures and finite-rate chemistry with
+mechanisms read at runtime, on NVIDIA GPUs (A100 class) and CPUs, within
+Mallard's C++20 / Kokkos / CMake / TOML stack, beside the single calorically
+perfect gas. The equations are in the theory manual
+([Thermodynamics and transport of mixtures](../theory/thermodynamics_transport.md),
+[Chemistry and radiation](../theory/chemistry_radiation.md),
+[Time integration](../theory/time_integration.md#splitting-within-a-step) and
+[Numerical fluxes](../theory/fluxes.md#gas-mixtures)), the usage in
+[Thermochemistry](../guide/thermochemistry.md); this note keeps why the design
+is what it is, and what was measured.
 
 ## Goals
 
@@ -24,8 +29,7 @@ existing C++20 / Kokkos / CMake / TOML stack.
   the code that runs today and gives bit-identical results.
 - **Determinism and rank-count independence** as in [mpi.md](mpi.md) and
   #49: the result does not depend on the thread or rank count.
-- **A validation suite** with reference data and pass criteria, run on every
-  milestone.
+- **A validation suite** with reference data and pass criteria.
 
 ## Non-goals
 
@@ -92,8 +96,8 @@ struct State { StateView flow; SpeciesView species; };       // species.extent(1
   kernels; `LayoutRight` (species contiguous per cell) coalesces kernels that
   put a team per cell and species across vector lanes, which is what chemistry
   and transport of larger mechanisms use (section 5). Kernels index through
-  the `View`, so this is a measured choice in milestone 10, not an
-  architectural one. The starting point is `LayoutRight`.
+  the `View`, so this is a measured choice ([Layout](#gpu-execution)), not
+  an architectural one. The default is `LayoutRight`.
 - The time integrator, `axpby`, halo exchange, restart and conservation sums
   take a `State` and loop over both parts. Without a mechanism the species
   extent is 0 and these loops vanish.
@@ -172,58 +176,47 @@ restarts stay bit-identical.
 
 ### Surrogate thermodynamics for the flux
 
-From a cell's `(rho, T, Y)` the RHS computes the frozen ratio of specific heats
-and an energy offset:
-
-```text
-gamma = cp(T, Y) / cv(T, Y)
-e0    = e(T, Y) - R(Y) T / (gamma - 1)        so   rho e = p / (gamma - 1) + rho e0  (exact at the cell)
-a^2   = gamma p / rho                          (frozen sound speed)
-```
-
-For a calorically perfect gas `e0 = 0` and `gamma` is the constant `gamma`.
-These two numbers are what the Riemann solvers, the characteristic projection
-and the time step need; they are reconstructed to faces like any other scalar
-(section 3).
+From a cell's `(rho, T, Y)` the RHS computes the frozen ratio of specific
+heats `gamma` and an energy offset `e0` such that
+`rho e = p / (gamma - 1) + rho e0` holds exactly at the cell
+([theory](../theory/fluxes.md#frozen-surrogates)). For a calorically perfect
+gas `e0 = 0` and `gamma` is the constant `gamma`. These two numbers are what
+the Riemann solvers, the characteristic projection and the time step need;
+they are reconstructed to faces like any other scalar (section 3).
 
 ## 3. Numerics for multicomponent flow
 
 ### Riemann solvers
 
-Today every solver takes `W = [rho, u, p]` per side and one global `gamma`.
-They become functions of `W` and per-side `(gamma, e0)`:
+Every solver is a function of `W = [rho, u, p]` and the per-side
+`(gamma, e0)` ([theory](../theory/fluxes.md#mixture-riemann-solvers)), so
+the face states have a fixed width whatever the species count (decision 3):
 
-- `rho E = p / (gamma - 1) + rho e0 + rho |u|^2 / 2`,
-  `a = sqrt(gamma p / rho)`, `H = (rho E + p) / rho`.
 - **Rusanov, HLL, HLLC** need only `U`, `F` and `a` per side: direct
   generalization. Einfeldt speeds use the perfect-gas Roe averages with
-  `sqrt(rho)`-weighted averages of `gamma` and `e0`,
-  `a_roe^2 = (gamma_roe - 1) (H_roe - e0_roe - |u_roe|^2 / 2)`, so that a mixture
+  `sqrt(rho)`-weighted averages of `gamma` and `e0`, so that a mixture
   whose sides share `gamma` and have `e0 = 0` gets exactly the perfect-gas
-  speeds (Einfeldt's 1988 `gamma`-free estimate
+  speeds. Einfeldt's 1988 `gamma`-free estimate
   `(sqrt(rho_L) a_L^2 + sqrt(rho_R) a_R^2) / (sqrt(rho_L) + sqrt(rho_R)) + eta_2 (u_R - u_L)^2`
   was the plan, but it differs from the perfect-gas solver's speeds, and the
-  one-species mixture could not then reproduce it; implementation, milestone 3).
-  The low-Mach correction uses each side's `gamma` in its Mach number.
+  one-species mixture could not then reproduce it.
 - **Roe and RHLL** need a Roe average for a variable-`gamma` gas
-  (Shuen, Liou & van Leer 1990; Glaister 1988). As implemented (milestone
-  12): with `p = kappa rho e + chi rho` per side (`kappa = gamma - 1`,
+  (Shuen, Liou & van Leer 1990; Glaister 1988). With
+  `p = kappa rho e + chi rho` per side (`kappa = gamma - 1`,
   `chi = -kappa e0`), any averages leave a pressure residual
   `dp - chi_roe d(rho) - kappa_roe d(rho e)` from the jump in composition,
   which a multicomponent Roe matrix carries in its species waves. Those move
   at `u_n` with the entropy and shear waves, so all linearly degenerate waves
   together carry `dU` minus the two acoustic waves, whatever the equation of
-  state, and the flux takes the jump form
-  `F = (F_L + F_R - |u_n| dU - sum_+- (|u_n +- a| - |u_n|) alpha_+- r_+-) / 2`,
-  `alpha_+- = (dp +- rho_roe a du_n) / (2 a^2)`, `r_+- = [1, u +- a n, H +- a u_n]`.
-  The Roe property then holds for any `a`; it is `a_roe` of the Einfeldt
-  speeds above, so the species never enter the solver. A contact between
-  gases is upwinded exactly, and with one `gamma` and `e0 = 0` the flux is the
-  perfect-gas Roe flux to round-off. RHLL rotates as for one gas, with HLL
-  and Roe on `(gamma, e0)` and the larger side's frozen sound speed scaling
-  its fallback threshold; the single-gas solvers are unchanged bit for bit.
+  state: the jump form of the flux. The Roe property then holds for any `a`;
+  it is `a_roe` of the Einfeldt speeds above, so the species never enter the
+  solver. A contact between gases is upwinded exactly, and with one `gamma`
+  and `e0 = 0` the flux is the perfect-gas Roe flux to round-off. RHLL
+  rotates as for one gas, with HLL and Roe on `(gamma, e0)` and the larger
+  side's frozen sound speed scaling its fallback threshold; the single-gas
+  solvers are unchanged bit for bit.
 - The perfect-gas instantiation passes the constant `gamma` and `e0 = 0`
-  as compile-time-known values, so it compiles to the current code.
+  as compile-time-known values, so it compiles to the single-gas code.
 
 Species are not passed to the Riemann solvers at all. The mass flux
 `mdot = F_rho` at every face quadrature point is stored (one value per point)
@@ -232,11 +225,7 @@ and the species fluxes follow from it.
 ### Species fluxes
 
 [Larrouturou's scheme (1991)](https://doi.org/10.1016/0021-9991(91)90253-H): the species flux is the mass flux times the
-upwind mass fraction,
-
-```text
-F_k = max(mdot, 0) Y_k^L + min(mdot, 0) Y_k^R
-```
+upwind mass fraction ([theory](../theory/fluxes.md#species-fluxes)).
 
 - If `Y^L`, `Y^R` are in `[0, 1]` and sum to 1, then `sum_k F_k = mdot` exactly
   and `rho Y_k` stays non-negative whenever `rho` does, under the same CFL
@@ -285,7 +274,7 @@ The design:
       minimum of Barth-Jespersen (or Venkatakrishnan) over all scalars, with
       the flow block's neighbors and ghost placement. The gradients are
       stored (`N_DIM` words per scalar and cell; recomputing them in the
-      species-flux kernel instead is a milestone-10 memory option). Each
+      species-flux kernel instead would save that memory). Each
       `Y_k` that leaves `[0, 1]` at a face by at most `OWN_CUT_LO = 3e-5`
       (an absolute change of `Y_k` at the face) then scales its own gradient
       so that it stays in, and the cell's most abundant species takes the
@@ -396,15 +385,57 @@ The design:
     from their initial states) give the same solution with the ramp as with
     the switch, so no cut there falls in the ramp.
 
+    Detailed mechanisms (issue #1243) were checked on 1D stoichiometric
+    flames at 300 K and 1 atm (`tools/setup/flame_restart.py` from Cantera,
+    mixture-averaged transport, MUSCL without limiter, two flame times for
+    CH4 and three for H2): CH4/air with FFCM-2 (`ffcm2.yaml`, 96 species, 4
+    thicknesses upstream and 5 downstream) and H2/air with `h2o2.yaml`
+    (`explicit_step`), against the same run with the ramp at 16 and 32 cells
+    per thermal thickness respectively. Flame speed from the fuel's mass
+    balance over the last flame time (inflow minus the change of the fuel in
+    the domain), front temperature error the largest `|T - T_ref|` with both
+    fronts aligned at their maximum of `dT/dx`, and radical peaks of the last
+    output. "Own" keeps every cut on its species' slope, "shared" sends every
+    cut to the shared limiter (main before #1225):
+
+    | 8 cells per thickness | ramp `3e-5`-`3e-4` | switch `1e-5` | own | shared |
+    |---|---|---|---|---|
+    | CH4: flame speed against the 16-cell run | -1.49% | -2.10% | -1.43% | -3.11% |
+    | CH4: front temperature error [K] | 15.5 | 20.7 | 14.9 | 30.1 |
+    | CH4: peak `CH3` / `HCO` / `CH2` | -0.4% / -1.5% / -0.9% | -2.2% / -3.3% / -3.4% | -0.2% / -1.4% / -0.7% | -8.6% / -7.8% / -7.5% |
+    | CH4: peak `H` / `O` / `H2O2` | -1.0% / -0.8% / +13.2% | -1.7% / -1.6% / +18.4% | -1.0% / -0.8% / +13.3% | -3.7% / -3.9% / +28.1% |
+    | H2: flame speed against the 32-cell run | -3.11% | -2.96% | -3.12% | -2.90% |
+    | H2: peak `HO2` / `H2O2` | -3.4% / +20.8% | -5.6% / +27.3% | -2.8% / +17.7% | -6.7% / +29.3% |
+
+    The ramp is within 0.1% of keeping every cut on its species in flame
+    speed and close to it in every peak, and better than shared bounds or a
+    lower threshold on every quantity of the table for CH4 (of the other
+    peaks, `HO2` and `CH3O` differ by at most 3% between the four). H2's
+    flame speed moves by 0.2% at most between all variants (the switch at
+    `1e-4` and `1e-3` and ramps a decade lower or higher included), well
+    below the 3% the resolution costs; its front temperature error, 160 K
+    against the 32-cell run, is resolution and moves by 7 K. The cuts of
+    `1e-5` and more at 8 cells are those of the fuel and its first
+    intermediates in CH4 (`CH4`, `CH3`, `C2H6`, `C2H4`, `CH3O2`) and of
+    `H`, `O`, `OH`, `HO2` and `H2O` in H2; the scarcer radicals of CH4
+    (`HCO`, `CH2`, `CH3O`) are cut by less than `1e-5`, so always on their
+    own slope. At 5 cells
+    per thickness more cuts enter the ramp: CH4's flame speed is -6.7% with
+    the ramp, -5.6% with every cut kept to its species and -7.6% shared, but
+    H2's is -8.1% with the ramp, -8.8% own and -8.1% shared, and the radical
+    peaks favor neither consistently, so the thresholds stay: raising them
+    would also lose the propane flame's accuracy above.
+
     Three things to know about the thresholds:
 
     - it is absolute, a change of `Y_k` at a face, not relative to `Y_k`:
       whether a cut stays with its species depends on how steeply the species
       vanishes across the cell, not on how abundant it is;
-    - detailed mechanisms are untested with limiter `none`: their radicals
-      (`H`, `O`, `OH`, `HO2`) peak at `1e-5` to `1e-4`, so their cuts at a
-      flame front fall in the ramp or on either side of it, and the two-step
-      propane flames above have no such species (issue #1243);
+    - a cut is at most of the order of the species' largest value over the
+      cell's stencil (a quarter of it on a uniform 1D grid), so the scarcest
+      radicals of a detailed mechanism are always cut on their own slope;
+      which cuts reach the ramp in detailed-mechanism flames, and what the
+      ramp does to them, is above;
     - the ramp is a smoothstep, so the limiter is continuous but varies
       fastest in the middle of the decade, about 1.5 times its mean rate.
 
@@ -420,7 +451,7 @@ The design:
    interfaces at constant density (common in non-premixed flames). It becomes
    the maximum of the variances of `rho` and of the mixture molar mass `W`.
 
-As implemented (milestone 4): the primitive eigenvectors take the face
+As implemented: the primitive eigenvectors take the face
 average of `W` and the sound speed from the average of the two cells' frozen
 `gamma`; the entropy field's choice on each face side is stored as one byte
 (`0xFF` for the large stencil, else a bitmask of the kept sector stencils,
@@ -434,7 +465,7 @@ converges at about third order there, at fifth order once resolved (2D).
 At sharp contacts between gases of different `gamma` the conservative
 scheme's pressure error stays at 2-3% under refinement with TENO5 (the contact
 stays a few cells wide), against a slow decrease with MUSCL: double flux
-(milestone 5) is the remedy.
+is the remedy.
 
 This makes species reconstruction a sequence of dot products with weights
 already computed for the flow block: no smoothness indicators per species and
@@ -452,12 +483,10 @@ cost of energy conservation in proportion to the jump; Houim & Kuo switch back
 to the conservative flux at shocks. The surrogate interface makes it a
 localized change: a face computes two fluxes, one with each side's frozen
 `(gamma, e0)`, so the per-face flux array of #49's deterministic
-accumulation gets a second slot for the energy flux. It is milestone 5, enabled by input,
-right after the conservative scheme and the interface test that measures the
-oscillations. A TENO/double-flux scheme on unstructured meshes appears not to
+accumulation gets a second slot for the energy flux. A TENO/double-flux scheme on unstructured meshes appears not to
 have been published, so this is also where Mallard would be new.
 
-As implemented (milestone 5, `[numerics] double_flux = true`): `(gamma, e0)`
+As implemented (`[numerics] double_flux = true`): `(gamma, e0)`
 are frozen per cell once per time step, from the true equation of state at the
 step's start (the temperature seed's only update in this mode, so its history
 stays rank independent), and every stage takes the cells' pressure from the
@@ -467,7 +496,7 @@ mean of the two (conservative, and equal to both at a contact, where HLLC
 and Roe return the upwind physical flux), so `mdot` and the species fluxes stay
 unique, and each side takes its own energy flux (one extra word per face).
 Both fluxes estimate the wave speeds with each side's own frozen
-`(gamma, e0)` (milestone 12): HLL and Rusanov smear a contact by an amount set
+`(gamma, e0)`: HLL and Rusanov smear a contact by an amount set
 by those speeds, and with each flux's own they gave the two fluxes different
 mass fluxes there, perturbing `p` by 0.1% (as did RHLL, which is HLL at a
 contact without a velocity jump).
@@ -500,17 +529,16 @@ limit the flow step (section 4).
 
 ### Strang splitting (default)
 
-```text
-U^n --chem(dt/2)--> U* --SSPRK3 flow step(dt)--> U** --chem(dt/2)--> U^{n+1}
-```
+Chemistry over `dt / 2`, the explicit flow step over `dt`, chemistry over
+`dt / 2` ([theory](../theory/time_integration.md#strang-splitting)), each
+cell's chemistry a constant-volume, adiabatic reactor
+([theory](../theory/chemistry_radiation.md#reactor-equations)).
 
-- Chemistry changes only `rho Y_k`. `rho`, `rho u` and `rho E` are constant in
-  each cell during a chemistry substep, so each cell is a constant-volume,
-  adiabatic 0D reactor: `dY_k/dt = W_k omega_k / rho` with `T` following from
-  `e`. The integrator state is `(Y_1 .. Y_Ns, T)`; `T` is carried as an
-  unknown (`dT/dt = -sum_k e_k W_k omega_k / (rho cv)`), which gives a better
-  conditioned Jacobian than recomputing `T` from `e` in every RHS, and is
-  checked against `e` at the end of the substep.
+- Chemistry changes only `rho Y_k`, so `rho`, `rho u` and `rho E` stay
+  constant in each cell during a chemistry substep. `T` is carried as an
+  unknown of the reactor rather than recomputed from `e` in every RHS, which
+  gives a better conditioned Jacobian, and is checked against `e` at the end
+  of the substep.
 - The two half steps of consecutive steps are fused (one `dt` chemistry
   call between flow steps) except around output and restart times, as usual.
 - Second order in time for smooth problems; the flow integrator, the CFL
@@ -554,13 +582,10 @@ U^n --chem(dt/2)--> U* --SSPRK3 flow step(dt)--> U** --chem(dt/2)--> U^{n+1}
 `[chemistry] coupling = "simpler"` (#233): the SIMPLER scheme of
 [Wu, Ma & Ihme 2019](https://doi.org/10.1016/j.cpc.2019.04.016) (eqs. 3.18,
 arXiv:1712.00953), with `T` the flow's right-hand side (fluxes, sources,
-sponges) and `R` the chemistry:
-
-```text
-c   = -T(U^n)
-U*  = U(t_n + dt)  of  dU/dt = R(U) - c,  U(t_n) = U^n           (reaction substep, over dt)
-U^{n+1} = U(t_n + dt)  of  dU/dt = T(U) + c,  U(t_n + dt/2) = U*   (transport substep, over dt/2)
-```
+sponges) and `R` the chemistry: a reaction substep over `dt` with the
+transport tendency `-c = T(U^n)` as a constant source, then a transport
+substep over `dt / 2` on `T(U) + c`
+([theory](../theory/time_integration.md#simpler-balanced-splitting)).
 
 - **Second order.** For `U' = (A + B) U` the reaction substep gives
   `U^n + dt (A + B) U^n + dt^2/2 (A^2 + AB) U^n + O(dt^3)`, and the
@@ -615,20 +640,15 @@ each right-hand side. In the reaction substep every owned cell moves to
 `U^n + dt T(U^n)` in `rho`, `rho u`, `rho E`, and in `rho Y_k` unless it
 reacts; a cell reacts if its chemistry is active (as for Strang splitting)
 at `U^n` or at that end state. A reacting cell is the constant-volume
-reactor with constant sources (`ConstantVolumeReactor::forcing`): with
-`y_k = rho Y_k / rho^n`, `dy_k/dt = W_k omega_k / rho^n + g_k` with
-`g_k = T_k(U^n) / rho^n`, and the internal energy per volume linear in time
-between `U^n` and the end state (`g_e`), which gives
-`dT/dt = (g_e - sum_k e_k g_k - sum_k u_k omega_k / rho^n) / sum_k y_k cv_k`.
-The system stays autonomous; the species rows of the Jacobian are
+reactor with constant sources (`ConstantVolumeReactor::forcing`,
+[theory](../theory/time_integration.md#simpler-balanced-splitting)), with the
+internal energy per volume linear in time between `U^n` and the end state:
+the system stays autonomous, the species rows of the Jacobian are
 unchanged and the `T` row gains `-sum_k cv_k g_k / cv` and the forcing in
-`dT/dt` (checked against finite differences). The end mass fractions are
-clipped and renormalized as before, at the end density `rho^n (1 + dt
-sum_k g_k)`. A forcing that removes a species can make the exact solution
-negative by up to `dt max(0, -g_k)` (the source does not vanish with the
-species, chemistry may not restore it), so sub-steps are rejected only
-below `-atol - dt max(0, -g_k)`. With TFLES's or PaSR's rate multiplier `s` the
-reactor runs over `s dt` with `g / s`, which is the same ODE. Simplified
+`dT/dt` (checked against finite differences). A forcing that removes a
+species can make the exact solution negative by up to `dt max(0, -g_k)`
+(the source does not vanish with the species, chemistry may not restore
+it), hence the looser rejection bound. Simplified
 SDC ([Zingale et al. 2022](https://arxiv.org/abs/2206.01285)) needs the same
 call with another constant forcing (the advective tendency of the last
 iterate) per iteration. Not combined with `double_flux` (its thermodynamics
@@ -732,17 +752,14 @@ Validation against Strang splitting (h2o2, MUSCL, HLLC, SSPRK3):
   flow work (TENO troubled cells, species fluxes) uses the dynamic mesh
   rebalancing prepared in [mpi.md, section 10](mpi.md#10-dynamic-load-balancing),
   with the measured per-cell chemistry cost added to the partition weights.
-  Implemented in milestone 11 ([below](#as-implemented-milestone-11)), with
-  the cost from the cells' last sub-step counts and without partition
-  weights.
+  Implemented ([below](#chemistry-load-balancing)) with the cost from the
+  cells' last sub-step counts and without partition weights.
 
-### As implemented (milestone 8)
+### In the solver
 
-`src/solver/solver_chemistry.cpp`: `take_step` runs chemistry over `dt / 2`,
-the flow step, and chemistry over `dt / 2` again; the two halves of
-consecutive steps are not fused yet (each half restarts RODAS from the
-cell's last sub-step, so the cost of the split is one extra Jacobian per
-cell and step; fusing is an optimization for later). Owned cells are
+Each half step restarts RODAS from the cell's last sub-step, so an unfused
+split costs one extra Jacobian per cell and step; the two halves of
+consecutive steps are fused by default ([below](#gpu-execution)). Owned cells are
 processed in chunks sized to keep the per-cell work memory (mass fractions,
 RODAS vectors, two `(Ns + 1)^2` matrices, pivots and the audit's clipped
 species masses) under 1 GiB; in each chunk a
@@ -754,10 +771,8 @@ refreshes them. Chemistry does not update the Newton seed of `T`
 (`T_SEED`): only the RHS does, so halo copies of a cell keep the same seed
 as its owner and runs stay bitwise independent of the rank count (writing
 the seed from chemistry broke this at the 1e-5 level through the ignition
-delay's sensitivity to 1e-10 differences in `T`). `CHEM_H` is restarted;
-`HRR` and `CHEM_COST` are output variables. PLOG (`ln k` linear in `ln p`
-between levels, constant outside, rates at one pressure summed) and
-Chebyshev reactions use `p = C_total R T`, so their Jacobian gains
+delay's sensitivity to 1e-10 differences in `T`). `CHEM_H` is restarted.
+PLOG and Chebyshev reactions use `p = C_total R T`, so their Jacobian gains
 `d q / d C_j = q (d ln k / d ln p) / C_total` for every `j` and
 `d q / dT` a `(d ln k / d ln p) / T` term.
 
@@ -771,7 +786,7 @@ Validation (MUSCL, HLLC, SSPRK3, h2o2 mechanism, default tolerances):
   speed against $D_\mathrm{CJ}$ = 1616.9 m/s: +0.11%, +0.01%, 0.00% at 10, 20, 40 cells
   per ZND induction length (1.525 mm); induction length -4.5%, -1.8%, +2.7%
   (one cell at 40 is 2.5%); peak pressure 174.8 kPa against the von
-  Neumann 174.7 kPa. Roe and RHLL (milestone 12; in 1D RHLL is HLL, the
+  Neumann 174.7 kPa. Roe and RHLL (in 1D RHLL is HLL, the
   velocity jump being normal to every face) give the same front speed and
   induction length to the digits above at 10 and 20 cells per induction
   length (+0.11% and +0.01%; -4.5% and -1.8%), with profiles within 0.6% of
@@ -782,28 +797,21 @@ Validation (MUSCL, HLLC, SSPRK3, h2o2 mechanism, default tolerances):
   315.7, 315.7 kPa.
 - A100 with one cell per thread: these 1D cases (2,400 to 16,000 cells) run
   at 0.2-2 M cells/s, latency-bound (4-14 ms per step, 60-90% in chemistry);
-  a CPU with 8 threads reaches 0.6 M cells/s on them. Milestone 10's
-  team-per-cell kernels and larger meshes are what the GPU needs.
+  a CPU with 8 threads reaches 0.6 M cells/s on them. Team-per-cell kernels
+  and larger meshes are what the GPU needs ([below](#gpu-execution)).
 
 ### Radiative heat loss (optically thin; issue #160)
 
-`[radiation]` adds the optically thin model of the TNF workshop. Each cell
-loses $q = 4\sigma\sum_i p_i a_i(T)\,(T^4 - T_\mathrm{amb}^4)$ [W/m³], where $p_i$ are
-the partial pressures [atm] of H2O, CO2, CO and CH4 and $a_i(T)$ their
-Planck-mean absorption coefficients. The coefficients are fits to RADCAL
-([Grosshandler 1993](https://doi.org/10.6028/NIST.TN.1402)) over 300-2500 K,
-distributed with the TNF radiation model
-([Barlow et al. 2001](https://doi.org/10.1016/S0010-2180(01)00313-3)): H2O
-and CO2 as fifth-order polynomials in 1000/T, CH4 as a quartic in T, and CO
-as two quartics joined at 750 K (`src/chemistry/radiation.h`).
+`[radiation]` adds the optically thin model of the TNF workshop, with its
+RADCAL fits of the Planck-mean absorption coefficients of H2O, CO2, CO and
+CH4 ([theory](../theory/chemistry_radiation.md#optically-thin-radiation)).
 
 - **Where.** The loss is a pointwise sink of `rho E` in the flow RHS
   (`src/solver/solver_radiation.cpp`, after the other sources). SSPRK3
   integrates it with the flow, outside the chemistry's half steps, so the
   constant-volume reactors stay adiabatic. The term is not stiff: the
   radiative time `rho cp T / q` is 0.1-1 s in flames, against flow steps of
-  about 1e-7 s. `T` is `p / (rho R)` from the cell's state and
-  `p_i = rho_i R_u T / W_i`, all in double precision.
+  about 1e-7 s.
 - **Determinism.** One kernel runs over the owned cells, each from its own
   state, so runs stay bitwise independent of the rank count (the MPI test
   covers it). Runs without `[radiation]` launch nothing and are unchanged.
@@ -811,11 +819,10 @@ as two quartics joined at 750 K (`src/chemistry/radiation.h`).
   CO2 fits with no background term (its boundary emissivities are zero).
   `species = ["H2O", "CO2"]` with `T_ambient = 0` reproduces it, to 1e-9 in
   the unit test.
-- **Limits.**
-    - No absorption: the model holds where the gas is optically thin, such as
-      laboratory-scale flames at 1 atm. With reabsorption, the limits and the
-      limit speeds move ([Ju, Masuya & Ronney 1998](https://doi.org/10.1016/S0082-0784(98)80116-1)).
-    - The fits cover 300-2500 K.
+- **Limits.** No absorption: the model holds where the gas is optically
+  thin, such as laboratory-scale flames at 1 atm. With reabsorption, the
+  limits and the limit speeds move
+  ([Ju, Masuya & Ronney 1998](https://doi.org/10.1016/S0082-0784(98)80116-1)).
 
 #### Validation
 
@@ -908,7 +915,7 @@ What the GPU literature says about integrators and parallel layout:
   **QSS-reduced mechanisms** remain the main lever for very large mechanisms;
   both produce ordinary Cantera YAML files that need nothing from us.
 - No library publishes a throughput-versus-species-count curve on an A100 for
-  10-1000 species. The benchmark suite (section 11) produces one.
+  10-1000 species. The benchmark suite (section 10) produces one.
 
 ### Recommendation
 
@@ -945,7 +952,7 @@ Tradeoffs:
   for large mechanisms at loose tolerances. The interface is built for both,
   and the benchmarks decide when BDF is worth adding.
 - If Sandia ships a Kokkos 5 TChem, adopting its kinetics behind our integrator
-  interface becomes a reasonable alternative to milestone 6; nothing here
+  interface becomes a reasonable alternative to our own; nothing here
   precludes it.
 
 ### Device mechanism representation
@@ -970,18 +977,12 @@ neighboring lanes run the same loop trip counts.
 
 ### Rates
 
-Per cell (one thread, or one team with reactions across lanes):
-
-1. Concentrations `C_k = rho Y_k / W_k`; `g_k / (R_u T)` from the NASA
-   polynomials (one evaluation per species, shared by all reactions).
-2. Forward rate constants in log form: `k_f = exp(log A + b log T - Ea / (R_u T))`.
-3. Third-body concentrations; falloff blending `Pr`, `F` (Troe/SRI); PLOG
-   interpolation at `p = rho R T`; Chebyshev.
-4. Reverse rate constants from `Kc = exp(-sum_k nu_k g_k / (R_u T)) (p_atm / R_u T)^sum nu`,
-   unless explicit.
-5. Rates of progress `q_i = k_f prod C^nu' - k_r prod C^nu''`, and net
-   production `omega_k = sum_i nu_ki q_i` accumulated in registers (small
-   mechanisms) or team scratch memory (large ones).
+Per cell (one thread, or one team with reactions across lanes), as in
+[theory](../theory/chemistry_radiation.md#finite-rate-kinetics): the Gibbs
+energies `g_k / (R_u T)` are evaluated once per species and shared by all
+reactions (forward constants in log form, equilibrium constants for the
+reverse ones), and the net production rates are accumulated in registers
+(small mechanisms) or team scratch memory (large ones).
 
 ### Jacobian
 
@@ -997,9 +998,9 @@ column), then chain-ruled to `(Y, T)`.
   LU (pattern of L and U) once at setup; the device does a numeric
   factorization without pivoting over the fixed pattern, with a diagonal
   check that falls back to a smaller step. Zero-RK's GPU path refactorizes
-  on a fixed pattern in the same way (cuSolverRf); whether static pivoting is
-  robust enough across our mechanisms is checked in milestone 10, with
-  threshold partial pivoting within the pattern as the fallback.
+  on a fixed pattern in the same way (cuSolverRf). Static pivoting proved
+  robust enough across our mechanisms ([Sparse LU](#gpu-execution)); a
+  vanishing pivot rejects the sub-step.
 - Approximations that keep the integrator converging while cutting cost
   (dropping the third-body and falloff concentration derivatives, as some codes do)
   are a tuning option, measured against the exact Jacobian.
@@ -1018,20 +1019,11 @@ step-size control stalls at depletion. Cantera evaluates the exact law
 pow otherwise); its CVODES integration of the two-step propane mechanism fails
 at fuel depletion at `rtol = 1e-12`, and its reference data are generated at
 `1e-10`. Mallard regularizes the rate law itself, below
-`C_reg = 1e-12` kmol/m³ (`KineticsTable::C_REG`):
-
-$$
-C^n \to
-\begin{cases}
-C_\mathrm{reg}^n\,x\left((2 - n) + (n - 1)\,x\right) & 0 \le x < 1, \\
-C_\mathrm{reg}^n\,(2 - n)\,x & x < 0,
-\end{cases}
-\qquad x = \frac{C}{C_\mathrm{reg}},
-$$
-
-the quadratic through the origin that matches `C^n` and its slope at
-`C_reg` (`C^1`), continued linearly to negative concentrations as integer
-orders are (a negative reactant gives a restoring rate). The slope at zero is
+`C_reg = 1e-12` kmol/m³ (`KineticsTable::C_REG`), by the quadratic through
+the origin that matches `C^n` and its slope at `C_reg`
+([theory](../theory/chemistry_radiation.md#fractional-orders)), continued
+linearly to negative concentrations as integer orders are (a negative
+reactant gives a restoring rate). The slope at zero is
 `(2 - n) C_reg^(n - 1)`, finite, and the rate is monotone; the analytical
 Jacobian differentiates the regularized law, so RODAS sees the exact
 Jacobian of the right-hand side it integrates. Below `C_reg` the reactant
@@ -1052,15 +1044,13 @@ the V1 conditions to depletion of fuel (lean), oxygen (rich) or both
 (stoichiometric) against Cantera: ignition delays within 0.5%, end states
 within `1e-6` in `Y`.
 
-As implemented (milestone 6, `src/chemistry/kinetics.h`): one table set per
+As implemented (`src/chemistry/kinetics.h`): one table set per
 mechanism, compressed rows per reaction for the forward orders, the products
 (reverse orders), the nonzero net coefficients and the non-default third-body
-efficiencies; elementary, three-body and falloff (Lindemann, Troe, SRI)
-reactions, explicit colliders `(+AR)`, irreversible reactions, non-integer
-forward orders, duplicates, rate constants in any units. The kinetics layer
+efficiencies. The kinetics layer
 returns the rates of progress with `d q / dT` at fixed concentrations, the
 production rates, and the dense `d omega / d C`; the chain rule to the
-reactor's `(Y, T)` is the integrator's (milestone 7). Rates of progress and
+reactor's `(Y, T)` is the integrator's. Rates of progress and
 production rates match Cantera to 1e-10 for h2o2, GRI-3.0 and a test
 mechanism with every reaction type; both derivatives match Richardson-
 extrapolated finite differences to 1e-6 of their row norms.
@@ -1083,42 +1073,26 @@ constant-volume reactor over the splitting step:
   with the energy unchanged (so `T` follows).
 
 A variable-order BDF integrator (CVODE-like, reusing the Jacobian over many
-steps) is more efficient for large mechanisms with loose tolerances and is a
-later milestone behind the same interface, either our own or Kokkos Kernels'
-batched BDF if it proves adequate (our own, as an option:
-[BDF integrator](#bdf-integrator-issue-143)). An explicit stabilized integrator (RKC/ROCK)
-is an option for mildly stiff cases (preheat zones, very small `dt`).
+steps) is more efficient for large mechanisms with loose tolerances; it is
+an option behind the same interface ([BDF integrator](#bdf-integrator-issue-143)).
+An explicit stabilized integrator (RKC/ROCK) is an option for mildly stiff
+cases (preheat zones, very small `dt`). The interface takes an optional
+per-cell forcing (SDC-style coupling, used by SIMPLER).
 
-```cpp
-struct ChemistryIntegrator {
-    // Advance every active cell over dt at constant (rho, e).
-    // Y, T, h_last are updated in place; forcing is optional (SDC-style coupling).
-    virtual void advance(double dt, CellQueue active, SpeciesView Y, View T,
-                         View h_last, ConstView rho, ConstView e,
-                         std::optional<ForcingView> forcing, CostView cost) = 0;
-};
-```
-
-As implemented (milestone 7, `src/chemistry/rosenbrock.h`, `reactor.h`):
-RODAS with Hairer's coefficients (`rodas.f`), one cell per thread, dense LU
-with partial pivoting in per-cell work memory (`2 (Ns + 1)^2 + 16 Ns + 4 Nr + 10`
-doubles: the Jacobian is kept across rejected sub-steps). The error norm is
-the RMS of `err_i / (atol_i + rtol max(|y0_i|, |y1_i|))` (Hairer's), with
-`atol` on `Y` only and one `rtol` (default 1e-6) on `Y` and `T`; sub-step
-factor `0.9 err^(-1/4)` within [0.2, 6], no growth right after a rejection.
-Sub-steps to `Y_k < -atol` or non-finite errors are rejected. At the end of
-each call, negative `Y_k` are clipped, `Y` renormalized and `T` recomputed
-from the initial `e`. The reactor Jacobian in `(Y, T)` includes the `T`
-dependence of `cv` (a new `d cp / dT` in the thermo tables); it matches
-finite differences to 1e-6 of the row norm for the three test mechanisms.
-`mallard reactor` is constant volume only; constant pressure (another
-Jacobian, no solver use) is left until a case needs it. V1/V2 at the
-default tolerances, in device kernels, with each run split into three
-calls as splitting steps would: ignition delays within 1.4e-4 (H2/air,
-h2o2) and 3e-6 (CH4/air, GRI-3.0) of Cantera's at rtol 1e-12, `T` at 0.5
-and 2 delays within 1%, equilibrium `T` within 0.1 K and mass fractions
-within 1e-4 over the 36 cases. V3 (large mechanisms) moves to milestone 10
-with the sparse LU.
+As implemented (`src/chemistry/rosenbrock.h`, `reactor.h`;
+[theory](../theory/time_integration.md#stiff-integration-rodas)): RODAS with
+Hairer's coefficients, error norm and step control, dense LU with partial
+pivoting in per-cell work memory (`2 (Ns + 1)^2 + 16 Ns + 4 Nr + 10`
+doubles: the Jacobian is kept across rejected sub-steps). The reactor
+Jacobian in `(Y, T)` includes the `T` dependence of `cv` (a `d cp / dT` in
+the thermo tables); it matches finite differences to 1e-6 of the row norm
+for the three test mechanisms. `mallard reactor` is constant volume only;
+constant pressure (another Jacobian, no solver use) is left until a case
+needs it. V1/V2 at the default tolerances, in device kernels, with each run
+split into three calls as splitting steps would: ignition delays within
+1.4e-4 (H2/air, h2o2) and 3e-6 (CH4/air, GRI-3.0) of Cantera's at rtol
+1e-12, `T` at 0.5 and 2 delays within 1%, equilibrium `T` within 0.1 K and
+mass fractions within 1e-4 over the 36 cases.
 
 ### Precision
 
@@ -1140,7 +1114,7 @@ with an implementation-defined tree), and the per-cell code path (thread or
 team, team size) depends only on the mechanism and the build, never on the
 cell, its bin or its rank, so binning and load balancing only reorder work.
 
-### As implemented (milestone 10)
+### GPU execution
 
 `src/chemistry/lanes.h`, `sparse_lu.h`; `src/solver/cell_chemistry.*`;
 `benchmarks/`.
@@ -1264,8 +1238,8 @@ Baselines (`benchmarks/`, recorded in `benchmarks/baselines.csv`): cells per
 second over one splitting step on states sampled along an ignition (2-38%
 of them igniting, as the ignition's length in the sampled time; "1%": one in
 a hundred), the best of the calls after a warm-up, one A100 (CUDA 12.9,
-double). "Thread, unordered, dense" is milestone 8's execution (one thread
-per cell, queue order, dense LU), the "before" of this milestone:
+double). "Thread, unordered, dense" is the first execution (one thread
+per cell, queue order, dense LU), before the work above:
 
 | Case | Species | Execution | dt = 1e-8 s | dt = 1e-6 s |
 |---|---|---|---|---|
@@ -1278,12 +1252,12 @@ per cell, queue order, dense LU), the "before" of this milestone:
 | | | thread, ordered, sparse | 222k | 126k |
 | | | thread, unordered, dense | 121k | 98k |
 | GRI-3.0 1% | | warp, sparse, ordered / unordered | 525k / 531k | 531k / 512k |
-| n-dodecane | 100 | warp per cell, sparse LU, ordered (milestone 10) | 308k | 28.9k |
+| n-dodecane | 100 | warp per cell, sparse LU, ordered | 308k | 28.9k |
 | | | warp, sparse, unordered | 307k | 27.6k |
 | | | warp, dense | 89.6k | 9.8k |
 | | | thread, unordered, dense | 11.7k | 874 |
 | n-dodecane 1% | | warp, sparse, ordered / unordered | 327k / 305k | 29.0k / 28.1k |
-| n-hexane | 1268 | warp per cell, sparse LU, ordered (milestone 10) | 5.13k | 190 |
+| n-hexane | 1268 | warp per cell, sparse LU, ordered | 5.13k | 190 |
 | | | warp, sparse, full Jacobian | 677 | 23 |
 | | | warp, dense | 3.9 | (not run) |
 
@@ -1323,7 +1297,7 @@ with 1, 53k with 2, 57k with 3-4, 16k with 5-8, 8k with 9-16; GRI-3.0 64.5k
 with 1 and 1k with 3-4; n-dodecane 16.1k with 1 and 256 with 65-128;
 n-hexane 1008 with 1 and 16 with 33-64. At 1e-8 s every cell takes one.
 
-Against milestone 8's execution: 1.6x for h2o2 at 1e-6 s (ordering; 3% slower
+Against the first execution: 1.6x for h2o2 at 1e-6 s (ordering; 3% slower
 at one sub-step per cell, the sort's cost), 4.3-5.4x for GRI-3.0 and 26-33x
 for n-dodecane (warp per cell and sparse LU). A warp per cell beats a thread
 per cell 2.4-3.9x at 53 species (both with the sparse LU); the sparse LU is 1.5x faster than the dense
@@ -1334,13 +1308,13 @@ cells take many sub-steps and costs about 1% where all take one. Work memory
 in team scratch (`shared`) fits fewer cells per multiprocessor and was slower
 in every case, so it is off by default.
 
-Full solver on the A100, milestone 8 (main before this milestone) against this
-one at its defaults, time per step (`benchmarks/solver/reactive_shock_tube_2d.toml`,
+Full solver on the A100, the first execution against the GPU execution above
+at its defaults, time per step (`benchmarks/solver/reactive_shock_tube_2d.toml`,
 2400 x 400 cells, 400 steps; the GRI-3.0 variant with CH4 for H2 on 2400 x 40
 cells, 40 steps; "hot": the same at 1200/1500 K (h2o2) or 1500/1800 K
 (GRI-3.0), where every cell reacts):
 
-| Case | Cells | Milestone 8 | Milestone 10 | Fused half steps |
+| Case | Cells | First execution | GPU execution | Fused half steps |
 |---|---|---|---|---|
 | Reactive shock tube, h2o2 (no cell reacts yet) | 960,000 | 72.7 ms | 67.7 ms | 60.1 ms |
 | The same, GRI-3.0 | 96,000 | 58.2 ms | 44.7 ms | 38.5 ms |
@@ -1372,13 +1346,12 @@ finish long before. The A100 then matched 1.2 slices for n-dodecane and was
 4.6x slower than 16 cores for n-hexane (190 against 877 cells per second);
 with wide teams for these cells it matches 2.0 slices for n-dodecane (48.8k)
 and 0.66 for n-hexane (581), where 16 cells on 16 warps each still leave
-most of the GPU idle. The first CPU numbers
-of this milestone had these cells at 5-6 sub-steps: on host backends a mirror
-view of the cells' state is that state, so every call after the warm-up
-continued from the states the previous one had left instead of the sampled
-ones (`ChemistryBenchmarkTest` checks this now). On the full
+most of the GPU idle. On host backends a mirror view of the cells' state is
+that state, so a benchmark whose calls continue from the states the previous
+one left, instead of the sampled ones, undercounts these cells' sub-steps
+(5-6 seen; `ChemistryBenchmarkTest` checks it). On the full
 solver (2400 x 40 cells, h2o2, 20 steps; 2400 x 4 cells, GRI-3.0, 10 steps;
-both "hot") milestone 8 and this milestone take 163-169 and 179 ms per step
+both "hot") the first and the GPU execution take 163-169 and 179 ms per step
 (h2o2) and 295 and 270 ms (GRI-3.0); on CPUs the automatic choice is one
 thread per cell and the queue is not reordered (OpenMP hands each thread a
 contiguous block of it, which sorting would fill with the expensive cells:
@@ -1393,7 +1366,7 @@ above. The published GPU numbers (Niemeyer & Sung, Curtis et al., Balos et
 al.) use other GPUs, mechanisms or measures (per-reactor wall time of a
 whole ignition) and were not compared.
 
-### As implemented (milestone 11)
+### Chemistry load balancing
 
 `src/solver/chemistry_balance.*`; `[chemistry] load_balance = true` (off
 by default).
@@ -1411,7 +1384,7 @@ first 3,000 steps of `detonation_2d` two of four ranks integrate 200k cells
 each and two none (36.8 ms against 5.9 ms per call).
 
 **Scheme.** `CellChemistry::advance` flags every owned cell first and
-compacts one queue (before: per chunk of the work memory), then integrates it
+compacts one queue, then integrates it
 in batches of the work memory. Between the two, `ChemistryBalance`:
 
 - gathers each rank's work, the sum over its queued cells of the sub-steps
@@ -1689,9 +1662,7 @@ in `src/chemistry/bdf.h` has `integrate()`'s interface: the same system
 options and result. It runs one cell per thread or per team, on the device,
 and `advance_reactor` picks one of the two from `ReactorOptions::method`.
 Only the work memory changes: `(BDF_MAX_ORDER + 8) Ns` doubles of vectors
-against RODAS's `16 Ns`. RODAS's code paths are untouched. `mallard reactor`
-on n-dodecane, H2 and CH4 writes the same CSVs on `main` and on this branch,
-to every digit printed, with the same sub-step counts.
+against RODAS's `16 Ns`. RODAS's code paths are untouched by it.
 
 The method follows CVODE, in the backward-difference form of
 Shampine & Reichelt (SciPy's `BDF`):
@@ -1835,34 +1806,27 @@ of the gain.
 | `constant_lewis` | as above | as above | `D_k = lambda / (rho cp Le_k)`, `Le_k` per species from input | `O(Ns)` |
 
 These match Cantera's `mixture-averaged` and `unity-Lewis-number` models
-([docs](https://cantera.org/stable/reference/transport/index.html)), which
-follow Kee, Coltrin & Glarborg, *Chemically Reacting Flow*
-([Wiley](https://doi.org/10.1002/0471461296)), with
-[Wilke 1950](https://doi.org/10.1063/1.1747673) viscosity and
-[Mathur, Tondon & Saxena 1967](https://doi.org/10.1080/00268976700100731)
-conductivity, so the flame comparisons isolate Mallard's numerics.
+([docs](https://cantera.org/stable/reference/transport/index.html);
+[theory](../theory/thermodynamics_transport.md#transport)), so the flame
+comparisons isolate Mallard's numerics.
 
 ### Species properties
 
 Pure-species viscosity, conductivity and binary diffusion coefficients use
-the polynomial fits in `log T` that Cantera computes from the Lennard-Jones
-and polarity data in the YAML file (collision integrals of Monchick & Mason,
-fitted over the mechanism's temperature range). The fitting runs once on the
-host at setup. It is a port of Cantera's `GasTransport` fitting (BSD-3
-licensed; its license is in `licenses/Cantera-BSD-3-Clause.txt`); the test suite
-checks the fits against Cantera's to 1e-6 relative.
+the polynomial fits that Cantera computes from the transport data in the YAML
+file ([theory](../theory/thermodynamics_transport.md#transport)). The fitting
+runs once on the host at setup, a port of Cantera's `GasTransport` fitting
+(BSD-3 licensed; its license is in `licenses/Cantera-BSD-3-Clause.txt`)
+rather than a link to Cantera (decision 8).
 
 ### Fluxes
 
 At each face, with face-averaged `rho`, `T`, `Y` and face gradients built like
-today's (averaged least-squares cell gradients with the normal correction):
+the single gas's, the species diffuse along mole-fraction gradients with a
+correction velocity and carry their enthalpy
+([theory](../theory/thermodynamics_transport.md#diffusive-fluxes)):
 
-```text
-j_k  = -rho D_km (W_k / W) grad X_k + rho Y_k V_c,    V_c = sum_k D_km (W_k / W) grad X_k
-q    = -lambda grad T + sum_k h_k j_k
-```
-
-- The correction velocity `V_c` makes `sum_k j_k = 0`, so mass is conserved
+- The correction velocity makes `sum_k j_k = 0`, so mass is conserved
   and `rho` needs no diffusion term.
 - Species gradients are of `X_k` (mole fractions), computed per cell for all
   species with the existing gradient stencils (shared weights, one pass over
@@ -1876,18 +1840,13 @@ q    = -lambda grad T + sum_k h_k j_k
   order in `dt` for the coefficients but small, since they vary slowly; the
   two-CFL flame test measures it), and `constant_lewis` avoids it.
 
-### As implemented (milestone 9)
+### Transport in the solver
 
 `src/chemistry/transport.h`, `transport.cpp`; `src/numerics/mixture_viscous_flux.h`.
 
-- **Fits**: a port of Cantera 3.2's `GasTransport` fitting (collision
-  integrals of Monchick & Mason with their fits in the reduced dipole moment,
-  the polar/nonpolar corrections of the well depth and diameter, Parker's
-  rotational relaxation in the conductivity, weighted least squares of degree
-  4 in `ln T` over 50 points of the common thermo range). Species viscosities,
-  conductivities and binary diffusion coefficients match Cantera's to 1e-6
-  relative (worst seen: 2e-12) for h2o2 and GRI-3.0
-  (`tools/dev/transport_reference.py`).
+- **Fits**: species viscosities, conductivities and binary diffusion
+  coefficients match Cantera 3.2's to 1e-6 relative (worst seen: 2e-12) for
+  h2o2 and GRI-3.0 (`tools/dev/transport_reference.py`).
 - **Mixture rules** as Cantera's `mixture-averaged` and `unity-Lewis-number`
   models, including its floor of 1e-20 on mole fractions in the mixing rules,
   with two deviations that only matter where Cantera's formula breaks down:
@@ -1896,8 +1855,8 @@ q    = -lambda grad T + sum_k h_k j_k
   denominator of order 1e-20 in a nearly pure species, which gave `D_km` of
   1e8 m²/s and a vanishing time step), and negative mass fractions count as
   zero. Mixture properties match Cantera to 1e-6.
-- **Fluxes** as in the formulas above (Cantera's default mole-fraction flux
-  basis), with the face `Y` normalized so that `sum_k j_k = 0` to round-off.
+- **Fluxes** in Cantera's default mole-fraction flux basis, with the face
+  `Y` normalized so that `sum_k j_k = 0` to round-off.
   The coefficients are computed per cell (all cells, halo included, once per
   RK stage) and averaged to faces, rather than evaluated at a face state:
   half the `O(Ns^2)` work on hexahedra and a third on triangles, at the same
@@ -2077,28 +2036,14 @@ CH4 flame's (GRI-3.0); transport is most of the rest of the latter.
 1D flames accept it with the mixture-averaged and multicomponent models) adds
 the thermal diffusion fluxes `-D^T_k grad T / T` to the species fluxes, with
 Cantera's mixture-averaged thermal diffusion coefficients (Cantera 3.2,
-`MixTransport::getThermalDiffCoeffs`): the model of
-[Chapman & Cowling](../references.md#chapman-cowling-1970) as given by
-[Zirwes & Kronenburg 2025](../references.md#zirwes-kronenburg-2025),
-
-```text
-D^T_k  = W_k W D_km sum_(j != k) (1.2 C*_kj - 1) / (D_kj (W_k + W_j)) (Y_k a_j - Y_j a_k),
-a_k    = (15/4) (mu_k / W_k) / (1 + 1.065 sum_(j != k) X_j Phi_kj / X_k)    (0 where Y_k < 1e-20),
-D^T_k <- D^T_k - Y_k sum_j D^T_j                                       (so that they sum to zero)
-```
-
-with `D_km` the mixture-averaged coefficients, `Phi_kj` Wilke's mixing
-operator, and `C*_kj` the reduced collision integral of
-[Monchick & Mason](../references.md#monchick-mason-1961) at
-`T* = k_B T / epsilon_kj`, fitted, as Cantera does, by a polynomial of degree 8
-in `ln T*` over the table rows bracketing the mechanism's `T*` range (with the
-fits in the reduced dipole moment for polar pairs). The model covers every
+`MixTransport::getThermalDiffCoeffs`;
+[theory](../theory/thermodynamics_transport.md#thermal-diffusion-soret-effect)).
+The model covers every
 species, not only the light ones: in lean H2/air flames H and H2 carry almost
 all of the effect (they diffuse toward hot gas, `D^T < 0`), and the
 normalization moves the balance to the abundant species.
 
-- **Fluxes.** `j_k = -rho D_km (W_k / W) grad X_k + Y_k V_c - D^T_k grad T / T`.
-  The thermal diffusion fluxes sum to zero, so the correction velocity
+- **Fluxes.** The thermal diffusion fluxes sum to zero, so the correction velocity
   stays that of the Fickian part, as in Cantera's 1D flames; the energy flux
   carries their enthalpy `sum_k h_k j_k` (without it, the temperature wave
   of the test below ends 2.7% off the conduction-only solution).
@@ -2223,18 +2168,12 @@ suite measures resolution in points per half-reaction length.
 
 Cantera YAML ([format reference](https://cantera.org/stable/yaml/index.html)),
 read in C++ with [yaml-cpp](https://github.com/jbeder/yaml-cpp) (MIT,
-FetchContent) at startup on every rank (mechanism files are small). Supported:
-
-| Feature | First | Later |
-|---|---|---|
-| `ideal-gas` phase, `elements`, `species` | yes | |
-| Thermo: `NASA7`, `NASA9`, `constant-cp` (the last for verification against the perfect-gas solver) | yes | |
-| Reactions: elementary (`Arrhenius`), `three-body`, explicit reverse rates, `duplicate`, non-integer `orders` | yes | |
-| Falloff: Lindemann, Troe, SRI | yes | |
-| `pressure-dependent-Arrhenius` (PLOG), `Chebyshev` | | milestone 8 |
-| `chemically-activated`, `Blowers-Masel`, `two-temperature-plasma`, interface and electrochemical reactions | | out of scope |
-| Transport: `gas` model data (LJ, polarizability, rotational relaxation, dipole) | yes | |
-| Units (`units:` sections), `phase` selection by name | yes | |
+FetchContent) at startup on every rank (mechanism files are small). The
+supported phases, thermodynamics and reaction types are listed in
+[Thermochemistry](../guide/thermochemistry.md#gas-mixtures);
+`chemically-activated`, `Blowers-Masel`, `two-temperature-plasma`, interface
+and electrochemical reactions are out of scope. `constant-cp` thermodynamics
+exist for verification against the perfect-gas solver.
 
 Unsupported entries are errors that name the reaction, never silently dropped.
 Chemkin files are converted with Cantera's `ck2yaml` once, which also checks
@@ -2242,46 +2181,9 @@ them.
 
 ### TOML
 
-```toml
-[physics]
-type = "navier_stokes"            # or "euler"
-gas = "mixture"                   # "perfect" (default) keeps the gamma/R/mu inputs
-mechanism = "mechanisms/h2o2.yaml"
-phase = "ohmech"                  # optional; default: the first phase
-transport = "mixture_averaged"    # "unity_lewis", "constant_lewis"; ignored for euler
-lewis = { H2 = 0.3, H = 0.18 }    # constant_lewis; others default to 1
-
-[chemistry]
-enabled = true                    # false: non-reacting multicomponent flow
-integrator = "rosenbrock"         # or "bdf"; later "rkc"
-coupling = "strang"               # later "sdc"
-rtol = 1.0e-6
-atol = 1.0e-10
-T_frozen = 0.0                    # no chemistry below this T
-load_balance = true               # MPI: redistribute chemistry cost (section 4)
-
-[initialize]
-type = "constant"
-u = [0.0, 0.0]
-p = 101325.0
-T = 300.0
-X = { H2 = 2.0, O2 = 1.0, AR = 7.0 }     # or Y = {...}; normalized; unlisted species are 0
-
-# analytical: one expression per listed species, plus "balance" for the rest
-# Y = { H2 = "x < 0.5 ? 0.028 : 0.0", O2 = "x < 0.5 ? 0.226 : 0.233" }
-# balance = "N2"
-
-[[boundaries]]
-zone = "left"
-type = "inlet_state"
-u = [10.0, 0.0]
-p = 101325.0
-T = 300.0
-X = { CH4 = 1.0, O2 = 2.0, N2 = 7.52 }
-```
-
-`X`/`Y` are accepted wherever a boundary or initial state takes `T`.
-A `[chemistry]` table without `gas = "mixture"` is an error.
+The keys are in [Thermochemistry](../guide/thermochemistry.md) and
+[every input key](../input.md). `X` or `Y` is accepted wherever a boundary
+or initial state takes `T`.
 
 ## 8. Boundary conditions
 
@@ -2311,10 +2213,7 @@ are unchanged.
 
 ## 9. Output and restart
 
-- **VTU variables**: `Y_<name>`, `X_<name>` (any species, or `Y_*`, `X_*`
-  for all), `T`, `HRR` (heat release rate `-sum_k h_k W_k omega_k`),
-  `OMEGA_<name>`, `MW`, `GAMMA`, `CP`, `CHEM_COST` (sub-steps in the last
-  step), and with transport `MU`, `LAMBDA`, `D_<name>`.
+- **Fields**: [Mixture fields](../guide/output.md#mixture-fields).
 - **Restart format version 2**: the header gains the list of variable names,
   so restarts map fields by name: `RHO`, `RHOU_*`, `RHOE`, then
   `RHOY_<species>`, then the auxiliary fields `T_SEED` (the cached Newton
@@ -2334,64 +2233,19 @@ are unchanged.
   writes CSV. It backs the 0D validation and the chemistry benchmarks without
   a mesh.
 
-## 10. Milestones
-
-Each is a reviewable PR with its tests; nothing reacting is user-visible
-until milestone 8 (the 0D tool arrives in milestone 7).
-
-1. **State split.** `State {flow, species}` with zero species everywhere:
-   time integrators, `axpby`, halo exchange, restart v2 with names.
-   Bit-identical results; restart v1 still read. (Species conservation sums
-   come with the first species, in milestone 3.)
-2. **Mechanism and thermo.** yaml-cpp, Cantera YAML reader (species, NASA-7/9,
-   units), device thermo tables, `T` from `e`. Tests against Cantera tables
-   (generated by a Python script in `tools/`, committed as small CSV files).
-3. **Non-reacting mixtures, first order and MUSCL.** Gas-model template on
-   the RHS kernels, Riemann solvers on `(W, gamma, e0)` (Rusanov, HLL, HLLC),
-   species fluxes, shared-limiter MUSCL, `X`/`Y` in initial and boundary
-   conditions, VTU species output, species conservation sums. Tests: constant-`cp` single-species mixture
-   reproduces the perfect-gas solver; species interface advection;
-   multicomponent shock tube.
-4. **TENO for mixtures.** Primitive characteristic reconstruction of the
-   flow block, shared-stencil scalars, `theta` bounds, `W`-based troubled
-   indicator. Tests: design order on smooth species advection; interface and
-   shock tube tests at TENO5.
-5. **Double flux** (input option). Tests: interface advection keeps `p`, `u`
-   uniform to round-off; shock tube energy error reported.
-6. **Kinetics.** Rate tables, elementary/three-body/falloff, production
-   rates and analytical Jacobian. Tests: rates vs Cantera at random states;
-   Jacobian vs finite differences.
-7. **0D reactor and integrator.** Rosenbrock with dense LU; `mallard reactor`.
-   Tests: ignition delays and equilibrium end states vs Cantera.
-8. **Coupling.** Strang splitting in the solver; `[chemistry]` input;
-   active-cell queue; PLOG and Chebyshev. Tests: reactive shock tube, 1D
-   detonation (CJ speed, ZND structure).
-9. **Transport.** Species fits, mixture-averaged, unity and constant Lewis,
-   diffusion fluxes with correction velocity, enthalpy diffusion, viscous
-   time step. Tests: properties vs Cantera; premixed flame speed.
-10. **GPU performance.** Team-per-cell kernels, layout study, cost binning,
-    sparse LU for large mechanisms, benchmark suite with recorded baselines.
-11. **MPI.** Chemistry load balancing; chemistry cost in partition weights.
-    Tests: rank-count independence with chemistry; imbalance benchmark.
-    Done: state migration (`chemistry.load_balance`), the slowest rank's
-    chemistry time in the summary, and the measurements of
-    [section 5](#as-implemented-milestone-11); partition weights not added.
-12. **Extensions, each optional and driven by need:** Roe/RHLL for mixtures
-    (done);
-    BDF integrator (done: [section 5](#bdf-integrator-issue-143)); SDC coupling; mechanism-specialized (code-generated)
-    kernels; 2D cellular detonation, counterflow flame and mixing-layer
-    cases.
-
-## 11. Validation suite
+## 10. Validation suite
 
 Three tiers, all automated:
 
 - **Unit** (GoogleTest, every PR, seconds): exact or round-off criteria.
 - **Verification** (GoogleTest, every PR, under a minute on CPU): small runs
   with reference data in `test/data/`.
-- **Validation and benchmarks** (`validation/`, run per milestone and before
-  releases, CPU and A100): full cases with scripts that produce the
-  comparison plots and a pass/fail table.
+- **Validation and benchmarks** (`validation/`, before releases, CPU and
+  A100): full cases with scripts that produce the comparison plots and a
+  pass/fail table.
+
+Still open, each driven by need: SDC coupling (the forcing interface is
+there) and mechanism-specialized, code-generated kernels.
 
 Reference data from Cantera is produced by Python scripts in `tools/` with
 the mechanism file used by the run, and committed as small CSV files with the
@@ -2429,75 +2283,41 @@ Species counts are taken from the files when they are added.
 
 ### Validation cases
 
-| # | Case | Reference | Pass criterion | Milestone |
-|---|---|---|---|---|
-| V1 | **0D constant-volume ignition delay**, H2/air (Burke) and CH4/air (GRI-3.0), `T0` 1000-1500 K, `phi` 0.5-2, 1 and 10 atm (`mallard reactor` and a single-cell solver run) | Cantera `IdealGasReactor` at tight tolerances | Ignition delay (max `dT/dt`) within 0.5%; `T(t)` and major species within 1% over the trajectory | 7 |
-| V2 | **Equilibrium end states** of V1 | Cantera `equilibrate("UV")` | `T` within 0.1 K, major species within 1e-4 absolute | 7 |
-| V3 | **Large-mechanism ignition** (~100 and ~500+ species) | Cantera | As V1; also the performance baseline | 7, 10 |
-| V4 | **Species interface advection**, 1D and 2D (skewed triangles), H2 or He into air at different `T`, uniform `p` and `u` | Exact: uniform `p`, `u` | Conservative scheme: report max `|p - p0| / p0` and require it to converge under refinement; double flux: `p`, `u` uniform to 1e-12 after 10 flow-throughs | 3, 5 |
-| V5 | **Thermally perfect multicomponent shock tube** (non-reacting, [Fedkiw, Merriman & Osher 1997](https://doi.org/10.1006/jcph.1996.5622) type, H2/O2/Ar) | Exact Riemann solution for the thermally perfect mixture (our own iterative solver in `tools/`, Cantera thermo) | L1 errors of `rho`, `u`, `p`, `T`, `Y` converge at the expected rate (about 1 for discontinuous data); no overshoot of `Y` | 3, 4 |
-| V6 | **Reactive shock tube**: H2:O2:Ar = 2:1:7, reflected-shock ignition turning into a detonation (Fedkiw et al. 1997; [Martinez Ferrer et al. 2014](https://doi.org/10.1016/j.compfluid.2013.10.014) for the viscous version and a resolution study) | Converged Mallard run and published profiles at 170 and 230 us | Detonation front within 2 cells of the converged position; peak `T` and `p` converge under refinement | 8 |
-| V7 | **1D CJ detonation**, 2H2-O2-7Ar at 6.67 kPa and H2/air, driven by an overdriven start | CJ speed and ZND profile from the [Shock and Detonation Toolbox](https://shepherd.caltech.edu/EDL/PublicResources/sdt/) (Cantera-based, same mechanism) | Mean front speed within 1% of `D_CJ` at 20+ cells per half-reaction length; ZND induction length within 5% and von Neumann state approached under refinement | 8 |
-| V8 | **Premixed laminar flame speed**, H2/air and CH4/air at `phi` = 0.6-1.4, 1 atm, mixture-averaged and unity Lewis | Cantera `FreeFlame` (same transport model) | Flame speed within 2% at 20+ cells per thermal thickness; difference between CFL 0.2 and 0.1 below 0.5% (splitting error); temperature and HRR profiles overlaid | 9 |
-| V9 | **2D cellular detonation**, 2H2-O2-7Ar at 6.67 kPa | [Oran et al. 1998](https://doi.org/10.1016/S0010-2180(97)00218-6), [Gamezo, Desbordes & Oran 1999](https://doi.org/10.1016/S0010-2180(98)00031-5), Deiterding's AMROC results; experimental cell widths | Regular cells; cell width within published numerical range at matched resolution; soot-foil (max `p`) image | 12 |
-| V10 | **Counterflow diffusion flame**, H2/N2 vs air, strain-rate sweep | Cantera `CounterflowDiffusionFlame` | Peak `T` vs strain within 2% near the axis, accepting that a 2D/3D opposed-jet run only approximates the similarity solution | 12 |
-| V11 | **Laminar reacting mixing layer**, H2/N2 against hot air, igniting into a lifted flame | Steady boundary-layer equations with the same chemistry and transport (Cantera) | Lift-off length within 1% under refinement; peaks along the layer and profiles across it overlaid | 12 |
+| # | Case | Reference | Pass criterion |
+|---|---|---|---|
+| V1 | **0D constant-volume ignition delay**, H2/air (Burke) and CH4/air (GRI-3.0), `T0` 1000-1500 K, `phi` 0.5-2, 1 and 10 atm (`mallard reactor` and a single-cell solver run) | Cantera `IdealGasReactor` at tight tolerances | Ignition delay (max `dT/dt`) within 0.5%; `T(t)` and major species within 1% over the trajectory |
+| V2 | **Equilibrium end states** of V1 | Cantera `equilibrate("UV")` | `T` within 0.1 K, major species within 1e-4 absolute |
+| V3 | **Large-mechanism ignition** (~100 and ~500+ species) | Cantera | As V1; also the performance baseline |
+| V4 | **Species interface advection**, 1D and 2D (skewed triangles), H2 or He into air at different `T`, uniform `p` and `u` | Exact: uniform `p`, `u` | Conservative scheme: report max `|p - p0| / p0` and require it to converge under refinement; double flux: `p`, `u` uniform to 1e-12 after 10 flow-throughs |
+| V5 | **Thermally perfect multicomponent shock tube** (non-reacting, [Fedkiw, Merriman & Osher 1997](https://doi.org/10.1006/jcph.1996.5622) type, H2/O2/Ar) | Exact Riemann solution for the thermally perfect mixture (our own iterative solver in `tools/`, Cantera thermo) | L1 errors of `rho`, `u`, `p`, `T`, `Y` converge at the expected rate (about 1 for discontinuous data); no overshoot of `Y` |
+| V6 | **Reactive shock tube**: H2:O2:Ar = 2:1:7, reflected-shock ignition turning into a detonation (Fedkiw et al. 1997; [Martinez Ferrer et al. 2014](https://doi.org/10.1016/j.compfluid.2013.10.014) for the viscous version and a resolution study) | Converged Mallard run and published profiles at 170 and 230 us | Detonation front within 2 cells of the converged position; peak `T` and `p` converge under refinement |
+| V7 | **1D CJ detonation**, 2H2-O2-7Ar at 6.67 kPa and H2/air, driven by an overdriven start | CJ speed and ZND profile from the [Shock and Detonation Toolbox](https://shepherd.caltech.edu/EDL/PublicResources/sdt/) (Cantera-based, same mechanism) | Mean front speed within 1% of `D_CJ` at 20+ cells per half-reaction length; ZND induction length within 5% and von Neumann state approached under refinement |
+| V8 | **Premixed laminar flame speed**, H2/air and CH4/air at `phi` = 0.6-1.4, 1 atm, mixture-averaged and unity Lewis | Cantera `FreeFlame` (same transport model) | Flame speed within 2% at 20+ cells per thermal thickness; difference between CFL 0.2 and 0.1 below 0.5% (splitting error); temperature and HRR profiles overlaid |
+| V9 | **2D cellular detonation**, 2H2-O2-7Ar at 6.67 kPa | [Oran et al. 1998](https://doi.org/10.1016/S0010-2180(97)00218-6), [Gamezo, Desbordes & Oran 1999](https://doi.org/10.1016/S0010-2180(98)00031-5), Deiterding's AMROC results; experimental cell widths | Regular cells; cell width within published numerical range at matched resolution; soot-foil (max `p`) image |
+| V10 | **Counterflow diffusion flame**, H2/N2 vs air, strain-rate sweep | Cantera `CounterflowDiffusionFlame` | Peak `T` vs strain within 2% near the axis, accepting that a 2D/3D opposed-jet run only approximates the similarity solution |
+| V11 | **Laminar reacting mixing layer**, H2/N2 against hot air, igniting into a lifted flame | Steady boundary-layer equations with the same chemistry and transport (Cantera) | Lift-off length within 1% under refinement; peaks along the layer and profiles across it overlaid |
 
-V10 (`examples/counterflow_diffusion`, `examples/counterflow_diffusion/counterflow_reference.py`,
-`counterflow_setup.py`, `plot_counterflow.py`): H2/N2 (1:3) against air at
-300 K and 1 atm, nozzles 10 mm apart, momentum-balanced, against Cantera's
-`CounterflowDiffusionFlame` swept in strain up to extinction. Cantera's is
-the axisymmetric similarity solution, which has no exact planar
-equivalent; the case predates Mallard's axisymmetric formulation
-(`axisymmetric.md`), so the run is 3D: a quarter of two opposed round plug jets (r < 5 mm) with N2 coflows,
-symmetry planes and side pressure outlets, 15 cells per FWHM of the
-temperature profile along the axis, started from Cantera's solution. Strain
-is measured on the stagnation line in both, as the local strain rate of the
-oxidizer stream `K_ox` (the first maximum of `-du/dx` ahead of the flame)
-and as the spread rate `V_T = v / r` at the peak temperature. From
-`U_o` = 1 to 4.6 m/s (`K_ox` 344-1640 1/s, up to 91% of Cantera's
-extinction strain rate of 1811 1/s) the steady peak temperature is within
-2% of Cantera's at the same `K_ox` (+0.35% to +1.92%), so V10 passes, but
-the excess grows with strain and is mostly not a resolution error (at 4 m/s
-it is the same at 10 and 15 cells per FWHM; at 2 m/s it falls from 0.67% to
-0.26% between 10 and 22). The finite jets give the flame less strain for
-the same `K_ox` than the similarity solution (`V_T / K_ox` 0.89 against
-0.95 at 4 m/s), by an amount that depends on the jets: with 7.5 mm jets the
-excess at 4 m/s reaches 1.9% and was still rising. At matched `V_T` the
-peak temperatures agree within 0.3-0.6% everywhere on the branch, for both
-jet widths, and 1.0% at Cantera's extinction strain. Mallard's
-flame still burns at `K_ox` = 1818 1/s (`U_o` = 5.1 m/s) and goes out at
-5.6 m/s (`K_ox` 1890-1975 1/s while burning), so its extinction strain rate
-is 0.4-9% above Cantera's. Stagnation-line temperature, velocity and species
-profiles overlay Cantera's at matched `K_ox`. Results, plots and the
-resolution and domain-size variants are in the example's README.
+V10 ([`examples/counterflow_diffusion`](../../examples/counterflow_diffusion/README.md)):
+H2/N2 against air, against Cantera's `CounterflowDiffusionFlame` swept in
+strain to extinction. Cantera's is the axisymmetric similarity solution,
+which has no exact planar equivalent, and the case predates Mallard's
+axisymmetric formulation, so the run is a 3D quarter of two opposed round
+jets. Up to 91% of Cantera's extinction strain rate the steady peak
+temperature is within 2% of Cantera's at the same oxidizer strain `K_ox`, so
+V10 passes; the excess grows with strain and is mostly not a resolution
+error but the finite jets, which give the flame less strain for the same
+`K_ox` than the similarity solution (at matched spread rate the peaks agree
+within 0.3-0.6%). The extinction strain rate is 0.4-9% above Cantera's.
 
-![Peak temperature against strain](../images/counterflow_strain.png)
-
-V11 (`examples/reacting_mixing_layer`, `mixing_layer_reference.py`,
-`mixing_layer_setup.py`, `plot_mixing_layer.py`): H2/N2 (1:1) at 300 K and
-50 m/s below air at 1150 K and 100 m/s, 1 atm, from the trailing edge of a
-splitter plate of zero thickness. The hot air autoignites the layer about
-15 mm downstream and a diffusion flame trails behind, held by autoignition.
-The reference is the steady planar boundary-layer problem with the same
-mechanism and mixture-averaged transport, marched in x in von Mises and
-similarity variables with Cantera; it has no streamwise diffusion and stays
-steady. With 201 to 801 points across the layer and tolerances of 1e-6 and
-1e-7 its lift-off length changes by less than 0.03 mm. Mallard's 2D runs
-(30 mm by 20 mm and a 10 mm outlet buffer, inlet steps and characteristic
-pressure outlets, started from the reference) put the lift-off length, where
-the peak `Y_OH` reaches 2e-3, 6.1% and 2.2% short of the reference's 15.26
-mm and 0.6% beyond it on cells of 200 x 60, 100 x 30 and 50 x 15 um (where
-the peak temperature exceeds the air's by 250 K: -5.8%, -2.1%, +0.5%), and
-the layer stays steady with its profiles on the reference's; so V11 passes.
-The layer is convectively unstable (Kelvin-Helmholtz), so no disturbance may
-return to the plate: reflecting pressure outlets, or waves making sound at an
-outlet without a buffer, keep re-seeding waves that roll the flame into the
-fuel side. The
-example's README has the table and the profiles.
-
-![Peak temperature, Y_OH and heat release rate along the mixing layer](../images/guide/mixing_layer_peaks-light.svg#gh-light-mode-only)
-![Peak temperature, Y_OH and heat release rate along the mixing layer](../images/guide/mixing_layer_peaks-dark.svg#gh-dark-mode-only)
+V11 ([`examples/reacting_mixing_layer`](../../examples/reacting_mixing_layer/README.md)):
+H2/N2 below hot air from a splitter plate, autoigniting into a lifted
+diffusion flame, against the steady boundary-layer equations marched with
+Cantera. The lift-off length converges to the reference's (within 0.6% at
+the finest cells) and the layer stays steady on the reference's profiles,
+so V11 passes. The layer is convectively unstable (Kelvin-Helmholtz), so no
+disturbance may return to the plate: reflecting pressure outlets, or waves
+making sound at an outlet without a buffer, keep re-seeding waves that roll
+the flame into the fuel side.
 
 Flame-wall interaction (`tools/dev/flame_wall.py`): head-on quenching of the
 stoichiometric H2/air flame (h2o2.yaml, mixture-averaged transport, 300 K,
@@ -2540,15 +2360,15 @@ quenching). With 2 um cells: `x_q` = 89 um, 2.22 MW/m², `phi_q` = 0.39
 - **Full solver**: time per cell-step and the chemistry/flow split for V7 and
   V8 in 2D and 3D; multi-GPU weak scaling of V9 with and without chemistry
   load balancing.
-- Baselines are recorded per milestone; a regression above 10% blocks a PR
-  touching the chemistry kernels.
+- Baselines are recorded in `benchmarks/baselines.csv`; a regression above
+  10% blocks a PR touching the chemistry kernels.
 
 ## Risks
 
 | Risk | Mitigation |
 |---|---|
-| Chemistry dominates run time on large mechanisms and our integrator is slower than mature libraries | Benchmarks against published throughput from milestone 7; the integrator interface lets a BDF or codegen path, or a library backend, replace Rosenbrock without touching the solver |
-| Conservative scheme gives unacceptable pressure oscillations for injection-type problems | Species-interface test quantifies it from milestone 3; double flux is designed in and scheduled |
+| Chemistry dominates run time on large mechanisms and our integrator is slower than mature libraries | Benchmarks against published throughput; the integrator interface lets a BDF or codegen path, or a library backend, replace Rosenbrock without touching the solver |
+| Conservative scheme gives unacceptable pressure oscillations for injection-type problems | Species-interface test quantifies it; double flux as an option |
 | Shared-stencil species reconstruction is too dissipative for thin radical layers | TENO smooth cells already use the high-order central stencil; measured by the flame and ZND tests; per-species stencil selection can be added for selected species |
 | Strang splitting error in steady flames | Two-CFL flame test; SDC-style forcing designed into the integrator interface |
 | GPU register pressure in rate kernels for large mechanisms | Team-per-cell with scratch memory; reactions grouped by type; codegen path as a later option |
@@ -2558,15 +2378,8 @@ quenching). With 2 um cells: `x_q` = 89 um, 2.22 MW/m², `phi_q` = 0.39
 
 ## Decisions on the open questions
 
-Accepted by the user (2026-10-02):
-
-1. **Detonations first** (milestone 8 before transport in milestone 9).
-2. **Own chemistry core** (~3-5k lines) rather than waiting for a Kokkos 5 TChem.
-3. **Dependencies**: yaml-cpp via FetchContent; Cantera (Python) only for
+1. **Own chemistry core** (~3-5k lines) rather than waiting for a Kokkos 5 TChem.
+2. **Dependencies**: yaml-cpp via FetchContent; Cantera (Python) only for
    generating committed reference data in `tools/`.
-4. **Double flux** as a non-conservative input option; conservative by default.
-5. **HLLC first**; Roe/RHLL for mixtures stay in milestone 12 (since done).
-6. **Chemistry always in double**, also in float builds.
-7. **Scope of "done"**: as in milestone 12, the 2D cellular detonation and
-   counterflow flame are extensions, not requirements for the first
-   reacting release.
+3. **Double flux** as a non-conservative input option; conservative by default.
+4. **Chemistry always in double**, also in float builds.

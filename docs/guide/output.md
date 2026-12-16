@@ -105,6 +105,10 @@ other fields.
 |  | `ENSTROPHY` | `s-2` | enstrophy | every case | write_data, post derive |
 |  | `STRAIN_RATE` | `s-1` | strain-rate magnitude | every case | write_data, post derive |
 |  | `CP` | `1` | pressure coefficient | [output] reference = {rho, u, p} | write_data, probes, post derive |
+|  | `U_ABS_X` | `m s-1` | x component of the absolute velocity u + Omega x r | a rotating [frame] | write_data, post derive |
+|  | `U_ABS_Y` | `m s-1` | y component of the absolute velocity u + Omega x r | a rotating [frame] | write_data, post derive |
+|  | `U_ABS_Z` | `m s-1` | z component of the absolute velocity u + Omega x r | a rotating [frame] in a 3D build | write_data, post derive |
+|  | `ROTHALPY` | `m2 s-2` | rothalpy h + u^2 / 2 - (Omega x r)^2 / 2 | a rotating [frame] | write_data, post derive |
 |  | `CFL` | `1` | local CFL number | every case | write_data |
 |  | `P_MAX` | `kg m-1 s-2` | largest pressure seen | every case | write_data |
 |  | `TENO_SIGMA` | `1` | TENO troubled-cell indicator | face_reconstruction type = "TENO" | write_data |
@@ -219,6 +223,8 @@ fields = ["RHO", "U", "P", "MACH", "P0", "Q_CRITERION", "LAMBDA2", "SCHLIEREN", 
 | `ENSTROPHY` | `s-2` | Enstrophy \|ω\|² / 2 |
 | `STRAIN_RATE` | `s-1` | Strain-rate magnitude \|S\| = √(2 S_ij S_ij), as LES models use it |
 | `CP` | `1` | Pressure coefficient (p − p_ref) / q_ref, q_ref = ρ_ref \|u_ref\|² / 2 of `[output] reference = {rho, u, p}`; the same definition and reference as the wall probes' `CP`. Without a reference it is an error that asks for one |
+| `U_ABS_X`, `U_ABS_Y`, `U_ABS_Z` | `m s-1` | With a rotating [`[frame]`](sources.md#rotating-frame): the absolute velocity u + Ω × r, the velocity in the laboratory frame of each cell center (`U` is relative to the frame). `U_ABS_Z` is 3D only. Without a frame they are errors: `U` is then absolute |
+| `ROTHALPY` | `m2 s-2` | With a rotating `[frame]`: the rothalpy h + \|u\|² / 2 − \|Ω × r\|² / 2 of the relative velocity u, constant along the relative streamlines of a steady, inviscid, adiabatic flow in the frame, as the total enthalpy is in a fixed one |
 
 S and Ω are the symmetric and antisymmetric parts of the velocity
 gradient ∂u_i/∂x_j. A 2D run treats its flow as a 3D one
@@ -1802,7 +1808,9 @@ $ mallard info solut/flow.vtkhdf
 
 `mallard post extract` evaluates probes, region integrals and snapshots of
 chosen fields on the state of restart files and snapshots after the run, as
-the run would have written them ([Probes of existing output](probes.md#probes-of-existing-output)),
+the run would have written them, a boundary zone's faces with its wall
+quantities (`--region wall --fields CP,CF,Y_PLUS`) included
+([Probes of existing output](probes.md#probes-of-existing-output)),
 `mallard post derive` their [derived fields](#derived-fields-after-the-run), and
 `mallard post average` their means, RMS, Reynolds and Favre covariances over
 the series, per cell or over homogeneous directions, as `[statistics]` keeps
@@ -1815,6 +1823,50 @@ their forces, integrals and probes ([Grid convergence](convergence.md)).
 `mallard post signal` analyzes one column of a probe, force or integral file
 in time: its spectrum, autocorrelation and statistics with confidence intervals
 ([below](#spectra-and-statistics-of-a-column-mallard-post-signal)).
+
+### Decimated surfaces
+
+To look at results over a slow link, make small geometry next to the data and
+move only that. `mallard post extract --snapshot vtu --region` writes a
+surface (a boundary zone, cut plane, isosurface or other surface of
+[`[regions]`](geometry.md#surfaces-and-curves-on-a-mesh)) as a
+[region snapshot](#snapshots-of-regions) does; `--triangles N` decimates it to
+at most N triangles, and `-o -` writes it to standard output instead of a
+file, so that it streams over SSH and nothing is left on the remote:
+
+```
+$ ssh hpc mallard post extract run/solut/flow.vtkhdf --latest --snapshot vtu \
+      --region wall --fields P,T,TAU_W --triangles 200000 -o - > wall.vtp
+$ mallard post extract solut/flow.vtkhdf --times 0.1:0.2 --snapshot vtu --fields P \
+      --region '{type = "cut_plane", point = [0, 0, 0.1], normal = [0, 0, 1]}' --name z01 --triangles 50000
+```
+
+The second writes `extract/z01_<step>.vtp` and the series `extract/z01.pvd`,
+one decimated slice per snapshot; the report's **Decimated** table, and
+`decimated` in its JSON, give each one's triangles before and after. `-o -`
+takes one snapshot (`--latest`, `--steps` or `--times`) and prints no report.
+
+Decimation is for viewing; the full surface, without `--triangles`, is the
+one to analyze. What it keeps exact:
+
+- **Points.** Edges collapse into one of their ends, least
+  [quadric error](https://doi.org/10.1145/258734.258849) first, so every point
+  written is a point of the surface with its exact values (the point values of
+  a [C0](#continuous-surfaces) surface). Open edges move only along
+  themselves, corners stay unless nothing else is left to collapse, no
+  triangle folds over, and closed surfaces stay closed.
+- **Integrals.** Each triangle stands for a set of the surface's faces: its
+  `AREA` is their total `AREA`, and each other value is their `AREA`-weighted
+  mean (`NORMAL` renormalized), so sums of value times `AREA` over the
+  decimated surface are those over the full one, to rounding. Where the
+  surface holds no `AREA`, its faces are weighted by their area.
+
+What it loses: the shape between the points kept, and the variation of cell
+values within each triangle. Faces are written as triangles, one value each
+(`high_order = false` in a TENO run). The snapshot is extracted on every rank
+and decimated on the first. N is a budget: a surface with fewer triangles is
+written whole, and one whose collapses run out first (a surface of many small
+pieces) is written with more.
 
 ### Spectra and statistics of a column: `mallard post signal`
 

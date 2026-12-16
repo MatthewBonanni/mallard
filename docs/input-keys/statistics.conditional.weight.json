@@ -1,6 +1,6 @@
 {
  "default": "\"volume\"",
- "description": "`\"volume\"` (default) or `\"mass\"`: density-weighted (Favre) PDFs and moments; with `particles`, `\"number\"` (default: the particles of each parcel) or `\"mass\"` (their mass)",
+ "description": "`\"volume\"` or `\"mass\"`: density-weighted (Favre) PDFs and moments; with `particles`, `\"number\"` (the particles of each parcel) or `\"mass\"` (their mass)",
  "dims": [
   2,
   3
