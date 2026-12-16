@@ -340,6 +340,25 @@ snapshots of a settled flame with `--times`. The table, with a row per
 snapshot, goes to `flame/flame.csv` (`-o`, `--name`); `--format json` gives the
 report to scripts.
 
+With `--surface` it also measures the flame surface, the isotherm of `X_F`
+(the temperature midway between T_u and T_b of each snapshot): each cell's
+linear temperature (its value and least-squares gradient) is averaged at the
+mesh nodes and the isotherm cut on the cells' simplices, watertight, as
+[continuous surfaces](output.md#continuous-surfaces) are. Its area converges
+at second order (0.2% low at 12 cells per thermal thickness on a sine of unit
+slope, 0.03% at 24), and its projection is exact:
+
+| Column | Meaning |
+|---|---|
+| `A_F` | Area of the flame surface (2D: length per unit depth; axisymmetric: per radian) |
+| `A_P` | Its projection along `--direction`: the cross-section a flame spanning the domain burns across |
+| `WRINKLING` | A_F / A_P: 1 for a planar flame |
+| `S_C_SURFACE` | Consumption speed per unit flame area S_C A_P / A_F: of a wrinkled flame, the mean local consumption speed, whose ratio to S_L is the stretch factor I_0 |
+
+```sh
+mallard post flame solut/flame.vtkhdf --surface --times 2e-3:4e-3
+```
+
 ![S_c and S_d of every snapshot of the premixed flame tutorial against time: both settle on Cantera's flame speed after the start from a tanh profile; the summary averages S_c over the last third of the series and fits x_f over its last half](../images/guide/post_flame_speeds-light.svg#gh-light-mode-only)
 ![S_c and S_d of every snapshot of the premixed flame tutorial against time: both settle on Cantera's flame speed after the start from a tanh profile; the summary averages S_c over the last third of the series and fits x_f over its last half](../images/guide/post_flame_speeds-dark.svg#gh-dark-mode-only)
 

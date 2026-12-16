@@ -450,6 +450,57 @@ void SolutionLevels::update(const double t) const {
     update(Kokkos::View<const rtype>(host_time));
 }
 
+Levels field_levels(const Mesh & mesh, const std::vector<double> & values, const double value) {
+    if (values.size() != mesh.n_cells) throw std::logic_error("field_levels: a value per local cell");
+    const uint32_t n_owned = mesh.n_owned();
+    Kokkos::View<double *> v("region_field_values", mesh.n_cells);
+    const auto h_v = Kokkos::create_mirror_view(v);
+    for (uint32_t c = 0; c < mesh.n_cells; c++) h_v(c) = values[c] - value;
+    Kokkos::deep_copy(v, h_v);
+    const VertexNeighbors & neighbors = mesh.vertex_neighbors();
+    const auto offsets = neighbors.offsets;
+    const auto cells = neighbors.cells;
+    const auto shift = neighbors.shift;
+    const PeriodicMaps maps = mesh.periodic_maps();
+    const auto x_c = mesh.cell_coords;
+    Kokkos::View<double **[N_DIM + 1], Kokkos::LayoutRight> out("region_field_levels", n_owned, 1);
+    gated::parallel_for("region_field_levels", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
+        double M[3][3] = {}, b[3] = {};
+        for (uint32_t q = offsets(c); q < offsets(c + 1); q++) {
+            const uint32_t j = cells(q);
+            rtype x_j[N_DIM], y[N_DIM];
+            for (int d = 0; d < N_DIM; d++) x_j[d] = x_c(j, d);
+            maps.forward(shift(q), x_j, y);
+            double dx[3] = {0.0, 0.0, 0.0};
+            for (int d = 0; d < N_DIM; d++) dx[d] = static_cast<double>(y[d]) - static_cast<double>(x_c(c, d));
+            const double w = 1.0 / (dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2]);
+            for (int e = 0; e < N_DIM; e++) {
+                for (int d = 0; d < N_DIM; d++) M[e][d] += w * dx[e] * dx[d];
+                b[e] += w * dx[e] * (v(j) - v(c));
+            }
+        }
+        // A mesh one cell across (a strip along a flame) has no neighbors along that direction, but for the
+        // round-off of their centroids: no gradient there
+        double trace = 0.0;
+        for (int d = 0; d < N_DIM; d++) trace += M[d][d];
+        for (int d = 0; d < N_DIM; d++) {
+            if (M[d][d] > 1e-12 * trace) continue;
+            for (int e = 0; e < N_DIM; e++) M[d][e] = M[e][d] = 0.0;
+            M[d][d] = 1.0;
+            b[d] = 0.0;
+        }
+        double grad[3];
+        fit_gradient(M, b, grad);
+        out(c, 0, 0) = v(c);
+        for (int d = 0; d < N_DIM; d++) out(c, 0, 1 + d) = grad[d];
+    });
+    Levels levels;
+    levels.cells.resize(n_owned);
+    for (uint32_t c = 0; c < n_owned; c++) levels.cells[c] = c;
+    levels.values = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), out);
+    return levels;
+}
+
 CrossedLevels::CrossedLevels(const Mesh & mesh, const Region & region, std::shared_ptr<const SolutionLevels> levels) :
     n_owned(mesh.n_owned()), m_levels(std::move(levels)) {
     const LevelCells reads = level_cells(mesh, region);
