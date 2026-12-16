@@ -423,7 +423,8 @@ points. Adiabatic walls fit `T` itself with a zero normal derivative at the
 wall, and so are the mass fractions, because no species diffuse into a
 non-catalytic wall. The wall faces then take the fit's gradients, and
 their viscosity and conductivity come from each point's temperature and
-composition rather than from the cell's.
+composition rather than from the cell's. Walls with a `wall_model` take no
+fits in mixtures.
 
 In axisymmetric runs the polynomials are fitted to the r-weighted cell
 averages, the face fluxes are integrated with the weights `r w_q` of the
