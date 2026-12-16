@@ -1,7 +1,7 @@
 # Work-precision study
 
 Status: the isentropic vortex measured on v0.10.0-217 (f685eb759), the
-Shu-Osher problem on v0.10.0-48 (d57440e31). The cost of reaching a given error
+Shu-Osher problem on v0.10.0-48 (d57440e31), against a MUSCL reference. The cost of reaching a given error
 with MUSCL and TENO-E orders 3 to 6, on CPU threads and on one GPU, for a
 smooth problem with an exact solution (the isentropic vortex) on four cell
 types and for a problem with a shock (Shu-Osher). Practical guidance from it is in
@@ -46,9 +46,9 @@ already below the error, and "–" that the finest mesh did not reach it.
 | 3D tetrahedra | 10<sup>-3</sup> | 17.0 s | 15.6 s | **≤ 7.9 s** | 28 s | ≤ 33 s |
 |  | 10<sup>-4</sup> | 868 s | 208 s | **32 s** | 132 s | 72 s |
 |  | 10<sup>-5</sup> | – | – | **206 s** | 811 s | 215 s |
-| Shu-Osher ($L_1$) | 3 × 10<sup>-2</sup> | 4.1 s | 4.6 s | **3.0 s** | 4.9 s | 7.0 s |
-|  | 10<sup>-2</sup> | 22 s | 18.7 s | **9.3 s** | 17.1 s | 22 s |
-|  | 3 × 10<sup>-3</sup> | 170 s | **142 s** | 151 s | 191 s | 309 s |
+| Shu-Osher ($L_1$) | 3 × 10<sup>-2</sup> | 4.0 s | 4.6 s | **3.0 s** | 4.9 s | 7.0 s |
+|  | 10<sup>-2</sup> | 20 s | 17.3 s | **8.7 s** | 16.0 s | 20 s |
+|  | 3 × 10<sup>-3</sup> | 108 s | **98 s** | 101 s | 124 s | 224 s |
 
 **One A100:**
 
@@ -79,7 +79,7 @@ most sequences one or two meshes further):
 | 2D triangles | 1.42 | 2.99 | 3.84 | 4.97 | 5.77 |
 | 3D hexahedra | 2.03 | 2.99 | 3.98 | 4.83 | 5.52 |
 | 3D tetrahedra | 2.16 | 3.00 | 4.02 | 4.79 | 5.86 |
-| Shu-Osher | 1.09 | 0.90 | 0.37 | 0.76 | 0.70 |
+| Shu-Osher | 1.67 | 1.36 | 0.28 | 0.62 | 0.59 |
 
 - **TENO-E 4 is the cheapest scheme** at 10<sup>-3</sup> and
   10<sup>-4</sup> on every cell type, on the CPU and on the A100 (apart from
@@ -117,12 +117,42 @@ most sequences one or two meshes further):
   on lattices are [#1079](https://github.com/MatthewBonanni/mallard/issues/1079)
   and [#1082](https://github.com/MatthewBonanni/mallard/issues/1082).
 - **With a shock**, high order gains much less. TENO-E 4 reaches an $L_1$
-  error of 10<sup>-2</sup> in 0.4 times MUSCL's time, but at 3 × 10<sup>-3</sup>
-  every scheme is within a factor of 2.2 and TENO-E 3 is the cheapest:
-  TENO-E 4 to 6 converge below first order on the finest meshes, behind
-  the shock ([#1162](https://github.com/MatthewBonanni/mallard/issues/1162)).
-  The reference is itself TENO-E 5, so errors near 10<sup>-3</sup> are only
-  indicative.
+  error of 10<sup>-2</sup> in 0.43 times MUSCL's time, but at 3 × 10<sup>-3</sup>
+  every scheme is within a factor of 2.3 and TENO-E 3 is the cheapest. On the
+  finest meshes TENO-E 4 to 6 converge at orders 0.3 to 0.6, while MUSCL and
+  TENO-E 3 keep above 1.2: behind the shock their error has a floor
+  ([below](#shock-noise)), and only TENO-E 3 reaches 10<sup>-3</sup>
+  (9.8 × 10<sup>-4</sup> on 6,400 × 4 cells). MUSCL's last order is high
+  because the reference is only twice as fine.
+
+### TENO-E behind a strong moving shock {#shock-noise}
+
+A strong moving shock emits spurious acoustic waves with every scheme. First
+order and MUSCL emit little and damp it as they refine; TENO-E emits more and
+carries it almost undamped, as a grid-scale wave train (10 to 20 cells per
+wavelength) in the flow behind the shock. The source is TENO-E's stencil
+selection in the shock's own acoustic field, $u_n + a$: as the shock crosses
+a cell, the central stencil and the wide sectors are picked in turn, and each
+switch sends a wave back. With a uniform density ahead of the Shu-Osher shock,
+so that the exact flow behind it is uniform, the $L_1$ error of the density in
+x = 2.5 to 5 is:
+
+| Cells | MUSCL | TENO-E 3 | TENO-E 4 |
+|---|---:|---:|---:|
+| 800 × 4 | 9.0 × 10<sup>-6</sup> | 8.3 × 10<sup>-5</sup> | 3.4 × 10<sup>-4</sup> |
+| 1,600 × 4 | 1.2 × 10<sup>-6</sup> | 5.8 × 10<sup>-5</sup> | 2.2 × 10<sup>-4</sup> |
+
+TENO-E 4's falls only as about h<sup>0.4</sup>, so on the full problem its
+error behind the shock stops falling and its total error converges slowly.
+Neither the Riemann solver, the CFL number, the troubled-cell threshold nor
+characteristic or component-wise selection removes it. A stricter cutoff for
+the $u_n + a$ field removes the noise but moves the shock ahead by
+O(h) and raises the total error on every mesh, so no change has been made
+([#1162](https://github.com/MatthewBonanni/mallard/issues/1162); a fix that
+keeps the shock position is
+[#1924](https://github.com/MatthewBonanni/mallard/issues/1924)). For the
+same reason the study's reference is MUSCL: a TENO-E reference carries the
+same floor.
 
 **Time integration** limits the smallest errors: below about 10<sup>-7</sup>
 on squares, TENO-E 5 and 6 fall toward third order (TENO-E 6: 3.73, then
@@ -178,10 +208,14 @@ the defaults of `[numerics.face_reconstruction]` apart from `order`.
   example: a Mach 3 shock running into an entropy wave, with RHLL because HLLC
   has a shock instability on this strip. The strip keeps square cells (its
   height shrinks with the cells), so each run's density, averaged over its 4
-  cells in y, is a function of x alone. Its reference is TENO-E 5 on
-  51,200 × 4 cells; the error of a run is the mean absolute difference of its
-  column averages from the reference averaged over the same columns (exact,
-  since every n divides 51,200).
+  cells in y, is a function of x alone. Its reference is MUSCL on
+  12,800 × 4 cells, not TENO-E ([why](#shock-noise)); the error of a run is
+  the mean absolute difference of its column averages from the reference
+  averaged over the same columns (exact, since every n divides 12,800). The
+  reference and the errors come from runs of the same inputs and version on
+  another CPU (Apple M4 Pro, 2 threads; step counts within 0.15% of the
+  timed runs'); the wall times are those of the timed runs. The Shu-Osher
+  problem was run on the CPU only.
 - **Cost** is the run's wall time as its run record's `end` record gives it:
   setup (mesh, TENO-E stencils and tables), time stepping, diagnostics and the
   final snapshot. It leaves out the start of the process before the solver

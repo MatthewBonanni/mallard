@@ -107,7 +107,7 @@ v0.10.0-48):
 | 10<sup>-3</sup> (coarse) | TENO-E 4; MUSCL takes 1.7 to 2.8× as long | MUSCL; every scheme within 1.3× |
 | 10<sup>-4</sup> to 10<sup>-5</sup> | TENO-E 4 (TENO-E 6 at 10<sup>-5</sup> on triangles and hexahedra); MUSCL takes 9 to 55× as long or never gets there | TENO-E 4 (TENO-E 6 as fast at 10<sup>-5</sup> on squares); MUSCL takes 1.4 to 82× as long |
 | 10<sup>-6</sup> and below | TENO-E 6 (TENO-E 4: 1.2× on squares, 2.4× on triangles) | TENO-E 6 (TENO-E 4: 1.1× on squares, 1.3× on triangles) |
-| Flow with shocks | TENO-E 4 down to an $L_1$ error of 10<sup>-2</sup> (half MUSCL's time); below it every scheme within 2.2× | not measured yet ([#1171](https://github.com/MatthewBonanni/mallard/issues/1171)) |
+| Flow with shocks | TENO-E 4 down to an $L_1$ error of 10<sup>-2</sup> (0.43× MUSCL's time); below it every scheme within 2.3×, TENO-E 3 the cheapest ([why](../design/work_precision.md#shock-noise)) | not measured yet ([#1171](https://github.com/MatthewBonanni/mallard/issues/1171)) |
 
 - **TENO-E 4** is the cheapest scheme over most of the range, on every cell
   type. **TENO-E 5**, the order of the `high_order` preset, costs 1.0 to 2.3
