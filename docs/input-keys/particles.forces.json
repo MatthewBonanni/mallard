@@ -1,6 +1,6 @@
 {
  "default": "[]",
- "description": "Forces besides drag and gravity (`\"solid\"`): any of `\"pressure_gradient\"` (in place of the buoyancy), `\"added_mass\"`, `\"saffman_lift\"`, `\"basset_history\"` ([the history force](docs/guide/particles.md#solid-particles); not for droplets yet), `\"thermophoresis\"`, default none. All but `\"basset_history\"` are cheap; `mallard list keys particles` rates each",
+ "description": "Forces besides drag and gravity (`\"solid\"`): any of `\"pressure_gradient\"` (in place of the buoyancy), `\"added_mass\"`, `\"inviscid_unsteady\"` (the compressible added mass of shocks, in place of `\"added_mass\"`; [the inviscid unsteady force](docs/guide/particles.md#solid-particles); not for droplets yet), `\"saffman_lift\"`, `\"basset_history\"` ([the history force](docs/guide/particles.md#solid-particles); not for droplets yet), `\"thermophoresis\"`, default none. All but `\"basset_history\"` and `\"inviscid_unsteady\"` are cheap; `mallard list keys particles` rates each",
  "dims": [
   2,
   3
@@ -22,6 +22,11 @@
    "cost_why": "29 history vectors per particle (62 values in 2D, 92 in 3D), summed every stage: several times the particles' work and memory; order 3/2 in the step",
    "summary": "Basset history force of the slip's past in creeping flow, from 29 exponentials of the kernel"
   },
+  "inviscid_unsteady": {
+   "cost": "moderate",
+   "cost_why": "a complex history vector and the last step's gas per particle (15 values in 2D, 20 in 3D), advanced once a step; reads the cell's velocity gradient already computed",
+   "summary": "Compressible added mass: the force of the gas's acceleration over the last acoustic times d / c (Parmar et al.), for shocks and blasts; in place of added_mass"
+  },
   "pressure_gradient": {
    "cost": "cheap",
    "cost_why": "reads the cell's pressure gradient that the point value already computes; a few operations",
@@ -41,6 +46,7 @@
  "values": [
   "added_mass",
   "basset_history",
+  "inviscid_unsteady",
   "pressure_gradient",
   "saffman_lift",
   "thermophoresis"

@@ -383,6 +383,16 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: the history force's tail as exponentials advanced recursively in time, which Mallard extends down to the step (its rates and the slip linear over each step: [numerics](numerics/particles.md#integration-in-time)).
 - <a id="mei-adrian-1992"></a>R. Mei and R. J. Adrian, Flow past a sphere with an oscillation in the free-stream velocity and unsteady drag at finite Reynolds number, *J. Fluid Mech.* 237, 323–341 (1992). [doi:10.1017/S0022112092003434](https://doi.org/10.1017/S0022112092003434)
   Used in: the range of the Basset kernel, whose memory decays faster at finite $Re_p$.
+- <a id="longhorn-1952"></a>A. L. Longhorn, The unsteady, subsonic motion of a sphere in a compressible inviscid fluid, *Q. J. Mech. Appl. Math.* 5, 64–81 (1952). [doi:10.1093/qjmam/5.1.64](https://doi.org/10.1093/qjmam/5.1.64)
+  Used in: the kernel $e^{-\tilde t}\cos\tilde t$ of the `"inviscid_unsteady"` force at low Mach number.
+- <a id="parmar-2008"></a>M. Parmar, A. Haselbacher and S. Balachandar, On the unsteady inviscid force on cylinders and spheres in subcritical compressible flow, *Phil. Trans. R. Soc. A* 366, 2161–2175 (2008). [doi:10.1098/rsta.2008.0027](https://doi.org/10.1098/rsta.2008.0027)
+  Used in: the Mach dependence of the `"inviscid_unsteady"` kernel and its added-mass coefficient $C_M(M)$, against which the tests check it.
+- <a id="parmar-2009"></a>M. Parmar, A. Haselbacher and S. Balachandar, Modeling of the unsteady force for shock–particle interaction, *Shock Waves* 19, 317–329 (2009). [doi:10.1007/s00193-009-0206-x](https://doi.org/10.1007/s00193-009-0206-x)
+  Used in: the magnitude of the unsteady force when a shock passes a particle.
+- <a id="parmar-2011"></a>M. Parmar, A. Haselbacher and S. Balachandar, Generalized Basset-Boussinesq-Oseen equation for unsteady forces on a sphere in a compressible flow, *Phys. Rev. Lett.* 106, 084501 (2011). [doi:10.1103/PhysRevLett.106.084501](https://doi.org/10.1103/PhysRevLett.106.084501)
+  Used in: the `"inviscid_unsteady"` force of solid particles (`particles::Solid::unsteady_force`, `src/particles/particle_forces.h`).
+- <a id="behrendt-2022"></a>J. Behrendt, S. Balachandar, J. Garno and T. P. McGrath, Modeling of shock-induced force on an isolated particle in water and air, *Phys. Fluids* 34, 016108 (2022). [doi:10.1063/5.0067801](https://doi.org/10.1063/5.0067801)
+  Used in: the density-weighted form of the `"inviscid_unsteady"` force with its convective term, the fit of the kernel's Mach dependence (`particles::unsteady_kernel`), and the shock's impulse on a sphere against which the tests check it.
 - <a id="talbot-1980"></a>L. Talbot, R. K. Cheng, R. W. Schefer and D. R. Willis, Thermophoresis of particles in a heated boundary layer, *J. Fluid Mech.* 101, 737–758 (1980). [doi:10.1017/S0022112080001905](https://doi.org/10.1017/S0022112080001905)
   Used in: the `"thermophoresis"` force of solid particles (`src/particles/particle_forces.h`).
 - <a id="ranz-marshall-1952"></a>W. E. Ranz and W. R. Marshall, Evaporation from drops, *Chem. Eng. Prog.* 48, 141–146 and 173–180 (1952).

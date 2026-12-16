@@ -759,7 +759,7 @@ std::string settling(double tau, double g, const std::string & drag, uint32_t n_
  */
 std::string solid_vortex(uint32_t n_steps, const std::string & init = "", const std::string & extra = "") {
     return solid(vortex(16, 0.01, n_steps, TENO4, "SSPRK3", init, extra), 1000.0, diameter_for(0.05, 1000.0),
-                 "schiller_naumann", "specific_heat = 1.0\ntemperature = 1.5\nforces = [\"basset_history\"]\n");
+                 "schiller_naumann", "specific_heat = 1.0\ntemperature = 1.5\nforces = [\"basset_history\", \"inviscid_unsteady\"]\n");
 }
 
 } // namespace
@@ -1058,6 +1058,178 @@ TEST(SolidParticlesTest, BassetHistoryTurnsAcrossRotationalPeriodicSides) {
     EXPECT_NEAR(r.v[0], s * std::cos(theta0), 1e-3 * s);
     EXPECT_NEAR(r.v[1], s * std::sin(theta0), 1e-3 * s);
     EXPECT_GT(s0 * std::exp(-t / tau) - s, 0.05 * s);
+}
+
+namespace {
+
+/** @brief Parmar et al.'s (2008) added-mass coefficient of a sphere at the Mach number M, below 0.6. */
+double parmar_added_mass(double M) { return 0.5 * (1.0 + 1.8 * M * M + 7.6 * M * M * M * M); }
+
+/** @brief A sphere of diameter d with the inviscid unsteady force, in gas of sound speed 1 at rho = 1. */
+particles::Solid unsteady_sphere(double d) {
+    particles::Solid solid;
+    solid.gas.viscosity_model = ViscosityModel::CONSTANT;
+    solid.gas.mu_ref = 0.01_r;
+    solid.gas.R = 1.0_r;
+    solid.gas.gamma = 1.4_r;
+    solid.diameter = static_cast<rtype>(d);
+    solid.density = 1000.0_r;
+    solid.unsteady = true;
+    return solid;
+}
+
+/** @brief The gas state of unsteady_sphere's gas (rho = 1, p = 1 / 1.4) at the velocity (u, 0, 0). */
+std::array<rtype, N_CONSERVATIVE> unsteady_gas(double u) {
+    std::array<rtype, N_CONSERVATIVE> W{};
+    W[0] = 1.0_r;
+    W[1] = static_cast<rtype>(u);
+    W[N_DIM + 1] = static_cast<rtype>(1.0 / 1.4);
+    return W;
+}
+
+} // namespace
+
+TEST(ParticleForcesTest, InviscidUnsteadyKernelGivesParmarsAddedMassAtEachMachNumber) {
+    // The kernel's integral a / (a^2 + b^2) is the added-mass coefficient: Longhorn's 1/2 at M = 0, and within
+    // 2% of Parmar et al.'s fit up to M = 0.5, where it is about twice the incompressible value
+    rtype a, b;
+    particles::unsteady_kernel(0.0_r, a, b);
+    EXPECT_EQ(a, 1.0_r);
+    EXPECT_EQ(b, 1.0_r);
+    for (double M = 0.0; M <= 0.5 + 1e-9; M += 0.05) {
+        particles::unsteady_kernel(static_cast<rtype>(M), a, b);
+        const double C_M = static_cast<double>(a / (a * a + b * b));
+        EXPECT_NEAR(C_M, parmar_added_mass(M), 0.02 * parmar_added_mass(M)) << "M = " << M;
+    }
+    EXPECT_GT(static_cast<double>(a / (a * a + b * b)), 1.9 * 0.5);
+    // Held at M = 0.6, the fit's end, above it
+    rtype a6, b6;
+    particles::unsteady_kernel(0.6_r, a6, b6);
+    particles::unsteady_kernel(0.9_r, a, b);
+    EXPECT_EQ(a, a6);
+    EXPECT_EQ(b, b6);
+}
+
+TEST(ParticleForcesTest, InviscidUnsteadyForceOfAGasStepFollowsTheKernel) {
+    // A step delta in the gas velocity past a fixed sphere, taken over one step: the force is the kernel's
+    // exact response to that ramp at every stage, Re[lambda rho delta / dt int e^{-sigma (t - s)} ds] with
+    // sigma = (a - i b) lambda of the slip Mach number, and its impulse C_M(M) rho delta, Mach dependent
+    using C = std::complex<double>;
+    const double d = 0.02, lambda = 2.0 / d, dt = 0.05 / lambda, delta = 1e-4;
+    for (const double M0 : {0.0, 0.4}) {
+        particles::Solid solid = unsteady_sphere(d);
+        rtype h[particles::Solid::IU_SIZE] = {}, f[N_DIM], G[N_CONSERVATIVE * N_DIM] = {}, v[N_DIM] = {};
+        const auto sigma = [&](double M) {
+            rtype a, b;
+            particles::unsteady_kernel(static_cast<rtype>(M), a, b);
+            return C(static_cast<double>(a), -static_cast<double>(b)) * lambda;
+        };
+        const C s0 = sigma(M0), s1 = sigma(M0 + delta);
+        const C z1 = lambda * delta / dt * (1.0 - std::exp(-s0 * dt)) / s0;  // at t = dt
+        const double scale = lambda * delta;
+        std::array<rtype, N_CONSERVATIVE> W = unsteady_gas(M0);
+        solid.unsteady_force(W.data(), G, v, true, 0.0_r, h, f);
+        W = unsteady_gas(M0 + delta);
+        double impulse = 0.0;
+        for (int k = 1; k <= 2000; k++) {
+            const double t = k * dt;
+            for (const double since : {0.0, 0.5 * dt}) {
+                solid.unsteady_force(W.data(), G, v, since == 0.0, static_cast<rtype>(t + since), h, f);
+                const double exact = (std::exp(-s1 * (t + since - dt)) * z1).real();
+                EXPECT_NEAR(static_cast<double>(f[0]), exact, roundoff(1e-9) * scale) << "M = " << M0 << ", t = " << t + since;
+                for (uint8_t i = 1; i < N_DIM; i++) EXPECT_EQ(f[i], 0.0_r);
+                if (since > 0.0) impulse += static_cast<double>(f[0]) * dt;
+            }
+        }
+        // The first step, the ramp, by its midpoint too
+        impulse += dt * (lambda * delta / dt * (1.0 - std::exp(-s0 * 0.5 * dt)) / s0).real();
+        rtype a, b;
+        particles::unsteady_kernel(static_cast<rtype>(M0 + delta), a, b);
+        EXPECT_NEAR(impulse / delta, static_cast<double>(a / (a * a + b * b)), 2e-3);
+        EXPECT_NEAR(impulse / delta, parmar_added_mass(M0), 0.02 * parmar_added_mass(M0));
+    }
+}
+
+TEST(ParticleForcesTest, InviscidUnsteadyForceTendsToTheAddedMassOfTheGasAcceleration) {
+    // The incompressible limit, the kernel much shorter than the gas's changes and the slip much slower than
+    // sound: rho Du/Dt / 2, the gas's acceleration along its own path. The sphere moves across a shear
+    // du_x/dy = k at v_y, so the gas at it changes at A + v_y k, and the convective term
+    // rho (w . grad) u = -rho v_y k takes the difference back off
+    const double d = 1e-4, A = 0.03, k = 50.0, v_y = 0.002, dt = 1e-3;
+    particles::Solid solid = unsteady_sphere(d);
+    rtype h[particles::Solid::IU_SIZE] = {}, f[N_DIM], G[N_CONSERVATIVE * N_DIM] = {}, v[N_DIM] = {};
+    v[1] = static_cast<rtype>(v_y);
+    G[1 * N_DIM + 1] = static_cast<rtype>(k);
+    for (int n = 0; n <= 20; n++) {
+        const double t = n * dt;
+        const std::array<rtype, N_CONSERVATIVE> W = unsteady_gas((A + v_y * k) * t);
+        const rtype C_M = solid.unsteady_force(W.data(), G, v, true, static_cast<rtype>(t), h, f);
+        if (n < 10) continue;
+        EXPECT_NEAR(static_cast<double>(C_M), 0.5, 1e-3);
+        EXPECT_NEAR(static_cast<double>(f[0]), static_cast<double>(C_M) * A, 1e-4 * A) << "t = " << t;
+        EXPECT_NEAR(static_cast<double>(f[1]), 0.0, roundoff(1e-12));
+    }
+}
+
+TEST(SolidParticlesTest, InviscidUnsteadyForceOnALightSphereIsTheAddedMassInTheIncompressibleLimit) {
+    // A sphere a tenth as dense as the gas rises from rest under buoyancy, at a slip Mach number below 0.003
+    // and with a kernel a twentieth of its relaxation time: it has the added mass rho / 2 of "added_mass", its
+    // inertia rho_p + rho / 2 taken implicitly, which keeps the step stable although rho / rho_p = 10
+    const double rho_p = 0.1, g = 1.0, tau = 0.2, t = 0.3, m = rho_p + 0.5, d = diameter_for(tau, m);
+    const auto run = [&](const std::string & forces) {
+        std::string input = basset_box(rho_p, d, 150, "gravity = " + numbers(0.0, -g, 0.0) + "\nforces = [" + forces + "]\n");
+        input.replace(input.find("forces = [\"basset_history\"]\n"), 28, "");
+        input.replace(input.find("p = \"1.0\""), 9, "p = \"100.0\"");
+        return input;
+    };
+    const particles::Record r = only_particle(run("\"inviscid_unsteady\""));
+    const double a_g = (1.0 - rho_p) * g / m, v = a_g * tau * (1.0 - std::exp(-t / tau));
+    EXPECT_NEAR(r.v[1], v, 1e-3 * v);
+    EXPECT_NEAR(r.v[1], only_particle(run("\"added_mass\"")).v[1], 1e-3 * v);
+    EXPECT_GT(std::abs(only_particle(run("")).v[1] - v), 0.2 * v);
+    if (comm::size() == 1) {
+        expect_matches_serial_with_and_without_step_graphs(run("\"inviscid_unsteady\""));
+    } else {
+        expect_matches_serial(run("\"inviscid_unsteady\""));
+    }
+}
+
+TEST(SolidParticlesTest, InviscidUnsteadyImpulseOfAShockOnASphere) {
+    // A Mach 1.22 shock in air passes a heavy sphere. The impulse of the inviscid unsteady force, the
+    // difference of runs with and without it, in Behrendt et al.'s (2022) units I = int C_D dt / (d / U_s)
+    // = 4 U_s rho_p dv / (3 rho_2 u_2^2): 2.20 for their point-particle model, whose time history needs the
+    // particle resolved by the mesh but whose impulse does not, and 2.13 for a sphere that resolves the shock
+    // (Table III). It holds for a sphere twice a cell and one a tenth of a cell, whose kernel is 4 steps long
+    // or a quarter step: the force's history is exact for the gas linear in time over a step
+    const double gamma = 1.4, Ms = 1.22, x_s = 0.8, x_p = 1.0, rho_p = 1000.0;
+    const double rho2 = (gamma + 1.0) * Ms * Ms / ((gamma - 1.0) * Ms * Ms + 2.0);
+    const double u2 = 2.0 / (gamma + 1.0) * (Ms - 1.0 / Ms);
+    const double p2 = (1.0 + 2.0 * gamma / (gamma + 1.0) * (Ms * Ms - 1.0)) / gamma;
+    const auto run = [&](double d, bool unsteady) {
+        std::ostringstream s;
+        s.precision(17);
+        s << "[run]\nn_steps = 400\ndt = 0.001\n[mesh]\ntype = \"cartesian\"\nNx = 400\nNy = 3\nLx = 2.0\nLy = 0.015\n"
+          << (N_DIM == 3 ? "Nz = 3\nLz = 0.015\n" : "") << periodic_sides(N_DIM == 3 ? "xyz" : "xy")
+          << "[initialize]\ntype = \"analytical\"\nrho = \"x < " << x_s << " ? " << rho2 << " : 1.0\"\n"
+          << "u = " << vec("x < " + std::to_string(x_s) + " ? " + std::to_string(u2) + " : 0.0", "0.0", "0.0") << "\n"
+          << "p = \"x < " << x_s << " ? " << p2 << " : " << 1.0 / gamma << "\"\n"
+          << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"SSPRK3\"\n"
+          << "[numerics.face_reconstruction]\ntype = \"MUSCL\"\n" << PHYSICS << "[output]\ncheck_interval = 1000000\n"
+          << "[particles]\ntype = \"tracer\"\npoints = [" << numbers(x_p, 0.0075, 0.0075) << "]\n"
+          << "velocity = " << numbers(0.0, 0.0, 0.0) << "\n";
+        std::string input = solid(s.str(), rho_p, d, "stokes", unsteady ? "forces = [\"inviscid_unsteady\"]\n" : "");
+        // Drag that relaxes the particle much more slowly than the run, which would take the difference back
+        input.replace(input.find("mu = 0.01"), 9, "mu = 1e-6");
+        return only_particle(input).v[0];
+    };
+    std::vector<double> impulses;
+    for (const double d : {0.01, 0.0005}) {
+        const double dv = run(d, true) - run(d, false);
+        impulses.push_back(4.0 * Ms * rho_p * dv / (3.0 * rho2 * u2 * u2));
+        EXPECT_GT(impulses.back(), 2.10) << "d = " << d;
+        EXPECT_LT(impulses.back(), 2.30) << "d = " << d;
+    }
+    EXPECT_NEAR(impulses[0], impulses[1], 0.02 * impulses[0]);
 }
 
 TEST(SolidParticlesTest, SolidParticlesNeedAViscousGas) {
