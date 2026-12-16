@@ -60,6 +60,8 @@ RULES = {
         ("outlet_extrapolation", None), ("farfield", None), ("symmetry", None), ("dirichlet", None)]},
     ("boundary_conditions.md", "### Wall models (`wall_model`)"):
         (lambda t: any("wall_model" in b for b in boundaries(t)), None),
+    ("boundary_conditions.md", "### `transpiration`: blowing and suction"):
+        (lambda t: any("transpiration" in b for b in boundaries(t)), "no example yet"),
     ("boundary_conditions.md", "#### `average`: area-averaged pressure"):
         (lambda t: any(b.get("average") for b in boundaries(t)), None),
     ("boundary_conditions.md", "#### `convective`: convective outflow"):

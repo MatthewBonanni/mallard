@@ -1,0 +1,16 @@
+{
+ "description": "A `transpiration` table on a wall lets gas cross it at a given mass flux, positive into the domain (blowing) and negative out of it (suction), as on a porous or perforated wall. The face flux is the physical flux of the state a mass-flow inlet (blowing: the gas blown in, along the inward normal and moving with the wall along it) or outlet (suction: the gas next to the wall) settles at against the interior's outgoing acoustic wave, so the mass crossing each face is exactly the target. The viscous terms take the wall's velocity along the wall and the crossing gas's normal velocity; `T` or `q` of the wall type still set the heat conducted at the wall. With gas mixtures the blown gas has the composition `X` or `Y`, carried in by the mass flux alone (no species diffuse through the wall), and suction draws out the interior's.",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#blowing-and-suction-transpiration",
+ "form": "table",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/mixture_transpiration.toml",
+  "tools/dev/catalog_inputs/2d/wall_transpiration.toml",
+  "tools/dev/catalog_inputs/3d/mixture_transpiration.toml",
+  "tools/dev/catalog_inputs/3d/wall_transpiration.toml"
+ ],
+ "when": "type = \"wall_adiabatic\", \"wall_isothermal\" or \"wall_heat_flux\""
+}
