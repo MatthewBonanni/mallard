@@ -401,6 +401,10 @@ Walls and symmetry planes take polynomial gradients too:
   those cells' curved wall faces, and its neighbors' averages over the
   curved cells. Faces of curved cells, and in 3D faces sharing a curved
   edge, take the gradients at their curved quadrature points and normals.
+  Between isothermal walls on circles, the viscous residual next to the
+  walls converges at order `order - 2` (TENO4 to 6: 2.0, 2.9 to 3.1, 3.7
+  to 5.1 on quadrilaterals and triangles), where least squares does not
+  converge.
 - **Corners.** Cells whose stencils mirror across walls of different
   conditions keep their TENO polynomial, and their wall faces least squares.
 - **Symmetry planes** take the cell's polynomial, whose mirror images are
