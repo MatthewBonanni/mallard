@@ -395,6 +395,39 @@ with entropy-stable dissipation 1.13. The entropy-stable flux trades some of the
 behind the shock for a dissipation that never produces entropy; Sod's shock tube shows no oscillations
 (L1 error 0.0066 against 0.0045).*
 
+## Entropy budget
+
+`[integrals] entropy = true` writes the entropy $\int \rho s\,dV$ and the rate
+at which the convective fluxes of interior faces produce it (`EntropyFunctor`,
+`src/solver/solver_les.cpp`). With the mathematical entropy $U = -\rho s$, its
+variables $\mathbf{v} = \partial U/\partial\mathbf{U}$ and potential
+$\boldsymbol{\psi} = p\,\mathbf{u}/T$, each face's term of
+eq. $\eqref{eq:entropy-conservative-central-flux-3}$ is the entropy that face
+produces:
+
+$$
+\begin{equation}
+\Pi = -\sum_{f\ \mathrm{interior}} A_f\left([\![\mathbf{v}]\!]\cdot\hat{\mathbf{F}}_f - [\![\boldsymbol{\psi}]\!]\cdot\mathbf{n}_f\right),
+\label{eq:entropy-budget-1}
+\end{equation}
+$$
+
+with $\hat{\mathbf{F}}_f$ the flux the scheme applies (any convective flux,
+reconstruction and blend) and the two cells' values in $\mathbf{v}$ and
+$\boldsymbol{\psi}$. $\Pi$ vanishes for the entropy-conservative fluxes with
+the sensor off, is positive with dissipation and negative where the scheme is
+antidissipative; since the cells are closed ($\sum_f \mathbf{n}_f A_f = 0$),
+the rest of the convective rate of $\int\rho s\,dV$ is a sum over boundary
+faces alone, the entropy crossing them. For a single gas
+$s = c_v\ln(p\rho^{-\gamma})$ (so $\mathbf{v}$ is $R$ times that of
+eq. $\eqref{eq:entropy-conservative-central-flux-2}$); for a thermally perfect
+mixture $s = \sum_k Y_k\left(s^\circ_k(T) - R_k\ln(\rho_k T)\right)$, whose
+variables are those of [Gouasmi et al.](#entropy-conservative-flux-of-gas-mixtures),
+$v_k = g_k/T - \lvert\mathbf{u}\rvert^2/(2T)$, up to constants of each species,
+whose masses the convective fluxes conserve. Species absent from a cell
+($\rho_k \le 0$) add nothing. Each face's term is split between its two
+cells, so partition and periodic faces count once.
+
 ## Pressure-equilibrium-preserving central flux
 
 `[numerics.hybrid] two_point = "pep"` replaces KEEP's internal energy flux

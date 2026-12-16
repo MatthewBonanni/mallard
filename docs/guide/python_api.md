@@ -772,7 +772,7 @@ Typed configs: a class per table of the input, generated from the key catalog by
 | `config.InitializeRegions()` | `[[initialize.regions]]` | `C`, `T`, `X`, `Y`, `Z`, `balance`, `cells`, `name`, `p`, `priority`, `region`, `rho`, `turbulence`, `u` |
 | `config.InitializeRegionsTurbulence()` | `[initialize.regions.turbulence]` | `intensity`, `k_max`, `kolmogorov_scale`, `length_scale`, `modes_per_shell`, `period`, `seed`, `spectrum` |
 | `config.InitializeTurbulence()` | `[initialize.turbulence]` | `file`, `intensity`, `k_max`, `kolmogorov_scale`, `length_scale`, `modes_per_shell`, `period`, `seed`, `spectrum` |
-| `config.Integrals()` | `[integrals]` | `budget`, `file`, `interval` |
+| `config.Integrals()` | `[integrals]` | `budget`, `entropy`, `file`, `interval` |
 | `config.Les()` | `[les]` | `C`, `Pr_t`, `Sc_t`, `combustion`, `dynamic`, `filter_width`, `gradients`, `model` |
 | `config.LesCombustion()` | `[les.combustion]` | `C_u`, `T_burnt`, `T_unburnt`, `beta`, `delta_L`, `efficiency`, `efficiency_max`, `flame_table`, `fuel`, `model`, `n_res`, `oxidizer`, `s_L`, `sensor`, `sensor_species`, `subgrid_velocity` |
 | `config.LesCombustionFuel()` | `[les.combustion.fuel]` | `X`, `Y`, `balance` |
