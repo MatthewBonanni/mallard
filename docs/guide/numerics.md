@@ -394,6 +394,14 @@ Walls and symmetry planes take polynomial gradients too:
   its fit of the density drops a degree. Velocity gradients and isothermal
   walls' temperature gradients keep their order; next to adiabatic and
   heat-flux walls the temperature gradients there lose one.
+- **Curved walls.** Stencils take no mirror images across
+  [curved walls](meshes.md#curved-boundaries), so the central polynomials
+  next to them are one-sided already; the cells on a curved wall take the
+  one-sided fits for its velocity (and isothermal temperature), at the
+  quadrature points of the curved faces and with their neighbors' averages
+  over the curved cells. Faces of curved cells, and in 3D faces sharing a
+  curved edge, take the gradients at their curved quadrature points and
+  normals.
 - **Corners.** Cells whose stencils mirror across walls of different
   conditions keep their TENO polynomial, and their wall faces least squares.
 - **Symmetry planes** take the cell's polynomial, whose mirror images are
@@ -498,8 +506,7 @@ Pitfalls:
   each side's polynomial and gradients turn into the other's frame, and wall
   fits take cells across the seam turned into the fitted cell's frame, so a
   sector gives the full annulus's solution.
-- **Not yet available** for flamelet gases and curved meshes, where Mallard
-  reports an error.
+- **Not yet available** for flamelet gases, where Mallard reports an error.
 - **Probes.** Surface probes of the diffusive fluxes (`ENERGY_DIFFUSIVE_FLUX`,
   `SPECIES_DIFFUSIVE_FLUX_*`) report the polynomial fluxes the scheme applies,
   at the probe's state: writing them reconstructs that state once more.

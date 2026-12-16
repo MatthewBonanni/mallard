@@ -1073,8 +1073,6 @@ class Solver {
         void read_positivity_limiter(const TENO * teno);
         /** @brief Why the time step cannot give the positivity limiter's guarantee, or empty if it can. */
         std::string positivity_unmet() const;
-        /** @brief viscous_gradients = "reconstruction" checked against the mesh. */
-        void init_viscous_gradients() const;
         /** @brief The functor's polynomial face gradients (viscous_gradients = "reconstruction"). */
         void set_polynomial_flux(ViscousFluxFunctor & functor) const;
         /** @brief TENO::face_point_gradients for the state faces. */

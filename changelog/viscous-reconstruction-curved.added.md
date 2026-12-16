@@ -1,0 +1,1 @@
+- `[numerics] viscous_gradients = "reconstruction"` on curved meshes (#1304), which were rejected: the cells on curved walls take one-sided wall fits from the curved faces' quadrature points and their neighbors' curved averages, so the viscous residual between curved walls converges at the order it reaches between flat ones, where least squares does not converge.

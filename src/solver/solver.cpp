@@ -838,7 +838,6 @@ void Solver::init_numerics() {
         scalar_reconstruction.own_scratch = false;
         scalar_reconstruction.init(mesh, boundary_data, mixture, *face_reconstruction);
     }
-    init_viscous_gradients();
     rhs_func = [this](State solution, State rhs, rtype t_stage, rtype c) {
         calc_rhs(solution, rhs, t_stage, c);
         if (particles) {
@@ -881,14 +880,6 @@ void Solver::read_viscous_gradients(const TENO * teno) {
         throw unavailable("gains nothing with TENO of order 3, whose face gradients are second order as the "
                           "least-squares ones",
                           "Set order = 4 or more in [numerics.face_reconstruction]");
-    }
-}
-
-void Solver::init_viscous_gradients() const {
-    if (!polynomial_viscous) return;
-    if (mesh->curved_geometry) {
-        throw viscous_gradients_unavailable(input, "is not available on curved meshes yet",
-                                            "Use a mesh with straight faces");
     }
 }
 
