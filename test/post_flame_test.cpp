@@ -13,6 +13,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -227,6 +228,9 @@ TEST(PostFlameTest, ConsumptionSpeedBurnsTheFuelTheStripLoses) {
     }
 }
 
+// Relative tolerance of quantities that are exact up to the build's rounding (the mesh is stored in rtype)
+const double EXACT = std::max(1e-10, 64 * static_cast<double>(std::numeric_limits<rtype>::epsilon()));
+
 TEST(PostFlameTest, PositionAndThicknessOfAResolvedTanhProfileAreItsCenterAndTwiceItsWidth) {
     // T = T_u + (T_b - T_u) (1 + tanh((x - X_0) / W)) / 2: midway at X_0, (T_b - T_u) / max dT/dx = 2 W
     const std::string dir = fresh_dir("tanh");
@@ -257,10 +261,10 @@ TEST(PostFlameTest, PositionAndThicknessOfAResolvedTanhProfileAreItsCenterAndTwi
     const json::Value & flat = p.find("snapshots")->array.front();
     const double side = 10 * LENGTH / 600;
     const double cross = N_DIM == 3 ? side * side : side;
-    EXPECT_NEAR(number(flat, "A_F"), cross, 1e-10 * cross);
-    EXPECT_NEAR(number(flat, "A_P"), cross, 1e-10 * cross);
-    EXPECT_NEAR(number(flat, "WRINKLING"), 1.0, 1e-10);
-    EXPECT_NEAR(number(flat, "S_C_SURFACE"), number(row, "S_C"), 1e-10 * number(row, "S_C"));
+    EXPECT_NEAR(number(flat, "A_F"), cross, EXACT * cross);
+    EXPECT_NEAR(number(flat, "A_P"), cross, EXACT * cross);
+    EXPECT_NEAR(number(flat, "WRINKLING"), 1.0, EXACT);
+    EXPECT_NEAR(number(flat, "S_C_SURFACE"), number(row, "S_C"), EXACT * number(row, "S_C"));
     EXPECT_DOUBLE_EQ(number(flat, "X_F"), number(row, "X_F"));
 }
 
@@ -279,7 +283,7 @@ TEST(PostFlameTest, TheSurfaceOfAWrinkledFlameIsTheArcOfItsSine) {
     for (int i = 0; i < n; i++) arc += std::sqrt(1.0 + std::pow(std::cos(2 * M_PI * (i + 0.5) / n), 2)) / n;
     // Watertight: the projection is exact; the area within 2.2e-3 here, 3.3e-4 on a mesh twice as fine
     EXPECT_NEAR(number(row, "A_F"), arc * L_y * depth, 5e-3 * arc * L_y * depth);
-    EXPECT_NEAR(number(row, "A_P"), L_y * depth, 1e-10 * L_y * depth);
+    EXPECT_NEAR(number(row, "A_P"), L_y * depth, EXACT * L_y * depth);
     EXPECT_NEAR(number(row, "WRINKLING"), arc, 5e-3 * arc);
 }
 
