@@ -1,0 +1,1 @@
+- Wall models on gas mixtures and flamelet gases: `wall_model` on a wall of a `mixture` or `flamelet` run models the layer with the exchange point's composition (its `cp`, `R` and `Pr`, and the mixture viscosity's power law between the exchange and wall temperatures); walls stay non-catalytic.

@@ -1,6 +1,6 @@
 {
  "default": "0.9",
- "description": "Model constants: 0.41, 17, 0.9 (`equilibrium`), Reynolds analogy factor 1.14 (`gfm`)",
+ "description": "Model constants: 0.41, 17, 0.9 (`equilibrium`, `non_equilibrium`), Reynolds analogy factor 1.14 (`gfm`)",
  "dims": [
   3
  ],

@@ -1,0 +1,1 @@
+- Wall models: the Griffin-Fu-Moin model no longer returns NaN or an unconverged stress for walls hotter than the exchange point at high Mach numbers, where its fixed first shooting step overshot.
