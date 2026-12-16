@@ -295,6 +295,7 @@ $$
 \frac{\mathrm{d}w^-}{\mathrm{d}t} =
 \begin{cases}
 -K\,(p_f - p_t) - \beta\,\mathcal{T}^- & \text{outlets}, \\
+-K\,(\bar p - p_t) - \beta\,\mathcal{T}^- & \text{outlets with \texttt{average}}, \\
 K\,Z\,(u_{n,f} - u_{n,t}) - Z\,\dfrac{\mathrm{d}u_{n,t}}{\mathrm{d}t} - \beta\,\mathcal{T}^- & \text{\texttt{inlet\_state}}, \\
 K\,Z\,(u_{n,f} + G R T / p_f) - \beta\,\mathcal{T}^- & \text{\texttt{inlet\_mass\_flow}}, \\
 -K\,(p_f - p_s(u_{n,f})) - \beta\,\mathcal{T}^- & \text{\texttt{inlet\_stagnation}},
@@ -304,7 +305,8 @@ K = \min\left(\frac{\sigma}{L}\,c\,(1 - M^2),\ \frac{1}{\Delta t}\right),
 \end{equation}
 $$
 
-with $p_t$, $u_{n,t}$ the targets, $G$ the target mass flux at temperature
+with $p_t$, $u_{n,t}$ the targets, $\bar p$ the area average of the outlet's
+boundary cells' pressure at the step's first stage (as `average` without `nscbc`), $G$ the target mass flux at temperature
 $T$, $p_s(u_{n,f})$ the pressure on the isentrope of ($T_0$, $p_0$) at the
 face's speed along the inlet's direction, $L$ = `L` the domain length,
 $\sigma$ = `sigma` (default 0.25), $M = \lvert\mathbf{u}\rvert/c$, and then

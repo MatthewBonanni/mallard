@@ -313,10 +313,6 @@ BoundaryCondition BoundaryCondition::from_input(const Input & input, const Euler
     if (bc.type == BoundaryType::OUTLET_PRESSURE && find_value_or<bool>(input, "average", false)) {
         bc.options = static_cast<uint8_t>(bc.options | AVERAGE);
     }
-    if (bc.has(NSCBC) && bc.has(AVERAGE)) {
-        fail(input, where, "average", "`average` and `nscbc` don't combine on `outlet_pressure` (" + PLANNED + ")",
-             "Remove one of them", anchor);
-    }
     if (present("turbulence") && !bc.has(NSCBC)) {
         fail(input, where, "turbulence", "`turbulence` needs `nscbc` on `inlet_state` (synthetic turbulence on "
                                          "inlets without nscbc is " + PLANNED + ")",
