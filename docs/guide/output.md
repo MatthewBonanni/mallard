@@ -9,6 +9,10 @@ its progress on the terminal and in a machine-readable run record.
 | Output | File(s) | Turned on by | Details |
 |---|---|---|---|
 | Solution snapshots | `PREFIX.vtkhdf`, the series, which indexes `PREFIX_<n>.vtkhdf` (`<n>`: the step, or with `time_interval` the snapshot's index), a file per snapshot, and the mesh in `PREFIX_mesh.vtkhdf`; with `series = false` `PREFIX_<n>.vtkhdf` and `PREFIX.vtkhdf.series`; VTU: `.vtu`, `.pvtu`, `.pvd` | `[[write_data]]` | [Solution snapshots](#solution-snapshots-write_data) |
+| Particle snapshots | `PREFIX_particles_<n>.vtkhdf`, a file per snapshot, indexed with the mesh's as blocks of `PREFIX.vtkhdf`; alone, or with `particles = "separate"`, by `PREFIX_particles.vtkhdf` (`series = false`: `PREFIX_particles.vtkhdf.series`) | `[[write_data]]` with `particle_fields` | [Particle snapshots](#particle-snapshots) |
+| Particle crossings | `particle_crossings_<name>.csv` | `[[particles.crossings]]` | [Particle crossings](particles.md#particle-crossings) |
+| Particle fluxes | `particle_fluxes_<name>.csv` | `[[particles.fluxes]]` | [Particle fluxes](particles.md#particle-fluxes) |
+| Particle trajectories | `particle_trajectories_<name>.csv` | `[[particles.trajectories]]` | [Particle trajectories](particles.md#particle-trajectories) |
 | Restart files | `PREFIX_<step>.restart` | `[[write_data]]` with `format = "restart"` | [Initialization and restarts](initialization.md#restarts) |
 | Terminal output | standard output (errors: standard error) | always; `[output] check_interval` sets the progress rows | [Terminal output](#terminal-output) |
 | Run record | `mallard.jsonl` | on by default; `[output] run_log` | [Run record](#run-record-mallardjsonl) |
@@ -50,7 +54,7 @@ fields = ["P", "T"]
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 57 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -101,6 +105,10 @@ other fields.
 |  | `ENSTROPHY` | `s-2` | enstrophy | every case | write_data, post derive |
 |  | `STRAIN_RATE` | `s-1` | strain-rate magnitude | every case | write_data, post derive |
 |  | `CP` | `1` | pressure coefficient | [output] reference = {rho, u, p} | write_data, probes, post derive |
+|  | `U_ABS_X` | `m s-1` | x component of the absolute velocity u + Omega x r | a rotating [frame] | write_data, post derive |
+|  | `U_ABS_Y` | `m s-1` | y component of the absolute velocity u + Omega x r | a rotating [frame] | write_data, post derive |
+|  | `U_ABS_Z` | `m s-1` | z component of the absolute velocity u + Omega x r | a rotating [frame] in a 3D build | write_data, post derive |
+|  | `ROTHALPY` | `m2 s-2` | rothalpy h + u^2 / 2 - (Omega x r)^2 / 2 | a rotating [frame] | write_data, post derive |
 |  | `CFL` | `1` | local CFL number | every case | write_data |
 |  | `P_MAX` | `kg m-1 s-2` | largest pressure seen | every case | write_data |
 |  | `TENO_SIGMA` | `1` | TENO troubled-cell indicator | face_reconstruction type = "TENO" | write_data |
@@ -174,6 +182,9 @@ other fields.
 |  | `STENCIL_WALL` | `1` | 1 where a stencil reaches a wall | every case | write_data |
 |  | `STENCIL_SEAM` | `1` | 1 where a stencil reaches across a periodic seam | every case | write_data |
 |  | `STENCIL_PARTITION` | `1` | 1 where a stencil reaches cells of another rank | every case | write_data |
+|  | `STRUCTURED_BLOCK` | `1` | structured block (its lowest global cell id), -1 outside the blocks | every case | write_data |
+|  | `BLOCK_PATH` | `1` | 1 where the reconstruction reads the cell's stencil by index (block path) | every case | write_data |
+|  | `TENO_TABLE_GROUP` | `1` | global id of the cell whose shared TENO table the cell reads | face_reconstruction type = "TENO" | write_data |
 |  | `STENCIL_<id>` | `1` | membership in the stencils of cell id | mallard check --mesh-fields with --cells or --region | - |
 <!-- END GENERATED fields -->
 
@@ -212,6 +223,8 @@ fields = ["RHO", "U", "P", "MACH", "P0", "Q_CRITERION", "LAMBDA2", "SCHLIEREN", 
 | `ENSTROPHY` | `s-2` | Enstrophy \|ω\|² / 2 |
 | `STRAIN_RATE` | `s-1` | Strain-rate magnitude \|S\| = √(2 S_ij S_ij), as LES models use it |
 | `CP` | `1` | Pressure coefficient (p − p_ref) / q_ref, q_ref = ρ_ref \|u_ref\|² / 2 of `[output] reference = {rho, u, p}`; the same definition and reference as the wall probes' `CP`. Without a reference it is an error that asks for one |
+| `U_ABS_X`, `U_ABS_Y`, `U_ABS_Z` | `m s-1` | With a rotating [`[frame]`](sources.md#rotating-frame): the absolute velocity u + Ω × r, the velocity in the laboratory frame of each cell center (`U` is relative to the frame). `U_ABS_Z` is 3D only. Without a frame they are errors: `U` is then absolute |
+| `ROTHALPY` | `m2 s-2` | With a rotating `[frame]`: the rothalpy h + \|u\|² / 2 − \|Ω × r\|² / 2 of the relative velocity u, constant along the relative streamlines of a steady, inviscid, adiabatic flow in the frame, as the total enthalpy is in a fixed one |
 
 S and Ω are the symmetric and antisymmetric parts of the velocity
 gradient ∂u_i/∂x_j. A 2D run treats its flow as a 3D one
@@ -311,7 +324,7 @@ quicker and lighter, with a lower-order gradient
 
 | `format` | Opens in | Files |
 |---|---|---|
-| `vtkhdf` (default) | ParaView 5.12+, PyVista, the [Python package](python.md), h5py | One file per snapshot, the mesh once, and a series file that opens as one file of every snapshot; or each snapshot whole (`series = false`) |
+| `vtkhdf` (default) | ParaView 5.12+ (6.0+ for a series of the mesh and its [particles](#particle-snapshots)), PyVista, the [Python package](python.md), h5py | One file per snapshot, the mesh once, and a series file that opens as one file of every snapshot; or each snapshot whole (`series = false`) |
 | `xdmf` | VisIt, meshio, ParaView of any version ([open by a path with a directory](#xdmf-in-paraview)); the [Python package](python.md), h5py | The mesh once, one HDF5 file of fields per snapshot, and XDMF indexes |
 | `vtu` | Anything with a VTK XML reader (e.g. Tecplot), the [Python package](python.md); builds without HDF5 | One file per rank per snapshot, with a `.pvtu` and a `.pvd` series |
 | `restart` | Mallard, to continue or remap a run | One file per snapshot |
@@ -331,7 +344,7 @@ after each snapshot, that ParaView, h5py and Mallard read as one temporal VTKHDF
 file. Keep the files together: the index and the links name them relative to
 their directory, so the directory can move as a whole. A restarted run keeps
 the snapshots up to its restart time and continues the index; a series written
-in one file by Mallard 0.11 or earlier is renamed `PREFIX_legacy.vtkhdf` and
+in one file by Mallard 0.10 or earlier is renamed `PREFIX_legacy.vtkhdf` and
 indexed as the series' first snapshots. Every rank writes its part with collective I/O (parallel HDF5 on several
 ranks), each array in global cell order, so the files are the same on any
 number of ranks. Cells touching a curved wall are written as quadratic Lagrange
@@ -398,6 +411,113 @@ Pitfalls: the run's summary reports the time spent writing; if each file takes l
 **Restart files** (`format = "restart"`) are described in
 [Initialization and restarts](initialization.md#restarts).
 
+### High-order view
+
+A TENO run knows more than its cell averages: inside each cell, the
+reconstruction's central polynomial of degree `order - 1`. Every whole-mesh
+`vtkhdf` or `vtu` snapshot writer of a TENO run also writes that, as the
+**high-order view** `PREFIX_high_order...`, beside its own files, in the same
+format and layout (`PREFIX_high_order.vtkhdf`, or `PREFIX_high_order.pvd` and
+its `.vtu` files). `high_order = false` writes the cell values alone:
+
+```toml
+[[write_data]]
+prefix = "solut/flow"
+interval = 500
+fields = ["RHO", "U", "P", "MACH"]
+# high_order = false    # the cell values alone
+```
+
+The run's **Output** table lists the view and its degree with the entry, and
+the resolved input of every output file's [run block](#run-block) holds the
+`high_order` value the entry used.
+
+Each cell is a VTK Lagrange cell of the polynomials' degree (order 3:
+quadratic, order 5: quartic), and its nodes hold the fields
+the entry writes from the polynomial: `RHO`, `RHOU`, `RHOE`, `U`, `P`, `T`,
+`H`, `MACH` and their components, from the point values of the conservative
+variables. Other fields (`TENO_SIGMA`, `CFL`, statistics, ...) are cell data
+of the view, so one file shows them all. Open `PREFIX_high_order.vtkhdf` (or
+`.pvd`) in ParaView and raise **Nonlinear Subdivision Level** (Properties,
+advanced) to 2 or 3 to draw each cell's polynomial instead of its corners.
+
+![The same TENO order 5 snapshot of a density bump on a coarse mesh of quadrilaterals and triangles: flat cell averages, and the high-order view, smooth inside each cell](../images/guide/high-order-view-light.svg#gh-light-mode-only)
+![The same TENO order 5 snapshot of a density bump on a coarse mesh of quadrilaterals and triangles: flat cell averages, and the high-order view, smooth inside each cell](../images/guide/high-order-view-dark.svg#gh-dark-mode-only)
+
+The solution files are unchanged, byte for byte, and restart files stay cell
+averages: nothing reads the view back. Its nodes are not shared between
+cells, so the jumps between neighbors' polynomials, the scheme's own
+discontinuities, stay visible; with `continuity = "C0"` they are
+([continuous volumes](#continuous-volumes)). Troubled cells take the polynomial the
+stencil selection chooses for the whole cell ([below](#troubled-cells)), as
+[probes](probes.md) with `sampling = "point"` do; nodes whose values leave
+the admissible states, and troubled cells whose polynomial does at a face
+point, hold the cell's average; the view's
+[snapshot block](#snapshot-metadata) says so (`value = "point_value"`, with
+the reconstruction and its fallback). Triangles, quadrilaterals,
+tetrahedra, hexahedra and prisms are Lagrange cells of their shape; each
+pyramid is two Lagrange tetrahedra, which VTK draws, probes and resamples
+like any cell (VTK 9 has no Lagrange pyramid), its cell data repeated on
+both. Cells on [curved boundaries](meshes.md#curved-boundaries) keep their
+shape: nodes on a curved face lie on the exact curve or surface, the others
+on the cell's quadratic geometry. On straight cells the drawn field is the
+polynomial exactly; on curved cells it is exact at the nodes. Rationale, node orderings and costs: [design
+note](../design/high_order_output.md).
+
+#### Troubled cells
+
+A troubled cell (`TENO_SIGMA` at or above `troubled_threshold`) has no single
+polynomial in the flux, which selects among the central and sector stencils
+face by face and per characteristic variable
+([TENO-E](../theory/finite_volume.md#teno-e), "Smooth and troubled cells").
+Output gives it the polynomial that selection would choose for the whole
+cell, with the flux's smoothness indicators, weights and adaptive cutoff
+`C_T`: per variable, the central polynomial where it passes the cutoff, else
+the mean of the sector polynomials that do (at order 4 the face rule
+counts if it would reject the central polynomial on any face). With
+`bound_preserving = true` its deviation from the mean is scaled as the
+flux's is, by the values at the output points. Just above
+`troubled_threshold` the cutoff is `1e-10`, so a smooth feature flagged on a
+coarse mesh almost always keeps its central polynomial: its cells curve like
+their neighbors. The one approximation is that the choice is made on each
+output variable (the conservative ones) rather than on the flux's
+characteristic variables of each face; it is exact wherever the central
+polynomial passes, and with `characteristic = false` it is the flux's own
+choice (at order 4 except on faces the face rule decides).
+
+**Use it to look, not to measure.** ParaView's filters on the view (contours,
+slices, integrals, plots over lines) act on the values at the nodes and VTK's
+interpolation between them, not on the cell averages the solver conserves;
+take quantitative results from [probes](probes.md) (`sampling = "point"` for
+the same point values), [`[integrals]`](statistics.md) and
+[statistics](statistics.md), or from the solution files.
+
+**Size.** The view holds `(p+1)^2` (2D quadrilaterals) or `(p+1)^3` (hexahedra)
+nodes per cell for degree `p`, each with its coordinates: at order 5 about 25
+times a 2D snapshot of the same fields, 125 times in 3D. On 32 x 32 x 32
+hexahedra (TENO order 5, fields `RHO`, `U`, `P`, `T`, 2 CPU threads), each
+1.7 MB snapshot comes with a 197 MB view, and the view's mesh file is 131 MB;
+writing the view adds about 0.1 s of wall time per snapshot. Where that is
+too much, write the view less often in an entry of its own, or set
+`high_order = false`. `mallard check` prints each entry's bytes per snapshot,
+with and without the view, in its **Output** section, and warns
+(`W-OUTPUT-SIZE`) above 10 GB per snapshot.
+
+For a run written without it, `mallard post derive --high-order on` writes
+the view afterwards. From restart files, which hold the cell averages, it is
+the view the run would have written:
+
+```sh
+mallard post derive solut/restart_000500.restart --fields MACH --with-state --high-order on -o view
+```
+
+MUSCL and first-order runs have no polynomial beyond the average, and
+entries without a field of the state have nothing to put at the nodes: they
+write no view, and `high_order = true` is an error there. `xdmf`, restart and
+volume region writers hold cell values of their own and take no `high_order`
+key. Boundary zones, cut planes and surfaces are drawn from the polynomials
+too: [surfaces from the polynomials](#surfaces-from-the-polynomials).
+
 ### Snapshots of regions
 
 Large runs need the whole field rarely and a few planes, a near field or the
@@ -439,9 +559,9 @@ What a snapshot holds depends on the region's dimension:
 |---|---|---|
 | A volume (an area in 2D): any region of [`[regions]`](geometry.md#regions), e.g. `sphere`, `box`, booleans | The cells it covers (cell fraction above 0), as a mesh of its own: only their nodes, curved cells as quadratic ones; a [moving](geometry.md#moving-regions) region or a `where` region [of the solution](geometry.md#regions-defined-by-the-solution), the cells it covers at each write | The cells' fields, and `REGION_FRACTION`, each cell's [volume fraction](geometry.md#regions-on-a-mesh) of the region |
 | `"domain"` | The whole mesh, as without `region` | The cells' fields |
-| A boundary zone, by its name | Its faces: polygons (3D), a polyline (2D) | Point values at the face centroids, as a [boundary probe](probes.md#boundary-data) with `sampling = "point"` writes them, wall quantities included; other cell fields (`P_MAX`, `HRR`) from each face's cell |
-| A surface, curve or points of [`[regions]`](geometry.md#surfaces-and-curves-on-a-mesh) (`filled = false`, `boundary`, flat disks, circles, ...) | Its elements on the mesh: polygons (3D), segments (2D), points; an `isosurface` or another surface [of the solution](geometry.md#regions-defined-by-the-solution), the elements extracted at each write | Point values at each element's center, with its normal and measure; other cell fields from the element's cell |
-| A cut plane or other [probe type as a region](geometry.md#probe-types-as-regions) | The exact cut of the mesh, or the resampled surface, curve or points | Point values of the reconstruction, as a [probe](probes.md) of it with `sampling = "point"`; fluxes (`MASS_FLUX`, ...) through surfaces and 2D curves; other cell fields from the cell of each sample |
+| A boundary zone, by its name | Its faces: polygons (3D), a polyline (2D); with TENO, [Lagrange cells](#surfaces-from-the-polynomials) | Point values of the wall-side cell's polynomial at the nodes of each face (with `high_order = false`, at the face centroids, as a [boundary probe](probes.md#boundary-data) with `sampling = "point"` writes them), wall quantities included; other cell fields (`P_MAX`, `HRR`) from each face's cell |
+| A surface, curve or points of [`[regions]`](geometry.md#surfaces-and-curves-on-a-mesh) (`filled = false`, `boundary`, flat disks, circles, ...) | Its elements on the mesh: polygons (3D), segments (2D), points; an `isosurface` or another surface [of the solution](geometry.md#regions-defined-by-the-solution), the elements extracted at each write; with TENO, surfaces and curves as [Lagrange cells](#surfaces-from-the-polynomials) | Point values at each element's nodes (with `high_order = false`, its center, with its measure), with its normal; other cell fields from the element's cell |
+| A cut plane or other [probe type as a region](geometry.md#probe-types-as-regions) | The exact cut of the mesh, or the resampled surface, curve or points; with TENO, a cut plane as [Lagrange cells](#surfaces-from-the-polynomials) | Point values of the reconstruction, as a [probe](probes.md) of it with `sampling = "point"`; fluxes (`MASS_FLUX`, ...) through surfaces and 2D curves; other cell fields from the cell of each sample |
 
 A volume is written by every rank in global order, like the whole mesh;
 `compression`, `relative_error` and `series` apply as they do there. A boundary
@@ -450,7 +570,9 @@ the same code: `vtkhdf` writes one PolyData file per snapshot,
 `PREFIX_<step>.vtkhdf`, its geometry in `PREFIX_mesh.vtkhdf` unless it changes,
 and the series file `PREFIX.vtkhdf` over them (`series` is always on), `vtu`
 one VTK PolyData file per snapshot,
-`PREFIX_<step>.vtp`, and the `PREFIX.pvd` series. Its `fields` are sampled
+`PREFIX_<step>.vtp`, and the `PREFIX.pvd` series. Written as Lagrange cells,
+they are VTK UnstructuredGrid instead, in the same files (`.vtu` for the `.vtp`
+ones). Its `fields` are sampled
 as [`[[probes]]`](probes.md) sample them (`U` writes `U_X`, `U_Y`, `U_Z`);
 any other variable of a snapshot (`HRR`, `P_MAX`, `MEAN_P`, ...) takes the value
 of the cell holding each sample. Either kind is
@@ -464,8 +586,10 @@ Pitfalls:
   the values are those of a [probe](probes.md#cut-planes-and-surfaces) of the plane, not
   a cell average. Across a shock, use a volume region around it instead.
 - On a surface, curve or points, `RHO`, the primitives and `Y_<s>` are point
-  values, while cell fields such as `HRR`, `VORTICITY` or `MEAN_*` are the
-  averages of the cells the samples lie in: first order across the cell.
+  values, while cell fields such as `HRR` or `MEAN_*` are the averages of the
+  cells the samples lie in: first order across the cell. So is `VORTICITY`,
+  and the other fields of the velocity gradient, except on
+  [Lagrange cells](#surfaces-from-the-polynomials).
 - A volume region much smaller than a cell can cover no cell, which is an error.
   A region that moves or follows the solution may cover none at some write:
   that snapshot has no cells (no elements), and the series goes on.
@@ -479,6 +603,300 @@ Pitfalls:
 - Regions are written as `vtkhdf` or `vtu` only, not as `xdmf`.
 - `compression` on a region of lower dimension, alone in its entry, is an
   unused key: those files are small and written uncompressed.
+
+#### Surfaces from the polynomials
+
+In a TENO run, a boundary zone, a cut plane, and a surface or curve of
+[`[regions]`](geometry.md#surfaces-and-curves-on-a-mesh) (an `isosurface`
+included) are written from the reconstruction's polynomials: each element is a
+VTK Lagrange cell of their degree, `order - 1`, a triangle or quadrilateral in
+3D and a curve in 2D, and its nodes hold the values of the polynomial of the
+element's cell, of the wall-side cell on a boundary. Other polygons (the cut of
+a hexahedron can have five or six corners) are fans of triangles from their
+first corner, the same on every rank. `high_order = false` writes one value
+per element instead:
+
+```toml
+[[write_data]]
+prefix = "solut/x"
+time_interval = 2e-5
+regions = ["x1", "x2", "wing"]
+fields = ["U", "P", "Q_CRITERION", "TAU_W"]
+# high_order = false   # one value per element
+```
+
+![The high-order view of a TENO order 5 run on a coarse mesh, and a cut line and a wall of it: one value per element, flat across each, and Lagrange curves of degree 4 that follow the field inside each element](../images/guide/surface-high-order-light.svg#gh-light-mode-only)
+![The high-order view of a TENO order 5 run on a coarse mesh, and a cut line and a wall of it: one value per element, flat across each, and Lagrange curves of degree 4 that follow the field inside each element](../images/guide/surface-high-order-dark.svg#gh-dark-mode-only)
+
+On the left, the [high-order view](#high-order-view) of the same run, each
+cell's own polynomial. The mesh is deliberately coarse: it under-resolves the
+bump, so 23 of its 36 cells are troubled, which a mesh that resolves the bump
+avoids. Where the stencil selection rejects the central polynomial, as in the
+left column's second cell, the view shows the mean of the sector polynomials
+that pass, flatter than its neighbors, and the contours break at its faces.
+
+At the nodes:
+
+- `RHO`, `RHOU`, `RHOE`, the primitives, `T`, `H`, `MACH`, `SOUND_SPEED` and
+  `Y_<s>` are the polynomial's point values. Troubled cells (`TENO_SIGMA` at
+  or above `troubled_threshold`), where the flux chooses among candidate
+  stencils face by face, take the polynomial that selection chooses for the
+  whole cell, as in the [high-order view](#troubled-cells) and as
+  [probes](probes.md) with `sampling = "point"` do; on a coarse mesh, where a
+  smooth feature can be troubled (the sensor measures the spread of the
+  density over the stencil), that is almost always the central polynomial,
+  so those elements curve too. Nodes whose values leave the admissible
+  states, and troubled cells whose polynomial does at a face point, take the
+  linear least-squares values.
+- `VORTICITY` (`VORTICITY_X`, `_Y`, `_Z` and `HELICITY` in 3D),
+  `Q_CRITERION`, `LAMBDA2`, `SCHLIEREN`, `DILATATION`, `ENSTROPHY` and
+  `STRAIN_RATE` come from the polynomial's derivatives there, in place of the
+  cell's gradient.
+- Wall quantities (`TAU_W`, `CF`, `Q_W`, `U_TAU`, `Y_PLUS`, the tractions)
+  and the diffusive fluxes take the polynomial's derivatives along the wall
+  and the difference to the wall state across it, as the viscous flux does:
+  the polynomial of a wall cell fits the mirrored states of its ghost cells,
+  and its own normal derivative there is less accurate than that difference.
+- Fluxes through the elements (`MASS_FLUX`, ...) are point values of the
+  fluxes at the nodes.
+
+Cell fields stay the value of the element's cell at all its nodes: `MEAN_*`
+and the other statistics (accumulated as cell averages, with no
+reconstruction of their own), `HRR`, `P_MAX`, `CFL`, `TENO_SIGMA` and the
+other fields of the cell. The element's `AREA` is not written (its nodes'
+coordinates give it), and nodes on a curved wall lie on the straight face.
+
+The nodes are not shared between elements, so the jumps between neighbors'
+polynomials stay visible, as in the high-order view. In ParaView, raise
+**Nonlinear Subdivision Level** to 2 or 3 to draw each element's polynomial.
+The files are the same on any number of ranks, threads and partitions.
+
+**Size.** A Lagrange element of degree `p` holds `p + 1` nodes in 2D,
+`(p + 1)^2` as a quadrilateral and `(p + 1)(p + 2)/2` per triangle of a
+polygon with `n` corners (`n - 2` of them) in 3D, each node with its
+coordinates and normal. At order 5 the field data is 5 times that of one
+value per element in 2D, 25 times on a wall of quadrilaterals and about 43
+times on an oblique cut of a hexahedral mesh, whose polygons have 3 to 7
+corners. Each file also holds the run's metadata, so whole files grow less:
+measured on a 64 x 64 mesh, 2D cut and wall files are 0.8 times their size
+with one value per element; on a 24^3 mesh, a wall's files are 2.3 times and
+an oblique cut's 4.4 times. Surfaces stay small beside the whole mesh.
+
+#### Continuous surfaces
+
+```toml
+[[write_data]]
+prefix = "movie/q"
+format = "vtu"
+region = {type = "isosurface", field = "Q_CRITERION", value = 1.7e6}
+time_interval = 1.0e-2
+fields = ["U"]
+continuity = "C0"   # default "discontinuous"
+```
+
+By default each element of an isosurface or cut plane comes from its own
+cell: the cut of the cell's linear level, and the values of the cell's
+reconstruction. Neighboring cells disagree where their elements meet, so the
+surface has seams and cracks, which flat shading makes plain.
+`continuity = "C0"` writes it smoothed instead, from the **C0 projection** of
+the reconstruction:
+
+- at each mesh node, every cell sharing it evaluates its reconstruction
+  polynomial there (with MUSCL the linear reconstruction, not the cell
+  average; in troubled TENO cells the polynomial the stencil selection
+  chooses, as point probes do), and the node takes their average;
+- the field is the interpolant of the projected values on each cell's
+  simplices (faces of more than three nodes split about their center, cells
+  about theirs), linear with MUSCL and of the polynomials' degree with TENO
+  (below). It is continuous, C0, across faces but not differentiable there;
+- an isosurface is cut from this field of its `field`, a cut plane from its
+  plane (clipped to its `bounds`, if it has them), and the surface of a
+  single shape (a `sphere`, `box`, ... with `filled = false`, not combined
+  with other regions) at the zero of the shape's exact signed distance, so its vertices
+  lie on the shape. The surface is watertight: neighboring triangles
+  (segments in 2D) share their vertices, and a bounded cut plane is open
+  only along its box. The fields of the reconstruction (the state, its
+  derived fields, `VORTICITY`, `Q_CRITERION`, ...) are point data at the
+  vertices, interpolated from the nodes; a `NORMAL` per vertex is the sum of
+  its triangles' area vectors, normalized, along the gradient of the
+  projected field. Cell fields (statistics, `HRR`, `TENO_SIGMA`, `CFL`, ...)
+  stay cell data of each element's cell, as do, on these surfaces, the mass
+  fractions `Y_<s>`.
+
+The file says it is smoothed: its snapshot block has `"continuity": "C0"`,
+VTK files a `CONTINUITY` string in their field data, and `vtkhdf` files a
+`continuity` attribute. The isosurface of the averaged field is not the
+isosurface of the cells' own reconstructions: the average lowers peaks a cell
+wide, so small structures can shrink or vanish. It is a view, not a
+measurement; `"discontinuous"`, the default, is unchanged.
+
+![The same isocurve of a MUSCL run on a coarse triangle mesh, written per cell, with gaps and overlaps between cells, and smoothed by the C0 projection, a closed curve, against the exact isocurve](../images/guide/continuous-surfaces-light.svg#gh-light-mode-only)
+![The same isocurve of a MUSCL run on a coarse triangle mesh, written per cell, with gaps and overlaps between cells, and smoothed by the C0 projection, a closed curve, against the exact isocurve](../images/guide/continuous-surfaces-dark.svg#gh-dark-mode-only)
+
+The field has the degree of the reconstruction's polynomials: 1 with
+MUSCL, and with TENO of order k, k - 1. At degree q > 1 every simplex edge
+the surface crosses also carries q - 1 equispaced points inside it, each
+averaged, like the nodes, over the cells sharing the edge. The vertex is
+where the level's polynomial through the edge's q + 1 points is zero, and
+the fields there come from the same polynomials, so the surface and its
+values converge at the reconstruction's order rather than at second order.
+The triangles between the vertices are flat.
+
+Nodes on a periodic boundary are one point with their copies across it, so
+the surface meets both ends of the period with the same values (unless the
+periodicity rotates, where each side keeps its own).
+
+The values are the same on any number of ranks, threads and partitions: each
+point sums its cells in the order of their global ids, the halo's values
+from their owners. For now the projection writes isosurfaces, cut planes,
+surfaces of single shapes, volumes and boundary zones (below) of
+`[[write_data]]` and the samples of [probes](probes.md#continuous-values).
+On meshes with [curved boundaries](meshes.md#curved-boundaries) all of them
+are written; isosurfaces, cut planes, and shapes are cut from the curved cells'
+straight versions, so near a curved wall they end at its straight faces.
+`mallard post
+extract` and `mallard post derive` take `--continuity C0` to write surfaces
+from saved restarts and snapshots.
+
+#### Continuous volumes
+
+```toml
+[[write_data]]
+prefix = "flow"
+time_interval = 1.0e-2
+fields = ["RHO", "U", "P", "T", "CFL"]
+continuity = "C0"
+```
+
+A snapshot of the whole mesh, or of a volume region, holds one value per
+cell by default, which ParaView paints flat. `continuity = "C0"` writes the
+fields of the reconstruction (the state, its derived fields, `VORTICITY`,
+`Q_CRITERION`, ...) as point data at the mesh nodes instead, each the average
+over the cells sharing the node of their reconstruction there, exactly the
+nodes of the continuous surfaces above. The viewer interpolates them across
+each cell, so contours and colors are continuous. Cell fields (statistics,
+`CFL`, `REGION_FRACTION`, ...) stay cell data. A volume region's nodes carry
+the values of the whole mesh: the average includes the cells outside the region.
+
+The mass fractions `Y_<s>` of a mixture are point data too, from the
+polynomials the step gives the species at the faces:
+
+- first order: the cell values;
+- MUSCL: the step's limited linear reconstruction, its limiter run again on
+  the written state;
+- TENO: in smooth cells the step's polynomial; in troubled cells the step
+  picks the stencils of each face separately, from the entropy field there,
+  so the output picks them once for the whole cell, from the cell's own
+  state, and averages the stencils kept as the step does. This is the
+  step's polynomial wherever every face of a troubled cell keeps the central
+  stencil, and an approximation of it where the faces chose differently.
+  The step's bound-preserving factor scales both.
+
+The step keeps each mass fraction in [0, 1] at the face points only, so at
+the nodes, and between them, the values can leave [0, 1] slightly. They sum
+to one at every point, to round-off. Snapshots without `continuity = "C0"`
+and their high-order view keep the mass fractions as cell data.
+
+![A MUSCL run on a coarse triangle mesh written with one value per cell, flat and stepped, and as the C0 projection, one value per node interpolated across each cell, smooth](../images/guide/continuous-volumes-light.svg#gh-light-mode-only)
+![A MUSCL run on a coarse triangle mesh written with one value per cell, flat and stepped, and as the C0 projection, one value per node interpolated across each cell, smooth](../images/guide/continuous-volumes-dark.svg#gh-dark-mode-only)
+
+`vtkhdf`, `vtu`, and `xdmf` write it, compressed and rounded as
+any snapshot; the files are labeled like the surfaces', and xdmf marks the
+fields `Center="Node"`. The values are the same on any number of ranks.
+Restart files hold cell averages, so `"C0"` is an error there. The
+projection runs on the device, inside the step graph with queued steps,
+and the snapshot is staged like any other, the same bit for bit.
+
+With TENO the node values are still linear between the nodes; the
+[high-order view](#high-order-view), on by default, is written continuous
+too. Its Lagrange cells share the nodes they have in common, one point each
+(on a pyramid's base, split into two tetrahedra, the nodes of the
+neighboring hexahedron's face), and each point holds the average of the
+polynomials of the cells sharing it there; nodes inside a cell keep its own
+polynomial. The view is then continuous at the reconstruction's degree, and
+labeled `continuity = "C0"` like the snapshot, with the same values on any
+number of ranks. On curved cells the nodes lie on the cells' exact shape, the
+walls' on their surfaces; a point shared by several cells is placed where the
+lowest-numbered of them puts it, the same on any number of ranks.
+
+#### Continuous boundary zones
+
+A snapshot of a boundary zone (`region = "wall"`) holds one value per face by
+default: the boundary condition's state there. With `continuity = "C0"` each
+node of the zone takes the average of the states of the zone's faces sharing
+it, so a no-slip wall has zero velocity at every node and the values are
+continuous along the zone. The faces share their nodes (in 2D, the zone is a
+polyline through them), the fields of the reconstruction are point data with a
+`NORMAL` per node, the faces' area-weighted normals summed and normalized, and
+`AREA` stays cell data. Nodes on the zone's border average only the zone's
+faces. The values are the same on any number of ranks.
+
+### Particle snapshots
+
+With [`[particles]`](particles.md), `particle_fields` adds the particles to a
+`[[write_data]]` entry's snapshots: each particle's position and `ID`, and the
+variables listed, at every write of the entry, whatever wrote it (its interval,
+the start and end of the run, a stop or checkpoint request, a trigger, the last
+valid state of a diverging run):
+
+```toml
+[[write_data]]                # the gas and the particles in one series
+prefix = "solut/flow"
+time_interval = 0.1
+fields = ["RHO", "U", "P"]
+particle_fields = ["V", "T_P", "RESIDENCE"]
+
+[[write_data]]                # the particles in a sphere, alone
+prefix = "solut/near"
+interval = 20
+particle_fields = ["U", "V"]
+region = {type = "sphere", center = [0, 0, 0], radius = 0.05}
+```
+
+`particle_fields` takes the variables of particle expressions (`RHO`, `U`, `P`,
+`T`, the gas at each particle, and `V`, `T_P` and `D_P`, its velocity, temperature
+and diameter), a droplet's mass `M_P` and the names of [`[[particles.quantities]]`](particles.md#per-particle-quantities);
+a vector goes by its name (`U`, `V`) and is written with 3 components, zero z
+in 2D. The positions are the snapshot's points and its time is the snapshot's,
+so `x`, `y`, `z` and `t` are not listed. `region`, a volume (an area in 2D),
+keeps the particles inside it, as it keeps the cells; it must be analytic and
+not move. A surface or curve has no particles in it: count the particles
+crossing it with [`[[particles.crossings]]`](particles.md#particle-crossings),
+or count them per interval with [`[[particles.fluxes]]`](particles.md#particle-fluxes).
+
+Each snapshot's particles are a file of their own,
+`PREFIX_particles_<n>.vtkhdf` (`<n>` numbered as the mesh's snapshots), and a
+series file indexes them, as for the mesh:
+
+| Entry | Series file |
+|---|---|
+| `fields` and `particle_fields` | `PREFIX.vtkhdf`, a VTKHDF `PartitionedDataSetCollection` of two blocks, `mesh` and `particles`, each with its own steps: ParaView 6.0 and later open it as one dataset over time (`mallard check` warns, `W-PARAVIEW-VERSION`) |
+| the same with `particles = "separate"` | `PREFIX.vtkhdf`, the mesh as without `particle_fields`, and `PREFIX_particles.vtkhdf`, the particles: ParaView 5.12 and later |
+| `particle_fields` alone | `PREFIX_particles.vtkhdf` |
+
+With `series = false`, the particles are indexed by
+`PREFIX_particles.vtkhdf.series` and the mesh by `PREFIX.vtkhdf.series`. An
+entry with `particles = "separate"` writes exactly what two entries of the same
+prefix write, one with its `fields`, one with its `particle_fields`.
+
+A particle file is a VTKHDF `PolyData` of one vertex per particle, with
+`PointData/ID` and a `PointData` array per variable, units and descriptions as
+attributes, as for the mesh; its number of particles changes from one snapshot
+to the next as particles leave. Each rank writes its own particles with
+collective I/O, after those of the ranks before it, so the order of the
+particles in a snapshot depends on the rank count and step graphs: match
+particles across snapshots or runs by `ID`, which is the same on any rank
+count, as every value is. A particle file's snapshot block is its root dataset
+`mallard_snapshot`; a collection's are listed under
+[Snapshot metadata](#snapshot-metadata).
+
+Particles are written as `vtkhdf` only, which needs HDF5 (parallel HDF5 on
+several ranks), and asynchronously as the mesh is. A restarted run continues
+the particle series as it continues the mesh's. Restart files always carry
+every particle, with or without `particle_fields`. In Python, h5py reads the
+particle files (`f["VTKHDF/Points"]`, `f["VTKHDF/PointData/ID"]`), and
+`mallard info`, `mallard diff` and the [Python package](python.md) read the
+mesh block of a collection as they read a mesh series.
 
 ## Mesh and stencil fields
 
@@ -506,7 +924,7 @@ whose cells to select. With one of `--stencils all`, `--cells` or `--region`, it
 also writes those cells' stencils to `PREFIX_stencils.h5` (builds with HDF5).
 The stencils are those the case's run builds: its reconstruction, after the
 partition, with the mirror images of its boundaries and the reduced degree of
-`curved_wall_degree`. A run writes the same: the fields with `[[write_data]]`,
+`curved_wall_degree` where it applies. A run writes the same: the fields with `[[write_data]]`,
 and every cell's stencils with `[output] write_stencils`:
 
 ```toml
@@ -526,9 +944,12 @@ fields = ["RHO", "P", "NON_ORTHOGONALITY", "STENCIL_CONDITION"]
 | `ASPECT_RATIO` | `1` | The cell's |
 | `STENCIL_SIZE` | `1` | Members of the central stencil: the cell itself, its mirror and periodic images included |
 | `STENCIL_SECTORS` | `1` | Sector stencils kept (TENO; 0 otherwise) |
-| `STENCIL_DEGREE` | `1` | Degree of the central reconstruction polynomial: the scheme's, lower where `curved_wall_degree` reduces it; 1 with MUSCL, 0 first order |
+| `STENCIL_DEGREE` | `1` | Degree of the central reconstruction polynomial: the scheme's, lower where `curved_wall_degree` reduces it (curved walls without wall constraints, or a gap between curved walls); 1 with MUSCL, 0 first order |
 | `STENCIL_CONDITION` | `1` | 2-norm condition number of the central least-squares fit (TENO) or of the gradient fit (MUSCL): how much the fit amplifies rounding and noise in the cell values. 0 at first order, which fits nothing |
 | `STENCIL_WALL`, `STENCIL_SEAM`, `STENCIL_PARTITION` | `1` | 1 where a stencil reaches a wall, a periodic image, or a cell of another rank |
+| `STRUCTURED_BLOCK` | `1` | The cell's [structured block](performance.md#structured-fast-path), named by the lowest global id of its cells; -1 outside the blocks |
+| `BLOCK_PATH` | `1` | 1 where the reconstruction's block kernel reads the cell's stencil by index (the [block path](performance.md#block-path)) |
+| `TENO_TABLE_GROUP` | `1` | TENO: the global id of the cell whose shared central table the cell reads (its own where none is shared); -1 with other reconstructions |
 
 ![Non-orthogonality, the condition number of the central fit, and the central stencil of one triangle next to a symmetry boundary (with its five mirror images, hatched) on a mesh of quadrilaterals and triangles, from mallard check --mesh-fields](../images/guide/mesh_fields-light.svg#gh-light-mode-only)
 ![Non-orthogonality, the condition number of the central fit, and the central stencil of one triangle next to a symmetry boundary (with its five mirror images, hatched) on a mesh of quadrilaterals and triangles, from mallard check --mesh-fields](../images/guide/mesh_fields-dark.svg#gh-dark-mode-only)
@@ -593,7 +1014,7 @@ check_interval = 100   # a progress row every 100 steps
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 62 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 Rank 0 prints a header (version, build, device), the setup time of each
 stage, then the Mesh, Physics (with the case's units, `physics.units`),
@@ -667,8 +1088,9 @@ Requests acted on during the run (a checkpoint, a stop, a setting changed,
 ```
 
 The run ends with a **Summary**: why and where it stopped, a table of wall
-time by phase (setup, time stepping and its chemistry, diagnostics, output),
-the throughput, the bytes written and every file kind written, then the
+time by phase (setup, time stepping and its chemistry, step graph capture in
+CUDA builds, diagnostics, output), the throughput over time stepping alone,
+the bytes written and every file kind written, then the
 [run health](#run-health). The same information, in machine-readable form,
 goes to the run record. Errors go to stderr from any rank. Colors are off when
 the output is not a terminal or `NO_COLOR` is set (`CLICOLOR_FORCE=1` forces
@@ -706,13 +1128,13 @@ Each record has a `type`:
 |---|---|---|
 | `start` | After setup | `schema` (`"mallard-run-log"`), `version` (2), `run_id` (the run's, as in its [run block](#run-block)), `restart_of` (`run_id`, `file` and `step` of the restart file the run started from, `run_id` `null` for a file of a run before 0.10; `null` for a fresh start), `provenance` (the [run block](#run-block); its key keeps its name), `placement` (one object per rank, as the [rank report](parallel.md#the-rank-report) finds it: `rank`, `host`, `threads`, `cpus` (the CPU set before Kokkos starts, e.g. `"0-15"`; `null` where unknown), `cpu_numa`, `omp_bind`, and on GPUs `gpu` (PCI address), `gpu_uuid`, `gpu_index`, `gpu_numa`; `null` where unknown or on CPUs), `setup_phases` (seconds of each setup phase: `max` and `mean` over ranks), `units` (the units of the progress records' quantities, as the CSV files' units lines write them, `"1"` for none: `t`, `dt`, `cfl`, `wall`, ..., and per object `monitors`, `margins` (of `health.margins`), `integrals`, `forces_<zone>` and by probe `probes`, a column each; bytes `B`; in a nondimensional case `"1"` for every physical quantity), `check` (the [check at setup](#the-check-at-setup)); runs started from a restart file: `restart` (`file`, `step`, `t`, and on a rewind `rewound_from`, the last step recorded before it, and `superseded`, the files of the later steps it [set aside](#which-format): `path`, as recorded, and `to`, where the file is now) |
 | `progress` | Every progress row | as below |
-| `output` | A snapshot completely written (also in the background): the run's output index | `step`, `t`, `kind` (`vtkhdf`, `vtu`, `xdmf`, `restart`; probes: `vtp`, `vtkhdf`; `spectra`), `path`, `reason` (as the [snapshot metadata](#snapshot-metadata)'s), `writer` (the `[[write_data]]` prefix, probe or output that wrote it), `run_id`, `complete` (`true`), `bytes` (of its files), `files` (every file of it, each rank's piece too: `path`, `bytes`, `sha256`; a file over one chunk (64 MiB) `sha256_tree`, `chunk_bytes` and `chunks` instead, its [chunk-tree hash](#complete-files); no hash for a [file appended to](#complete-files)) |
+| `output` | A snapshot completely written (also in the background): the run's output index | `step`, `t`, `kind` (`vtkhdf`, `vtu`, `xdmf`, `restart`, `particles` (a [particle file](#particle-snapshots); in a series of the mesh and its particles, the particle files are in the `vtkhdf` records); probes: `vtp`, `vtkhdf`; `spectra`), `path`, `reason` (as the [snapshot metadata](#snapshot-metadata)'s), `writer` (the `[[write_data]]` prefix, probe or output that wrote it), `run_id`, `complete` (`true`), `bytes` (of its files), `files` (every file of it, each rank's piece too: `path`, `bytes`, `sha256`; a file over one chunk (64 MiB) `sha256_tree`, `chunk_bytes` and `chunks` instead, its [chunk-tree hash](#complete-files); no hash for a [file appended to](#complete-files)) |
 | `event` | A request acted on (the rows between progress rows) | `step`, `t`, `kind` (`checkpoint`, `stop`, `set` and `diverged` from [run control](running.md), `set` with also `source` (`"mallard ctl"`, `"SET file"`, `"--set"`) and `setting` (`"key=value"`); `trigger` from [triggers](running.md#triggers), with also `name`, `firing` (1 for the first) and `values`, the values its condition read; `converged` and `wall_time` from the [run health events](#run-health-events), with also `values`), `text` |
 | `heartbeat` | Every `[output] heartbeat_interval` of wall time, after the step that reaches it ([run health events](#run-health-events)) | `step`, `t`, `wall` (seconds since the solver started), `steps` (taken since the previous heartbeat) |
 | `divergence` | A run that diverged, before its `error` record | the [divergence report](running.md#the-divergence-report): `step`, `t`, `invalid_cells`, `failed` (cells by the quantity that failed first), `box` (their extent), `last_valid` (`step`, `t`, `file`, or `null`), `causes` (most likely first: `kind` (`time_step`, `mesh`, `boundary`, `initial_state`, `chemistry`, `numerics`), `title`, `score`, `evidence`, `fix`), `cell`, `neighbors`, `others` (`id`, `rank`, `x`, `failed`, `rho`, `speed`, `p`, `T`, `cfl`, `quality`, `repaired`, `troubled`), `time_step` (`integrator`, `limit`, `dt`, `dt_cfl1`, `cfl`, `cells_over_limit`), `zones` (`name`, `type`, `near`, and where compared `inadmissible`, `ratio`, `jump`), `history` (the last progress rows), `snapshot`, `units` (of `t`, `dt`, `x`, `rho`, `speed`, `p` and `T`, as the CSV files' units lines write them; `"1"` for each in a nondimensional case) |
 | `warning`, `error` | A warning (those of the setup right after the `start` record), or the error that ended the run | `code` (stable: [Warnings and errors](running.md#warnings-and-errors)), `message`, `docs` (the page and anchor that explain the code); the run health warnings (`W-HEALTH-...`) also `step` and `t`, and the [run health events](#run-health-events) `values`, the numbers they judged |
 | `probe` | After the `start` record, for each filled region probe | `probe` (its name), `sampling` (its [probe sampling block](#probe-sampling), with the region's `measures`) |
-| `end` | The end of the run, also on a stop signal, divergence or an error (on rank 0): a run without one was killed (`SIGKILL`, a lost node) or is still running | `outcome` (`finished`, `stopped`, `signal`, `wall_time_limit`, `diverged`, `error`), `cause` (`finished`: `n_steps` or `t_stop`; `stopped`: `stop_file`, `mallard_ctl`, `trigger` or `caller`, a program that ended the run through the [C++ API](cpp_api.md); `signal`: `SIGTERM`, `SIGINT` or `SIGUSR2`), `trigger` (the [trigger](running.md#triggers) that stopped the run, by name), `reason` (in words; the error's message), `step`, `t`, `last_snapshot` and `last_restart` (the last of each recorded complete: `step`, `t`, `path`; none if the run wrote none), `steps` (this run's), `wall` and its parts `wall_setup`, `wall_stepping`, `wall_diagnostics`, `wall_output` (and `wall_chemistry`), `rejected_steps` (with error control), `cells_per_second` |
+| `end` | The end of the run, also on a stop signal, divergence or an error (on rank 0): a run without one was killed (`SIGKILL`, a lost node) or is still running | `outcome` (`finished`, `stopped`, `signal`, `wall_time_limit`, `diverged`, `error`), `cause` (`finished`: `n_steps` or `t_stop`; `stopped`: `stop_file`, `mallard_ctl`, `trigger` or `caller`, a program that ended the run through the [C++ API](cpp_api.md); `signal`: `SIGTERM`, `SIGINT` or `SIGUSR2`), `trigger` (the [trigger](running.md#triggers) that stopped the run, by name), `reason` (in words; the error's message), `step`, `t`, `last_snapshot` and `last_restart` (the last of each recorded complete: `step`, `t`, `path`; none if the run wrote none), `steps` (this run's), `wall` and its parts `wall_setup`, `wall_stepping`, `wall_diagnostics`, `wall_output` (and `wall_chemistry`; `wall_capture`, the step graphs' captures, which `wall_stepping` and `cells_per_second` leave out), `rejected_steps` (with error control), `cells_per_second` |
 
 Progress records:
 
@@ -809,6 +1231,7 @@ source; `tools/docs/run_report.py` builds it). It shows
   occurred, the numerics' activity, the numerical repairs, the conservation
   ledger, and the warnings and errors;
 - plots of the **monitors** over the run: the time step and CFL number, the
+  [residuals](#run-health-events) of the progress rows on a log axis, the
   progress row's minima and maxima, throughput and memory, the `[integrals]`,
   each `[[forces]]` zone, each probe's reductions and one-point values, and the
   conservation ledger, with a table of each
@@ -931,7 +1354,7 @@ stall_steps = 10000         # ... and stalled when its largest residual has not 
 | <a id="w-health-dt-collapse"></a>`W-HEALTH-DT-COLLAPSE` | With `run.cfl`: a step's stable time step at CFL 1 is below a tenth of its median over the last 20 progress rows (judged from the 5th), and the time step with it: a wave speed or a viscosity that jumped, a cell in trouble. At a fixed `dt` the same shows as `W-HEALTH-CFL-SPIKE` | `dt_cfl1`, `median`, `dt` |
 | <a id="w-health-rejected-steps"></a>`W-HEALTH-REJECTED-STEPS` | With [error control](numerics.md): more than a quarter of the steps tried since the previous progress row were rejected. The controller is fighting the solution: tighten nothing, look at what changed in the flow | `rejected`, `tried`, `since_step` |
 | <a id="w-health-stall"></a>`W-HEALTH-STALL` | With `steady_residual`: the largest of the progress rows' `residuals` has not halved in `stall_steps` steps, and is still above `steady_residual`. The run has stopped converging: a flow that is not steady (vortex shedding, a separated shear layer), or a tolerance below the precision's round-off. Warned again once the residual halves and stalls anew | the `residuals`, `steady_residual`, `since_step`, `residual_since` |
-| `converged` (event) | With `steady_residual`: every one of a progress row's `residuals` is at or below it, once per run. The run goes on to its stop: stop it with `mallard ctl stop` | the `residuals`, `steady_residual` |
+| `converged` (event) | With `steady_residual`: every one of a progress row's `residuals` is at or below it, once per run. The run goes on to its stop: stop it with `mallard ctl stop`, or with a [trigger](running.md#triggers) on `residuals_RHO`, `residuals_MOMENTUM` and `residuals_ENERGY` | the `residuals`, `steady_residual` |
 | <a id="w-health-job-time"></a>`W-HEALTH-JOB-TIME` | The scheduler ends the job before the run's own stop: its ETA is beyond the job's end, or 90% of the job's time is used. The job's end comes from `SLURM_JOB_END_TIME`, which Slurm sets in a batch job. Not when `t_wall_stop` ends the run before the job does, with its final output and restart. A job killed at its limit has no end record, and its last restart file is the last one written on schedule: set `t_wall_stop` a few minutes below the limit (`mallard ctl set t_wall_stop=...`), or have Slurm signal the run (`#SBATCH --signal=USR2@120`, [MPI launchers and Slurm](running.md#mpi-launchers-and-slurm)) | `job_left` (seconds), `eta` (`null` if unknown) |
 | `wall_time` (event) | 90% of `[run] t_wall_stop` is used, once per run: the run stops soon, with its final output and restart | `wall`, `t_wall_stop` |
 | <a id="w-health-ledger"></a>`W-HEALTH-LEDGER` | A checked balance of the [conservation ledger](#conservation-ledger) has an unexplained relative change above 10<sup>5</sup> machine epsilons, once per quantity: something changes the totals that neither the boundaries, the sources nor the repairs explain. Report it with the input | (`step`, `t` only) |
@@ -965,6 +1388,13 @@ the run health (`[output] health`), measured at progress rows, so
 `steady_residual` needs it, and the residual is judged every
 `check_interval` steps. A run that is unsteady by nature never converges:
 leave `steady_residual` unset there.
+
+The run report plots them on a log axis, as here for a pressure pulse in a
+uniform flow leaving a box through its outlets (`tools/docs/runs.py`): they
+fall by about six decades as the box settles to the uniform flow.
+
+![The residuals of rho, momentum and energy of a run settling to a steady state against the step, on a log axis, falling from about 1e-3 to 1e-8](../images/guide/residuals-light.svg#gh-light-mode-only)
+![The residuals of rho, momentum and energy of a run settling to a steady state against the step, on a log axis, falling from about 1e-3 to 1e-8](../images/guide/residuals-dark.svg#gh-dark-mode-only)
 
 ### Conservation ledger
 
@@ -1120,7 +1550,7 @@ after it are that run's), and the run record's `start` record.
 | `schema`, `version` | `"mallard-run"`, 3 |
 | `mallard` | `version` (`git describe`), `git_sha`, `git_dirty` (uncommitted changes in the build); `null` outside a git checkout. Taken at build time |
 | `dependencies` | Versions of `compiler`, `kokkos`, `mpi` (the library's own string and the standard), `hdf5`, `cgns`, `zlib`, `nccl`, `gpu_runtime` and `gpu_driver` (CUDA or HIP); `null` for those not built in |
-| `build` | `dim`, `precision`, `build_type`, `compiler`, `cxx_flags`, `kokkos` (version), `backend` and `host_backend` (Kokkos execution spaces), `mpi`, `gpu_aware_mpi`, `nccl`, `hdf5`, `hdf5_parallel` (HDF5 built with MPI), `kaminpar`, `cgns`, `zlib`, `species_layout` |
+| `build` | `dim`, `precision`, `build_type`, `compiler`, `cxx_flags`, `kokkos` (version), `backend` and `host_backend` (Kokkos execution spaces), `mpi`, `gpu_aware_mpi`, `nccl`, `hdf5`, `hdf5_parallel` (HDF5 built with MPI), `coolprop` (named liquids), `kaminpar`, `cgns`, `zlib`, `species_layout` |
 | `run` | `run_id` (a random UUID, new for every run, restarts included), `start_time` (UTC, ISO 8601), `ranks`, `host`, `device` (rank 0's), `directory`, `hosts` (the number of hosts; where each rank ran is the run record's `placement`), `restart_of` (as the run record's: `run_id`, `file`, `step`; `null` for a fresh start) |
 | `input` | `file`, `sha256` of its bytes, its `text`, and `resolved`: the input with every key explicit, as the run used it ([the resolved input](input_files.md#the-resolved-input), what `mallard input resolve` writes) |
 | `mesh` | `type`; for mesh files `file` and the `sha256` of its bytes (of a directory: of each file's relative path and bytes, by path; skipped with `[output] hash_mesh = false`) |
@@ -1155,6 +1585,7 @@ a snapshot block, one JSON object per snapshot:
 | PVD index | `timestep` and `step` of each `DataSet` | its members' |
 | VTKHDF, one snapshot per file (`series = false`) | field data `TIME` and `STEP` | dataset `mallard_snapshot` of the root group |
 | VTKHDF series file (`series = true`, the default), and probe VTKHDF | `Steps/Values`, and field data `TIME` and `STEP` per step | dataset `mallard_snapshot`, one row per step; a series file also `mallard_series_files`, the file of each step |
+| VTKHDF series of the mesh and its particles | each block's, as a series file's | root datasets `mallard_snapshot` and `mallard_series_files` (the mesh), `mallard_snapshot_particles` and `mallard_series_files_particles` |
 | `.vtkhdf.series` index | `time` and `step` of each entry | its members' |
 | XDMF | `<Time>` and `<Information Name="step">` of each grid; root attributes `time` and `step` of each `.h5` | dataset `mallard_snapshot` of each `.h5` |
 | Restart | header `step` and `t` | trailer before the run block's |
@@ -1201,9 +1632,10 @@ says which of three kinds of value each field holds, as `value` in its
 | `point_value` | The reconstruction evaluated at the sample | [Probes](probes.md) with `sampling = "point"` and [snapshots of regions](#snapshots-of-regions) of lower dimension, except mass fractions and the cell fields they copy |
 
 Point values are a snapshot's `reconstruction`: with TENO its polynomials
-at the scheme's `order`, falling back to linear least squares in troubled
-cells and to the cell average where neither gives a positive density and
-energy
+at the scheme's `order` (in troubled cells the one the stencil selection
+chooses for the whole cell, [below](#troubled-cells)), falling back to linear
+least squares where the polynomial gives a nonpositive density or energy and
+to the cell average where neither gives a positive one
 (`{"method": "TENO", "order": 5, "fallback": ["linear_least_squares", "cell_average"]}`);
 with MUSCL or first order, linear least squares (order 2). The same
 distinction is in the format's own metadata where it has a slot: the
@@ -1311,7 +1743,8 @@ build reads. It is never misread.
 |---|---|---|---|
 | Restart (`format = "restart"`) | `uint32` after `MALLARD-RESTART` | 1 (0.1), 2: named variables (0.4), 3: `[statistics]` weights (0.6), 4: characteristic boundary states (0.7), 5: `compression = "zlib"` (0.9), 6: `[statistics.spectra]` and `[statistics.phase]` state (0.9), 7: the [snapshot block](#snapshot-metadata) trailer (0.10) | Mallard: all; `tools/mallard/restart.py`: 2 on |
 | HDF5 mesh (`mallard mesh convert`) | root attribute `version` | 1 (0.3) | Mallard: all |
-| VTKHDF output (`format = "vtkhdf"`) | root attribute `version` (VTK's own in `/VTKHDF`'s `Version`: 2.0) | 1 (0.9) | ParaView 5.12+, the [Python package](python.md) |
+| VTKHDF output (`format = "vtkhdf"`) | root attribute `version` (VTK's own in `/VTKHDF`'s `Version`: 2.0, 2.1 for version 2) | 1 (0.9), 2: a series file indexing the mesh and its [particles](#particle-snapshots) as two blocks (0.12; other files stay version 1) | ParaView 5.12+ (version 2: 6.0+), the [Python package](python.md) |
+| Particle snapshots (`particle_fields`) | root attribute `version`, and `content` = `"particles"` | 1 (0.12) | ParaView 5.12+, h5py |
 | XDMF output (`format = "xdmf"`; `"hdf5"` before 0.10) | root attribute `version` of both files | 1 (0.6) | ParaView, the [Python package](python.md) |
 | VTU output | field data `MALLARD_FORMAT_VERSION` | none before 0.9, 1 (0.9) | ParaView, the [Python package](python.md) |
 | Run record (`mallard.jsonl`, `[output] run_log`) | `version` of each `start` record | 1 (0.9), 2: `run_id`, `restart_of`, `output` records (0.10) | Your scripts (records only gain fields within a version) |
@@ -1375,7 +1808,9 @@ $ mallard info solut/flow.vtkhdf
 
 `mallard post extract` evaluates probes, region integrals and snapshots of
 chosen fields on the state of restart files and snapshots after the run, as
-the run would have written them ([Probes of existing output](probes.md#probes-of-existing-output)),
+the run would have written them, a boundary zone's faces with its wall
+quantities (`--region wall --fields CP,CF,Y_PLUS`) included
+([Probes of existing output](probes.md#probes-of-existing-output)),
 `mallard post derive` their [derived fields](#derived-fields-after-the-run), and
 `mallard post average` their means, RMS, Reynolds and Favre covariances over
 the series, per cell or over homogeneous directions, as `[statistics]` keeps
@@ -1384,6 +1819,152 @@ them ([Averages of saved snapshots](statistics.md#averages-of-saved-snapshots-ma
 `mallard post convergence` compares runs of a case at several resolutions:
 the observed order, the extrapolated value and the grid convergence index of
 their forces, integrals and probes ([Grid convergence](convergence.md)).
+
+`mallard post signal` analyzes one column of a probe, force or integral file
+in time: its spectrum, autocorrelation and statistics with confidence intervals
+([below](#spectra-and-statistics-of-a-column-mallard-post-signal)).
+
+### Decimated surfaces
+
+To look at results over a slow link, make small geometry next to the data and
+move only that. `mallard post extract --snapshot vtu --region` writes a
+surface (a boundary zone, cut plane, isosurface or other surface of
+[`[regions]`](geometry.md#surfaces-and-curves-on-a-mesh)) as a
+[region snapshot](#snapshots-of-regions) does; `--triangles N` decimates it to
+at most N triangles, and `-o -` writes it to standard output instead of a
+file, so that it streams over SSH and nothing is left on the remote:
+
+```
+$ ssh hpc mallard post extract run/solut/flow.vtkhdf --latest --snapshot vtu \
+      --region wall --fields P,T,TAU_W --triangles 200000 -o - > wall.vtp
+$ mallard post extract solut/flow.vtkhdf --times 0.1:0.2 --snapshot vtu --fields P \
+      --region '{type = "cut_plane", point = [0, 0, 0.1], normal = [0, 0, 1]}' --name z01 --triangles 50000
+```
+
+The second writes `extract/z01_<step>.vtp` and the series `extract/z01.pvd`,
+one decimated slice per snapshot; the report's **Decimated** table, and
+`decimated` in its JSON, give each one's triangles before and after. `-o -`
+takes one snapshot (`--latest`, `--steps` or `--times`) and prints no report.
+
+Decimation is for viewing; the full surface, without `--triangles`, is the
+one to analyze. What it keeps exact:
+
+- **Points.** Edges collapse into one of their ends, least
+  [quadric error](https://doi.org/10.1145/258734.258849) first, so every point
+  written is a point of the surface with its exact values (the point values of
+  a [C0](#continuous-surfaces) surface). Open edges move only along
+  themselves, corners stay unless nothing else is left to collapse, no
+  triangle folds over, and closed surfaces stay closed.
+- **Integrals.** Each triangle stands for a set of the surface's faces: its
+  `AREA` is their total `AREA`, and each other value is their `AREA`-weighted
+  mean (`NORMAL` renormalized), so sums of value times `AREA` over the
+  decimated surface are those over the full one, to rounding. Where the
+  surface holds no `AREA`, its faces are weighted by their area.
+
+What it loses: the shape between the points kept, and the variation of cell
+values within each triangle. Faces are written as triangles, one value each
+(`high_order = false` in a TENO run). The snapshot is extracted on every rank
+and decimated on the first. N is a budget: a surface with fewer triangles is
+written whole, and one whose collapses run out first (a surface of many small
+pieces) is written with more.
+
+### Spectra and statistics of a column: `mallard post signal`
+
+The probes' [time spectra](probes.md#time-spectra) and
+[`[statistics.convergence]`](statistics.md#convergence-statisticsconvergence)
+analyze the signals a run was told about before it started. `mallard post
+signal` does the same analyses of any column of a CSV file a run wrote
+(`[[probes]]`, `[[forces]]`, `[integrals]`, and the tables of `mallard post
+extract`), after the run and where the file is, by the same code, so the run
+and a later analysis agree:
+
+```sh
+mallard post signal solut/probe_wake_point.csv --column U_Y --times 60: --strouhal 1,0.2
+mallard post signal solut/probe_line.csv --column P --point 12 --tolerance 0.01 -o line_12
+mallard post signal solut/forces_cylinder.csv --column CD --times 60: \
+    --reference '{rho = 1, u = [0.2, 0], length = 1}' --format json
+```
+
+```text
+$ mallard post signal solut/probe_wake_point.csv --column U_Y --times 60: --strouhal 1,0.2
+== Signal =================================================================================
+  U_Y of solut/probe_wake_point.csv, in m s-1
+  1001 samples, t = 60 to 160 s, every 0.1 s
+
+== Statistics =============================================================================
+  stationary from t = 60 (MSER-5 deletes 0 samples); 1001 samples after it
+  quantity  value       +- (95%)    units
+  mean      0.00156926  0.0411002   m s-1
+  rms       0.0902576   0.0109158   m s-1
+  variance  0.00814643  0.00197046  m2 s-2
+  tau       2.63932     -           s
+  batch means: 20 batches of 50 samples; tau 26.39 samples (Sokal window 140), 37.93
+  effective samples
+
+== Spectrum ===============================================================================
+  Welch: 1 segments of 1001 samples (100.1 s), hann window, overlap 0.5, detrend constant;
+  bin width 0.00999001 s-1
+  quantity        value     units
+  peak frequency  0.033088  s-1
+  St              0.16544   1
+  peak amplitude  0.129029  m s-1
+  peak PSD        0.49782   m2 s-1
+```
+
+That is the wake probe of
+[`cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#cylinder)
+(St = 0.165); with `--reference`, its forces give a mean `CD` of
+1.364 +- 0.003.
+
+- **Transient and statistics**, as `[statistics.convergence]` computes them:
+  MSER-5 finds the end of the initial transient, and the samples after it give
+  the mean, the variance (the mean of `(x - mean)^2`) and the RMS (its square
+  root), with batch-means confidence intervals (`--batches`, default 20;
+  `--confidence`, default 0.95). `--tolerance` reports whether the mean is
+  converged by the same test: its half width at most that fraction of it, with
+  batches of at least 10 autocorrelation times. A signal still drifting has no
+  accepted transient; every sample is then analyzed, with a warning.
+- **Autocorrelation** of the samples after the transient, with the integrated
+  autocorrelation time `tau = 1 + 2 sum rho(k)` over Sokal's automatic window
+  (to `--max-lag`, a time, if given): samples `tau` apart are about
+  independent, and `n / tau` is the number of effective samples.
+- **Spectrum** of the same samples, Welch's as the probes' time spectra
+  compute it: segments of `--segment` (a time, default the whole signal)
+  overlapping by `--overlap` (default 0.5), the last ending at the last sample,
+  each with its mean (`--detrend constant`), line (`linear`) or nothing (`none`)
+  removed and windowed (`--window hann`, or `rectangular`), as a density whose
+  sum times the bin width `1 / segment` is the variance. The peak frequency is
+  refined by a parabola through the logarithms of the largest bin and its
+  neighbors; its amplitude, `sqrt(2 df sum P)` over the 2 bins on each side, is
+  a sine's amplitude to 0.1% with the Hann window. `--strouhal L,U` adds
+  `St = f L / U`. The spectrum needs equally spaced samples (a probe's
+  `time_interval`); a file that has none gets the statistics and
+  autocorrelation alone. `[[forces]]` writes every `interval` steps, which a
+  varying time step spaces unequally: for the spectrum of a lift, give a wall
+  probe the `reductions = ["integral"]` of `TRACTION_PRESSURE` and
+  `TRACTION_VISCOUS` and a `time_interval`.
+- **Force coefficients:** for a `[[forces]]` file, `--reference '{rho, u,
+  length}'` (2D; `area` in 3D) adds the columns `CD` and `CL`, the total force
+  (pressure plus viscous) along `u` and across it (`u` turned by +90 degrees in
+  2D, or `lift = [x, y, z]`) over `rho |u|^2 / 2` times the length or area.
+- A probe file of several samples has a row per sample at each time:
+  `--point K` takes the K-th, from 0 (its `point`, `face` or `cell` column).
+  `--times T1:T2` keeps a window (`60:` from t = 60 on). Rows a restarted run
+  appended replace those of the same and later times, as the run's own record
+  does.
+
+Every quantity has units composed from the file's units line: the mean and
+RMS the column's, the variance its square, frequencies the inverse of `t`'s,
+the PSD the column's squared times `t`'s (`m2 s-1` for a velocity); a
+nondimensional run's, `1`, give `1`. `-o DIR` writes `DIR/statistics.csv`,
+`DIR/autocorrelation.csv` (`lag` in samples, `t_lag`, `rho`) and
+`DIR/spectrum.csv` (`f`, `St`, `PSD_<column>`), each with its units line;
+`--format json` prints everything (schema `mallard-signal`), the spectrum and
+autocorrelation included, and `mallard.post.signal(file, column, ...)` returns
+it in Python.
+
+![The spectrum of the transverse velocity two diameters behind the cylinder of examples/cylinder at Re = 100, from its probe file by mallard post signal: the peak at St = 0.165 with its refined frequency and amplitude, and the signal itself](../images/guide/post_signal-light.svg#gh-light-mode-only)
+![The spectrum of the transverse velocity two diameters behind the cylinder of examples/cylinder at Re = 100, from its probe file by mallard post signal: the peak at St = 0.165 with its refined frequency and amplitude, and the signal itself](../images/guide/post_signal-dark.svg#gh-dark-mode-only)
 
 ### Comparing two solutions: `mallard diff`
 

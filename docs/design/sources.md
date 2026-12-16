@@ -26,7 +26,8 @@ semantics, not just its grammar:
 - precedence climbing with exprtk's levels: `^` right-associative, unary
   minus binding below `^` (`-x^2 = -(x^2)`), comparisons left-associative,
   implicit multiplication (`2x`, `2(x + 1)`);
-- exprtk's conversion of literals (its own, not `strtod`), constants folded;
+- constants folded; literals are the nearest double (`strtod`), not exprtk's
+  conversion, which rounds literals of many digits off by an ulp;
 - integer powers as exprtk's `fast_exp` multiplications (hand-unrolled up to
   10), `x^-n = 1 / x^n`;
 - its formulas for `round`, `roundn`, `hypot`, `log2`, `root`, `sinc`, ... with
@@ -75,8 +76,9 @@ those that evaluate at many mesh points (sponges and their compositions,
 `where`, mass-flow profiles, boundary compositions) do so in one kernel
 (`evaluate_at`), and parametric probes and synthetic-inflow profiles, which
 evaluate at a few points on the host, call the same `kexpr::evaluate`. The
-literal conversion is a port of exprtk's `string_to_real` and `derivative`
-(probe curves) of exprtk's fourth-order difference, so no value changed
+`derivative` (probe curves) is a port of exprtk's fourth-order difference, and
+the literal conversion was a port of exprtk's `string_to_real` until literals
+became the nearest double, so no value changed
 where exprtk ran with strength reduction off. exprtk ran these sites with it
 on, which rewrites a few patterns of division (`(a / b) / c → a / (b * c)`,
 `a / (b / c) → (a * c) / b`, ...); expressions of those forms now round as

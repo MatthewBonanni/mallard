@@ -360,9 +360,9 @@ z
    </g>
    <g id="line2d_25">
     <path d="M 431.605881 38.357358 
-L 506.549344 50.932084 
-L 581.492807 69.784907 
-L 656.43627 65.634749 
+L 506.549344 42.127398 
+L 581.492807 41.106495 
+L 656.43627 49.243032 
 " clip-path="url(#p8723272ef4)" style="fill: none; stroke: #7fb0ea; stroke-width: 1.4; stroke-linecap: square"/>
     <defs>
      <path id="m67bd44d730" d="M 0 3.5 
@@ -379,15 +379,13 @@ z
     </defs>
     <g clip-path="url(#p8723272ef4)">
      <use xlink:href="#m67bd44d730" x="431.605881" y="38.357358" style="fill: #7fb0ea; stroke: #7fb0ea"/>
-     <use xlink:href="#m67bd44d730" x="506.549344" y="50.932084" style="fill: #7fb0ea; stroke: #7fb0ea"/>
-     <use xlink:href="#m67bd44d730" x="581.492807" y="69.784907" style="fill: #7fb0ea; stroke: #7fb0ea"/>
-     <use xlink:href="#m67bd44d730" x="656.43627" y="65.634749" style="fill: #7fb0ea; stroke: #7fb0ea"/>
+     <use xlink:href="#m67bd44d730" x="506.549344" y="42.127398" style="fill: #7fb0ea; stroke: #7fb0ea"/>
+     <use xlink:href="#m67bd44d730" x="581.492807" y="41.106495" style="fill: #7fb0ea; stroke: #7fb0ea"/>
+     <use xlink:href="#m67bd44d730" x="656.43627" y="49.243032" style="fill: #7fb0ea; stroke: #7fb0ea"/>
     </g>
    </g>
    <g id="line2d_26">
-    <path d="M 506.549344 69.724892 
-L 656.43627 66.899793 
-L 716.942244 67.080374 
+    <path d="M 716.942244 78.038485 
 " clip-path="url(#p8723272ef4)" style="fill: none; stroke-dasharray: 5.18,2.24; stroke-dashoffset: 0; stroke: #7fb0ea; stroke-width: 1.4"/>
     <defs>
      <path id="m3af94407cc" d="M -3.5 3.5 
@@ -398,9 +396,7 @@ z
 " style="stroke: #7fb0ea; stroke-linejoin: miter"/>
     </defs>
     <g clip-path="url(#p8723272ef4)">
-     <use xlink:href="#m3af94407cc" x="506.549344" y="69.724892" style="fill-opacity: 0; stroke: #7fb0ea; stroke-linejoin: miter"/>
-     <use xlink:href="#m3af94407cc" x="656.43627" y="66.899793" style="fill-opacity: 0; stroke: #7fb0ea; stroke-linejoin: miter"/>
-     <use xlink:href="#m3af94407cc" x="716.942244" y="67.080374" style="fill-opacity: 0; stroke: #7fb0ea; stroke-linejoin: miter"/>
+     <use xlink:href="#m3af94407cc" x="716.942244" y="78.038485" style="fill-opacity: 0; stroke: #7fb0ea; stroke-linejoin: miter"/>
     </g>
    </g>
    <g id="line2d_27">

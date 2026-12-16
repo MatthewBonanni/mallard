@@ -14,16 +14,19 @@
 #include <cmath>
 #include <filesystem>
 #include <limits>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
 
 #include "check.h"
 #include "comm.h"
+#include "gmsh_fixtures.h"
 #include "hdf5_output.h"
 #include "scratch.h"
 #include "solver.h"
 #include "stencils.h"
+#include "teno.h"
 #include "test_fixtures.h"
 
 #ifdef Mallard_HAS_HDF5
@@ -80,6 +83,96 @@ std::vector<std::array<double, 3>> centroids(const std::string & file) {
 
 /** @brief The mesh fields prefix of a check, whose undistributed solver writes on every rank. */
 std::string scratch(const std::string & name) { return (rank_scratch_dir() / name / "mesh").string(); }
+
+/**
+ * @brief TENO_TABLE_GROUP of a serial run's cells (by global id): one group per
+ *        table of the run's store, each read by its own cell, the lowest of
+ *        those that read it.
+ */
+void expect_table_groups(const std::vector<double> & group, const Solver & solver) {
+    const auto & teno = dynamic_cast<const TENO &>(solver.get_face_reconstruction());
+    std::set<double> groups;
+    for (size_t c = 0; c < group.size(); c++) {
+        ASSERT_GE(group[c], 0.0);
+        EXPECT_LE(group[c], double(c));
+        EXPECT_EQ(group[size_t(group[c])], group[c]) << "cell " << c;
+        groups.insert(group[c]);
+    }
+    EXPECT_EQ(groups.size(), teno.stencil_large.shape_owner.extent(0) / 2);
+}
+
+/**
+ * @brief Gmsh 2.2 mesh of a box of quadrilaterals (3D: hexahedra) beside
+ *        triangles (3D: tetrahedra, with pyramids on the box's faces), the
+ *        triangles first; every boundary face in the zone "unassigned".
+ */
+std::string block_beside_simplices() {
+    constexpr uint32_t MX = N_DIM == 2 ? 10 : 8, NB = N_DIM == 2 ? 6 : 5, MY = N_DIM == 2 ? 6 : 5, MZ = N_DIM == 2 ? 0 : 5;
+    auto node = [&](uint32_t i, uint32_t j, uint32_t k) { return 1 + i + (MX + 1) * (j + (MY + 1) * k); };
+    const uint32_t n_grid = (MX + 1) * (MY + 1) * (MZ + 1);
+    auto center = [&](uint32_t i, uint32_t j, uint32_t k) { return n_grid + 1 + (i - NB) + (MX - NB) * (j + MY * k); };
+    std::ostringstream nodes;
+    uint32_t n_nodes = 0;
+    for (uint32_t k = 0; k <= MZ; k++) {
+        for (uint32_t j = 0; j <= MY; j++) {
+            for (uint32_t i = 0; i <= MX; i++) nodes << ++n_nodes << " " << i << " " << j << " " << k << "\n";
+        }
+    }
+    for (uint32_t k = 0; int64_t(k) < int64_t(MZ); k++) {
+        for (uint32_t j = 0; j < MY; j++) {
+            for (uint32_t i = NB; i < MX; i++) nodes << ++n_nodes << " " << i + 0.5 << " " << j + 0.5 << " " << k + 0.5 << "\n";
+        }
+    }
+    std::vector<std::pair<int, std::vector<uint32_t>>> simplices, boxes;  // (Gmsh type, nodes)
+    for (uint32_t k = 0; k < std::max(MZ, 1u); k++) {
+        for (uint32_t j = 0; j < MY; j++) {
+            for (uint32_t i = 0; i < MX; i++) {
+                const uint32_t a = node(i, j, k), b = node(i + 1, j, k), c = node(i + 1, j + 1, k), d = node(i, j + 1, k);
+                if (N_DIM == 2) {
+                    if (i < NB) {
+                        boxes.push_back({3, {a, b, c, d}});
+                    } else {
+                        simplices.push_back({2, {a, b, c}});
+                        simplices.push_back({2, {a, c, d}});
+                    }
+                    continue;
+                }
+                const uint32_t up = (MX + 1) * (MY + 1);
+                if (i < NB) {
+                    boxes.push_back({5, {a, b, c, d, a + up, b + up, c + up, d + up}});
+                    continue;
+                }
+                // Six pyramids to the cube's center; each splits into two tetrahedra along the diagonal of its
+                // base through the base's lowest node, which the cube across that face takes too
+                const std::array<std::array<uint32_t, 4>, 6> faces = {{{a, d, d + up, a + up}, {b, c, c + up, b + up},
+                                                                       {a, b, b + up, a + up}, {d, c, c + up, d + up},
+                                                                       {a, b, c, d}, {a + up, b + up, c + up, d + up}}};
+                const uint32_t apex = center(i, j, k);
+                for (size_t f = 0; f < faces.size(); f++) {
+                    auto q = faces[f];
+                    if (f == 0 && i == NB) {
+                        simplices.push_back({7, {q[0], q[1], q[2], q[3], apex}});
+                        continue;
+                    }
+                    std::rotate(q.begin(), std::min_element(q.begin(), q.end()), q.end());
+                    simplices.push_back({4, {q[0], q[1], q[2], apex}});
+                    simplices.push_back({4, {q[0], q[2], q[3], apex}});
+                }
+            }
+        }
+    }
+    simplices.insert(simplices.end(), boxes.begin(), boxes.end());
+    std::ostringstream s;
+    s << "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$Nodes\n" << n_nodes << "\n" << nodes.str() << "$EndNodes\n$Elements\n"
+      << simplices.size() << "\n";
+    for (size_t e = 0; e < simplices.size(); e++) {
+        s << e + 1 << " " << simplices[e].first << " 2 0 1";
+        for (const uint32_t v : simplices[e].second) s << " " << v;
+        s << "\n";
+    }
+    s << "$EndElements\n";
+    return s.str();
+}
 
 }  // namespace
 
@@ -335,7 +428,8 @@ TEST(Stencils, WriteDataWritesTheMeshAndStencilFieldsOfTheCheck) {
     const std::string dir = std::filesystem::path(prefix).parent_path().string();
     const std::string input = box("type = \"TENO\"\norder = 3\n",
                                   "[[write_data]]\nprefix = \"" + dir + "/run\"\nformat = \"vtkhdf\"\nseries = false\ninterval = 1\n"
-                                  "fields = [\"NON_ORTHOGONALITY\", \"STENCIL_SIZE\", \"STENCIL_WALL\"]\n");
+                                  "fields = [\"NON_ORTHOGONALITY\", \"STENCIL_SIZE\", \"STENCIL_WALL\", "
+                                  "\"STRUCTURED_BLOCK\", \"BLOCK_PATH\", \"TENO_TABLE_GROUP\"]\n");
     const CheckReport r = check_fields(input, {}, prefix);
     ASSERT_TRUE(r.ok()) << r.errors().front();
     Solver solver;
@@ -345,7 +439,8 @@ TEST(Stencils, WriteDataWritesTheMeshAndStencilFieldsOfTheCheck) {
     comm::barrier();
     if (!comm::is_root()) return;
     const std::string run = dir + "/run_000000.vtkhdf";
-    for (const char * field : {"NON_ORTHOGONALITY", "STENCIL_SIZE", "STENCIL_WALL"}) {
+    for (const char * field : {"NON_ORTHOGONALITY", "STENCIL_SIZE", "STENCIL_WALL", "STRUCTURED_BLOCK", "BLOCK_PATH",
+                               "TENO_TABLE_GROUP"}) {
         EXPECT_EQ(h5_values<double>(run, std::string("VTKHDF/CellData/") + field),
                   h5_values<double>(r.mesh_fields_file, std::string("VTKHDF/CellData/") + field))
             << field;
@@ -376,6 +471,75 @@ TEST(Stencils, FileOfADistributedRunMatchesTheSerialOne) {
         const auto ranks = h5_values<uint32_t>(dir + "/d.h5", "partition/rank");
         EXPECT_NE(std::count(ranks.begin(), ranks.end(), 0u), int64_t(ranks.size()));
     }
+}
+
+TEST(Stencils, FastPathFieldsMarkTheBlockBesideSimplicesAndTheSharedTables) {
+    const std::string mesh = write_temp_shared("mallard_fast_path.msh", block_beside_simplices());
+    const std::string input = "[run]\nn_steps = 1\ncfl = 0.5\n[mesh]\ntype = \"file\"\nfilename = \"" + mesh + "\"\n"
+                              "[initialize]\ntype = \"constant\"\nu = [0.0, 0.0" + (N_DIM == 3 ? ", 0.0" : "") + "]\n"
+                              "p = 1.0\nT = 1.0\n[[boundaries]]\nname = \"unassigned\"\ntype = \"symmetry\"\n"
+                              "[numerics.face_reconstruction]\ntype = \"TENO\"\norder = 3\n"
+                              "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n";
+    Solver serial;
+    const CheckReport r = [&] {
+        CheckOptions options;
+        options.mesh_fields = scratch("mallard_fast_path");
+        serial.set_distributed(false);
+        return serial.check(parse_input_string(input), options);
+    }();
+    ASSERT_TRUE(r.ok()) << r.errors().front();
+    CheckOptions options;
+    options.mesh_fields = (scratch_dir() / "mallard_fast_path_ranks" / "mesh").string();
+    const CheckReport d = Solver().check(parse_input_string(input), options);
+    ASSERT_TRUE(d.ok()) << d.errors().front();
+    if (!comm::is_root()) return;
+    auto field = [](const CheckReport & report, const std::string & name) {
+        return h5_values<double>(report.mesh_fields_file, "VTKHDF/CellData/" + name);
+    };
+    const auto offsets = h5_values<int64_t>(r.mesh_fields_file, "VTKHDF/Offsets");
+    const auto block = field(r, "STRUCTURED_BLOCK"), path = field(r, "BLOCK_PATH"), group = field(r, "TENO_TABLE_GROUP");
+    const int64_t corners = N_DIM == 2 ? 4 : 8;
+    double first = -1.0;
+    for (size_t c = 0; c + 1 < offsets.size() && first < 0.0; c++) {
+        if (offsets[c + 1] - offsets[c] == corners) first = double(c);
+    }
+    ASSERT_GT(first, 0.0);
+    uint64_t n_path = 0;
+    for (size_t c = 0; c + 1 < offsets.size(); c++) {
+        // One block, named after its lowest cell: every quadrilateral (hexahedron), and nothing else
+        const bool in_box = offsets[c + 1] - offsets[c] == corners;
+        EXPECT_EQ(block[c], in_box ? first : -1.0) << "cell " << c;
+        EXPECT_TRUE(path[c] == 0.0 || in_box) << "cell " << c;
+        n_path += path[c] == 1.0;
+    }
+    EXPECT_GT(n_path, 0u);
+    EXPECT_EQ(n_path, serial.get_face_reconstruction().n_block_cells);
+    expect_table_groups(group, serial);
+    EXPECT_EQ(field(d, "TENO_TABLE_GROUP"), group) << "on " << comm::size() << " ranks";
+}
+
+TEST(Stencils, APeriodicBoxIsOneBlockOnTheBlockPathWithATableGroupPerShape) {
+    // The box, periodic in y too
+    std::string input = box("type = \"TENO\"\norder = 3\n", "[[periodic]]\nzones = [\"bottom\", \"top\"]\n");
+    for (const std::string & bc : {std::string("[[boundaries]]\nname = \"bottom\"\ntype = \"wall_adiabatic\"\n"),
+                                   std::string("[[boundaries]]\nname = \"top\"\ntype = \"symmetry\"\n")}) {
+        input.erase(input.find(bc), bc.size());
+    }
+    CheckOptions options;
+    options.mesh_fields = scratch("mallard_fast_path_periodic");
+    Solver solver;
+    solver.set_distributed(false);
+    const CheckReport r = solver.check(parse_input_string(input), options);
+    ASSERT_TRUE(r.ok()) << r.errors().front();
+    if (!comm::is_root()) return;
+    auto field = [&](const std::string & name) { return h5_values<double>(r.mesh_fields_file, "VTKHDF/CellData/" + name); };
+    const size_t n = size_t(NX * NY * (N_DIM == 3 ? 6 : 1));
+    EXPECT_EQ(field("STRUCTURED_BLOCK"), std::vector<double>(n, 0.0));
+    EXPECT_EQ(field("BLOCK_PATH"), std::vector<double>(n, 1.0));
+    // Every cell has the shape of cell 0, though round-off may split a shape's tables (teno::CanonicalTable)
+    const auto group = field("TENO_TABLE_GROUP");
+    EXPECT_EQ(group[0], 0.0);
+    expect_table_groups(group, solver);
 }
 
 #endif

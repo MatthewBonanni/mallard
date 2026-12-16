@@ -12,6 +12,7 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -26,11 +27,14 @@
 #include "memory_tracker.h"
 #include "mesh_quality.h"
 #include "report.h"
+#include "restart_changes.h"
 
 /** @brief The share of the memory per rank that sizing keeps free (fragmentation, allocations in the run). */
 constexpr double SIZING_MARGIN = 0.05;
 /** @brief The halo, as a share of the owned cells, that the ranks sizing recommends stay below. */
 constexpr double SIZING_HALO_FRACTION = 0.1;
+/** @brief A snapshot's high-order view above this many bytes is a warning (W-OUTPUT-SIZE). */
+constexpr double OUTPUT_SIZE_WARNING = 10.0e9;
 
 /** @brief Fields of the owned cells by name, written with the mesh-quality fields (--mesh-fields). */
 using CheckFields = std::vector<std::pair<std::string, std::vector<double>>>;
@@ -49,8 +53,11 @@ struct CheckOptions {
     std::string initial;        // prefix of the initial state's snapshot (--initial), or empty
     std::string catalog_file;   // JSON of the keys setup read (key_catalog), or empty
     std::string view_dir;       // directory of the case view (case_view.h), or empty
+    bool view_frames = false;   // without view_dir: the view's boundary frames only, nothing written
+    std::string boundary_values_dir;  // directory of the boundaries' values at their faces, or empty
     bool geometry_only = false;  // set up and check only what the case view draws (--geometry-only)
     std::string input_file;     // named before input errors, as a run names it, or empty
+    bool partial = false;       // an input still being written (--partial): only missing pieces is no failure
     uint64_t memory = 0;        // memory per rank to size the run for (bytes); 0: the device's, if any
     std::string memory_name;    // what it is ("A100-80GB", "40GB")
     bool memory_gpu = false;    // a GPU's memory: CUDA's context comes on top of Kokkos' allocations
@@ -63,9 +70,15 @@ struct CheckDiagnostic {
     report::Status severity = report::Status::ERROR;  // ERROR or WARNING
     std::string code;                                 // one of diagnostic_code::ALL
     std::string message;
+    std::string key;           // the key path it is about ("boundaries[1].T"), or empty
+    size_t line = 0;           // of the key's value (or its table) in the input, 0 if unknown
+    size_t column = 0;         // on that line, 0 if unknown
+    bool missing = false;      // a required key, table or file that is absent: the input is incomplete, not wrong
 
     /** @brief The page and anchor that explain the code: "docs/guide/input_files.md#w-cfl-limit". */
     std::string docs() const;
+    /** @brief The element of an array of tables the key is in ("boundaries[1]", "write_data[prefix = \"a\"]"), or empty. */
+    std::string element() const;
 };
 
 /** @brief A boundary zone with its condition. */
@@ -187,6 +200,34 @@ struct CheckEnvironment {
     bool nccl_used = false;             // halo exchanges by NCCL (several ranks, [parallel] halo_exchange)
 };
 
+/** @brief A start from a restart file (check --restart, or [initialize] type = "restart"): the file and each key
+ *         the case changes from the input it was written with (restart_changes.h). */
+struct CheckRestart {
+    std::string file;
+    uint64_t step = 0;
+    double t = 0.0;
+    std::string run_id;           // of the run that wrote it, or empty
+    bool input_recorded = false;  // its run block holds the resolved input it was written with
+    std::vector<restart_changes::Change> changes;
+};
+
+/** @brief Where the local coordinates of a [[boundaries]] entry start and which way u grows (BoundaryFrame). */
+struct CheckFrame {
+    std::string entry;  // "boundaries[name = \"inlet\"]"
+    std::string zone;
+    std::string shape;  // curve, four-sided, ring, disk; empty with error
+    std::array<double, 3> origin{}, u_direction{}, normal{};
+    double length = 0.0, width = 0.0;
+    std::string error;  // why the faces have no u, or empty
+};
+
+/** @brief A [[write_data]] entry's projected size per snapshot. */
+struct CheckOutput {
+    std::string prefix, format;
+    double bytes = 0.0;             // the snapshot's cell values, and its mesh where each snapshot repeats it
+    double high_order_bytes = 0.0;  // its high-order view's, 0 without one
+};
+
 /** @brief The cost on one rank count: its largest part, and the step time the cost model gives it. */
 struct CheckScaling {
     int ranks = 1;
@@ -204,18 +245,24 @@ struct CheckReport {
     std::string resolved;  // the input with every key explicit (resolve_input), once setup is done
     std::string input_file;
     CheckEnvironment environment;
+    bool has_restart = false;
+    CheckRestart restart;
 
     std::vector<CheckBoundary> boundaries;
     std::vector<CheckUnassigned> unassigned;
     std::vector<CheckPeriodic> periodic;
     std::vector<CheckRegion> regions;
+    std::vector<CheckOutput> outputs;
     std::vector<CheckInjector> injectors;
     std::vector<double> face_y_plus;  // per local face: first-cell y+ of wall faces, NaN elsewhere (the view's walls)
     std::string initial_file;  // the initial state written, or empty
     std::string view_file;     // the case view's ParaView file written, or empty
     std::vector<std::string> view_images;  // and its images
     std::vector<case_view::BlockInfo> view_blocks;  // and its blocks
+    std::vector<CheckFrame> frames;                 // of each [[boundaries]] entry, with the view or view_frames
+    bool view_frames = false;                       // the frames without the view (CheckOptions::view_frames)
     bool geometry_only = false;  // the check of geometry alone (CheckOptions::geometry_only)
+    std::string boundary_values;           // mallard-boundary-values, with boundary_values_dir; else empty
     std::string mesh_fields_file;  // the mesh and stencil fields written, or empty
     std::string stencil_file;      // the stencils written, or empty
 
@@ -249,7 +296,7 @@ struct CheckReport {
     uint64_t device_capacity = 0;  // bytes, 0 if unknown
     memory::Bytes setup_bytes{};   // largest rank by category: at the setup's peak
     memory::Bytes steady_bytes{};  // after setup, or at the peak of the timed steps
-    memory::Bytes released_on_devices{};  // of steady_bytes, what device builds free after setup (host builds)
+    memory::Bytes released_on_devices{};  // of steady_bytes and the last phase: what device builds free after setup
     std::vector<memory::Bytes> setup_phases;  // at the peak of each phase of the setup
     uint64_t outside_kokkos = 0;   // device memory beyond Kokkos' allocations (CUDA context, libraries), measured
     double view_entries_per_cell = 0.0;  // the most of any View proportional to the cells, largest rank
@@ -309,14 +356,19 @@ struct CheckReport {
     double cells_per_delta_L_min = 0.0, cells_per_delta_L_max = 0.0;
     double tfles_thickening_max = 0.0;           // TFLES' largest F = n_res Delta / delta_L
 
-    void error(const std::string & code, const std::string & message);
-    void warning(const std::string & code, const std::string & message);
+    void error(const std::string & code, const std::string & message, const Diagnostic & about = {});
+    void warning(const std::string & code, const std::string & message, const Diagnostic & about = {});
     /** @brief The messages of the errors (of the warnings), in order. */
     std::vector<std::string> errors() const;
     std::vector<std::string> warnings() const;
     /** @brief Error if there is an error, else warning if there is a warning, else ok. */
     report::Status status() const;
     bool ok() const { return status() != report::Status::ERROR; }
+    /**
+     * @brief Whether every error is a missing piece (or, of a setup that did not complete, a key it did not read):
+     *        an input still being written, not a wrong one.
+     */
+    bool only_missing() const;
 };
 
 /**
@@ -324,6 +376,16 @@ struct CheckReport {
  *        (a100-40, a100-80, h100-80, h200, mi250x, mi300x). Returns an error, or empty.
  */
 std::string set_memory_target(const std::string & text, CheckOptions & options);
+
+/** @brief A GPU --memory accepts by its key, with its memory as the driver reports it. */
+struct MemoryGpu {
+    const char * key;
+    const char * name;
+    uint64_t bytes;
+};
+
+/** @brief The GPUs --memory accepts. */
+std::span<const MemoryGpu> memory_gpus();
 
 class Mesh;
 namespace region {
@@ -358,8 +420,20 @@ double check_step_seconds(const CheckReport & report, const PartSize & p, int n)
  */
 std::string check_text(const CheckReport & report, bool color);
 
+/**
+ * @brief Diagnostics as a JSON array, each with its severity, code, message, docs, key, element, line, column and
+ *        missing: data for scripts and front ends, which need no stderr text.
+ */
+std::string diagnostics_json(const std::vector<CheckDiagnostic> & diagnostics);
+
 /** @brief The report as one JSON object (docs/guide/input_files.md#the-report-as-json). */
 std::string check_json(const CheckReport & report);
+
+/**
+ * @brief The case view written (mallard-case-view): its files, blocks and boundary frames; only the frames (no
+ *        files or blocks) with view_frames; null without either.
+ */
+std::string case_view_json(const CheckReport & report);
 
 /**
  * @brief The parts of the report a run records at setup (docs/guide/output.md#the-check-at-setup): status,

@@ -1,9 +1,11 @@
 {
  "default": "false",
+ "description": "(gas mixtures) `true` for the double-flux scheme: each cell's energy is updated with its own `cp / cv` and energy offset frozen over the time step on both sides of its faces, and reset to the true equation of state after the step, so pressure and velocity stay exactly uniform across contacts between different gases. Energy is then not exactly conserved (about 0.2% over a multicomponent shock tube). Default `false`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#numerics",
  "set_in": [
   "examples/shock_bubble_3d/input.toml"
  ],

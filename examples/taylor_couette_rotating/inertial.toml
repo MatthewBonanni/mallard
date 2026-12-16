@@ -1,0 +1,81 @@
+# Circular Couette flow in the laboratory frame: the inner cylinder r = 1
+# turns at Omega = 0.1, the outer one r = 2 is at rest. The same flow as
+# input.toml, which solves it in the frame of the inner cylinder; the steady
+# solutions of both agree with u_theta = A r + B / r and with each other.
+#
+# Run (2D build):
+#   ../../build/src/mallard -i inertial.toml --kokkos-num-threads=2
+
+[run]
+t_stop = 40.0
+cfl = 0.8
+
+[mesh]
+type = "annulus"
+angle = 90.0
+Ntheta = 24
+Nr = 24
+r_inner = 1.0
+r_outer = 2.0
+
+[[mesh.curved]]
+zone = "inner"
+type = "circle"
+center = [0.0, 0.0]
+radius = 1.0
+
+[[mesh.curved]]
+zone = "outer"
+type = "circle"
+center = [0.0, 0.0]
+radius = 2.0
+
+[[periodic]]
+zones = ["start", "end"]
+
+[initialize]
+type = "analytical"
+rho = "1.0"
+u = ["0.0", "0.0"]
+p = "1.0"
+
+[[boundaries]]
+name = "inner"
+type = "wall_isothermal"
+T = 1.0
+u = ["-0.1 * y", "0.1 * x"]  # Omega z x r
+
+[[boundaries]]
+name = "outer"
+type = "wall_isothermal"
+T = 1.0
+
+[numerics]
+riemann_solver = "HLLC"
+time_integrator = "SSPRK3"
+
+[numerics.face_reconstruction]
+type = "TENO"
+order = 5
+
+[physics]
+type = "navier_stokes"
+units = "nondimensional"
+gamma = 1.4
+p_ref = 1.0
+T_ref = 1.0
+rho_ref = 1.0
+mu = 0.05
+
+[output]
+check_interval = 1000
+
+[[probes]]
+name = "inertial"
+type = "line"
+start = [0.7141778489984131, 0.7141778489984131]
+end = [1.4071424945612296, 1.4071424945612296]
+n_points = 50
+sampling = "point"
+fields = ["U", "P", "T", "RHO"]
+time_interval = 40.0

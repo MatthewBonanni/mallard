@@ -20,6 +20,7 @@
 #include <tuple>
 
 #include "comm.h"
+#include "device_comm.h"
 #include "expression.h"
 #include "gated.h"
 #include "log.h"
@@ -279,6 +280,9 @@ struct Element {
     std::vector<double> measures;
     std::array<double, 3> center{};
     std::array<double, N_DIM> inside{};
+    uint32_t degree = 0;               // curved faces: of the Chebyshev interpolants of their map (chebyshev_map),
+    std::vector<double> coefficients;  // its coefficients,
+    double peak = 0.0;                 // and a bound of its area element
 };
 
 double simplex_measure(const std::array<std::array<double, N_DIM>, 4> & v, const int k) {
@@ -292,6 +296,115 @@ double simplex_measure(const std::array<std::array<double, N_DIM>, 4> & v, const
                          e[0][0] * e[1][1] - e[0][1] * e[1][0]};
     if (k == 2) return 0.5 * std::sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
     return std::fabs(c[0] * e[2][0] + c[1] * e[2][1] + c[2] * e[2][2]) / 6.0;
+}
+
+/** @brief Chebyshev coefficients, in place, of the p + 1 values v[j stride] at t_j = cos(pi j / p). */
+void chebyshev_coefficients(double * v, const uint32_t p, const size_t stride) {
+    std::vector<double> c(p + 1, 0.0);
+    for (uint32_t k = 0; k <= p; k++) {
+        for (uint32_t j = 0; j <= p; j++) {
+            const double angle = std::numbers::pi * static_cast<double>((j * k) % (2 * p)) / static_cast<double>(p);
+            c[k] += (j == 0 || j == p ? 0.5 : 1.0) * v[j * stride] * std::cos(angle);
+        }
+        c[k] *= (k == 0 || k == p ? 1.0 : 2.0) / static_cast<double>(p);
+    }
+    for (uint32_t k = 0; k <= p; k++) v[k * stride] = c[k];
+}
+
+/**
+ * @brief Element el of curved face f: the Chebyshev interpolants of the face's map (curved::Geometry) from
+ *        [-1, 1]^(N_DIM - 1) onto its box (collapsed for a triangle) and of its area vector, of the lowest degree
+ *        (doubling from 4) that reproduces both to round-off between their nodes, a bound of the area element, and
+ *        its weight the face's curved area.
+ */
+void curve(const curved::Geometry & geometry, const uint32_t f, const bool triangle, Element & el) {
+    std::array<double, 2> lo{}, hi{};
+    geometry.box_of(f, lo, hi);
+    // Point and area vector at t
+    const auto exact = [&](const double * t, double * x) {
+        double box[2] = {}, xi[2] = {};
+        for (uint32_t a = 0; a + 1 < N_DIM; a++) box[a] = lo[a] + 0.5 * (hi[a] - lo[a]) * (t[a] + 1.0);
+        geometry.face_coordinates(f, box, xi);
+        curved::Vec3 y, dxi[2];
+        geometry.eval(f, xi, y, dxi);
+        curved::Vec3 d[2];  // d x / d t
+        for (size_t i = 0; i < 3; i++) {
+            if (triangle) {
+                d[0][i] = 0.5 * (hi[0] - lo[0]) * (dxi[0][i] - box[1] * dxi[1][i]);
+                d[1][i] = 0.5 * (hi[1] - lo[1]) * (1.0 - box[0]) * dxi[1][i];
+            } else {
+                for (size_t a = 0; a + 1 < N_DIM; a++) d[a][i] = 0.5 * (hi[a] - lo[a]) * dxi[a][i];
+            }
+        }
+        FOR_I_DIM x[i] = y[i];
+        if constexpr (N_DIM == 2) {
+            x[N_DIM] = d[0][1];
+            x[N_DIM + 1] = -d[0][0];
+        } else {
+            x[N_DIM] = d[0][1] * d[1][2] - d[0][2] * d[1][1];
+            x[N_DIM + 1] = d[0][2] * d[1][0] - d[0][0] * d[1][2];
+            x[N_DIM + 2] = d[0][0] * d[1][1] - d[0][1] * d[1][0];
+        }
+    };
+    constexpr size_t W = 2 * N_DIM;
+    for (uint32_t p = 4;; p *= 2) {
+        const uint32_t n1 = N_DIM == 3 ? p + 1 : 1;
+        std::vector<double> c(size_t(p + 1) * n1 * W);
+        for (uint32_t j0 = 0; j0 <= p; j0++) {
+            for (uint32_t j1 = 0; j1 < n1; j1++) {
+                const double t[2] = {std::cos(std::numbers::pi * j0 / p), std::cos(std::numbers::pi * j1 / p)};
+                exact(t, &c[W * (j0 * n1 + j1)]);
+            }
+        }
+        for (uint32_t j1 = 0; j1 < n1; j1++) {
+            for (size_t i = 0; i < W; i++) chebyshev_coefficients(&c[W * j1 + i], p, n1 * W);
+        }
+        if constexpr (N_DIM == 3) {
+            for (uint32_t j0 = 0; j0 <= p; j0++) {
+                for (size_t i = 0; i < W; i++) chebyshev_coefficients(&c[W * j0 * n1 + i], p, W);
+            }
+        }
+        double error = 0.0, size = 0.0, m_error = 0.0, m_size = 0.0;
+        for (uint32_t j0 = 0; j0 < p; j0++) {
+            for (uint32_t j1 = 0; j1 < (N_DIM == 3 ? p : 1); j1++) {
+                const double t[2] = {std::cos(std::numbers::pi * (j0 + 0.5) / p),
+                                     std::cos(std::numbers::pi * (j1 + 0.5) / p)};
+                double e[W], x[N_DIM], m[N_DIM];
+                exact(t, e);
+                chebyshev_map(c.data(), p, t, x, m);
+                FOR_I_DIM {
+                    error = std::max(error, std::abs(e[i] - x[i]));
+                    size = std::max(size, std::abs(e[i]));
+                    m_error = std::max(m_error, std::abs(e[N_DIM + i] - m[i]));
+                    m_size = std::max(m_size, std::abs(e[N_DIM + i]));
+                }
+            }
+        }
+        el.degree = p;
+        el.coefficients = std::move(c);
+        const double round_off = 64.0 * std::numeric_limits<double>::epsilon();
+        if ((error <= round_off * size && m_error <= round_off * m_size) || 2 * p > CURVE_MAX_DEGREE) break;
+    }
+    // The area element on a fine grid, with a margin; and the area by Gauss-Legendre quadrature of it
+    const uint32_t n = 2 * el.degree + 1, n1 = N_DIM == 3 ? n : 1;
+    for (uint32_t j0 = 0; j0 < n; j0++) {
+        for (uint32_t j1 = 0; j1 < n1; j1++) {
+            const double t[2] = {-1.0 + 2.0 * j0 / (n - 1), -1.0 + 2.0 * j1 / (n - 1)};
+            double x[N_DIM], m[N_DIM];
+            el.peak = std::max(el.peak, chebyshev_map(el.coefficients.data(), el.degree, t, x, m));
+        }
+    }
+    el.peak *= 1.25;
+    std::vector<double> g, w;
+    curved::gauss_legendre(2 * el.degree + 8, g, w);
+    el.weight = 0.0;
+    for (size_t q0 = 0; q0 < g.size(); q0++) {
+        for (size_t q1 = 0; q1 < (N_DIM == 3 ? g.size() : 1); q1++) {
+            const double t[2] = {g[q0], N_DIM == 3 ? g[q1] : 0.0};
+            double x[N_DIM], m[N_DIM];
+            el.weight += w[q0] * (N_DIM == 3 ? w[q1] : 1.0) * chebyshev_map(el.coefficients.data(), el.degree, t, x, m);
+        }
+    }
 }
 
 std::string vector_text(const double * v, const size_t n) {
@@ -399,6 +512,8 @@ void Injectors::init(const Input & table, const Mesh & mesh, region::Regions & r
     const uint32_t n_owned = mesh.n_owned();
     std::vector<double> h_cdf, h_size_log_d, h_size_cdf;
     std::vector<int32_t> h_local_of_entry;
+    std::vector<uint32_t> h_flux_entries;
+    std::vector<double> h_flux_area;
     std::vector<Element> local;  // every injector's local elements, in order
     std::set<std::string> seen;
     // A setting's value v (path records its dimension, name reports its errors) as the expression of setting s
@@ -530,6 +645,9 @@ void Injectors::init(const Input & table, const Mesh & mesh, region::Regions & r
                         el.measures.push_back(simplex_measure(s, N_DIM - 1));
                     }
                     for (const double w : el.measures) el.weight += w;
+                    if (mesh.curved_geometry && mesh.curved_geometry->face_is_curved(f)) {
+                        curve(*mesh.curved_geometry, f, N_DIM == 3 && b - a == 3, el);
+                    }
                     elements.push_back(el);
                 }
             } else {
@@ -608,13 +726,31 @@ void Injectors::init(const Input & table, const Mesh & mesh, region::Regions & r
         double sum = 0.0;
         const double me = static_cast<double>(distributed ? comm::rank() : 0);
         const uint32_t local_first = static_cast<uint32_t>(local.size());
+        std::vector<double> measures;  // of its elements, in order
         for (const size_t i : order) {
+            measures.push_back(all[W * i + 4]);
             sum += all[W * i + 4];
             h_cdf.push_back(sum);
             const bool own = all[W * i + 5] == me || !distributed;
             h_local_of_entry.push_back(own ? static_cast<int32_t>(local_first + static_cast<uint32_t>(all[W * i + 6])) : -1);
         }
         if (!(sum > 0.0)) throw invalid(e, "region", where, "has no area or volume on the mesh");
+        const std::vector<std::string> weightings = {"area", "mass_flux"};
+        record_options(where + ".weighting", weightings);
+        const std::string weighting = find_value_or<std::string>(e, "weighting", "area");
+        if (std::find(weightings.begin(), weightings.end(), weighting) == weightings.end()) {
+            throw not_accepted(e, where + ".weighting", weighting, weightings);
+        }
+        if (weighting == "mass_flux" && p.site != Site::ZONE) {
+            throw invalid(e, "weighting", where, "\"mass_flux\" weighs the faces of boundary zones",
+                          "Give region = boundary zones, or remove weighting");
+        }
+        p.by_mass_flux = info.by_mass_flux = weighting == "mass_flux";
+        if (p.by_mass_flux) {
+            p.flux_first = static_cast<uint32_t>(h_flux_entries.size());
+            for (uint32_t m = 0; m < p.entry_count; m++) h_flux_entries.push_back(p.entry_first + m);
+            h_flux_area.insert(h_flux_area.end(), measures.begin(), measures.end());
+        }
         // Measures and box for the case view
         if (p.site != Site::POINT) {
             info.measure = sum;
@@ -668,6 +804,9 @@ void Injectors::init(const Input & table, const Mesh & mesh, region::Regions & r
             p.end = contains_optional(e, "end") ? find_double(e, "end", dim::time) : INF;
             if (!(p.end > p.start)) throw invalid(e, "end", where, "must be after start");
         }
+
+        p.dispersed = find_value_or<bool>(e, "subgrid_dispersion", defaults.dispersed);
+        info.dispersed = p.dispersed;
 
         // What
         const auto forbid = [&](const char * key, const std::string & why) {
@@ -762,7 +901,9 @@ void Injectors::init(const Input & table, const Mesh & mesh, region::Regions & r
             }
             FOR_I_DIM p.direction[i] = static_cast<rtype>(dir[i]);
             double cone_degrees = std::numeric_limits<double>::quiet_NaN();
-            if (expression_at(e, "cone_angle")) {
+            if (p.gas_velocity) {
+                cone_degrees = 0.0;
+            } else if (expression_at(e, "cone_angle")) {
                 compile(p, info, setting::CONE_ANGLE, e, "cone_angle", where, dim::angle_degrees, "0.0");
             } else {
                 cone_degrees = find_double_or(e, "cone_angle", dim::angle_degrees, 0.0);
@@ -888,7 +1029,13 @@ void Injectors::init(const Input & table, const Mesh & mesh, region::Regions & r
         Kokkos::deep_copy(d, Kokkos::View<const T *, Kokkos::HostSpace, Kokkos::MemoryUnmanaged>(v.data(), v.size()));
         return d;
     };
-    sampler.cdf = device(h_cdf, "particle_injector_cdf");
+    cdf = device(h_cdf, "particle_injector_cdf");
+    sampler.cdf = cdf;
+    if (!h_flux_entries.empty()) {
+        flux_entries = device(h_flux_entries, "particle_injector_flux_entries");
+        flux_area = device(h_flux_area, "particle_injector_flux_area");
+        flux_weights = Kokkos::View<double *>("particle_injector_flux_weights", h_flux_entries.size());
+    }
     sampler.local_of_entry = device(h_local_of_entry, "particle_injector_local");
     sampler.size_log_d = device(h_size_log_d, "particle_injector_size_log_d");
     sampler.size_cdf = device(h_size_cdf, "particle_injector_size_cdf");
@@ -933,6 +1080,22 @@ void Injectors::init(const Input & table, const Mesh & mesh, region::Regions & r
         Kokkos::deep_copy(normals, h_normals);
         Kokkos::deep_copy(vertices, h_vertices);
     }
+    std::vector<int32_t> curve_of;
+    std::vector<uint32_t> curve_degree, curve_offsets;
+    std::vector<double> curve_coefficients, curve_peak;
+    for (const Element & el : local) {
+        curve_of.push_back(el.degree > 0 ? static_cast<int32_t>(curve_degree.size()) : -1);
+        if (el.degree == 0) continue;
+        curve_degree.push_back(el.degree);
+        curve_offsets.push_back(static_cast<uint32_t>(curve_coefficients.size()));
+        curve_coefficients.insert(curve_coefficients.end(), el.coefficients.begin(), el.coefficients.end());
+        curve_peak.push_back(el.peak);
+    }
+    sampler.curve_of = device(curve_of, "particle_injector_curve_of");
+    sampler.curve_degree = device(curve_degree, "particle_injector_curve_degree");
+    sampler.curve_offsets = device(curve_offsets, "particle_injector_curve_offsets");
+    sampler.curve_coefficients = device(curve_coefficients, "particle_injector_curve_coefficients");
+    sampler.curve_peak = device(curve_peak, "particle_injector_curve_peak");
     sampler.normal_of = normals;
     sampler.vertices = vertices;
     sampler.inside_of = insides;
@@ -1036,11 +1199,11 @@ void Injectors::restore(const RestartArrays * restart, const uint64_t first_id) 
     Kokkos::deep_copy(next_id, id && id->size() == 1 ? static_cast<uint64_t>((*id)[0]) : first_id);
 }
 
-void Injectors::start(const double t, const InjectionTarget & target) {
+void Injectors::start(const double t, const InjectionTarget & target, const StateView & flow, const bool use_nccl) {
     if (empty() || started) return;
     started = true;
     Kokkos::deep_copy(t_injected, t);
-    inject(static_cast<rtype>(t), target);
+    inject(static_cast<rtype>(t), target, flow, use_nccl);
 }
 
 void Injectors::reserve(const uint32_t capacity) {
@@ -1049,18 +1212,52 @@ void Injectors::reserve(const uint32_t capacity) {
     free_list = Kokkos::View<uint32_t *>("particle_injection_free", capacity);
 }
 
-void Injectors::inject(const rtype t_now, const InjectionTarget & target) {
+void Injectors::inject(const rtype t_now, const InjectionTarget & target, const StateView & flow, const bool use_nccl) {
     if (empty()) return;
     const Kokkos::View<rtype> th = t_host;
     gated::parallel_for("particle_injection_host_time", 1, KOKKOS_LAMBDA(const int) { th() = t_now; });
-    inject(t_host.data(), target);
+    inject(t_host.data(), target, flow, use_nccl);
 }
 
-void Injectors::inject(const rtype * t_now, const InjectionTarget & target) {
+void Injectors::weigh_by_mass_flux(const StateView & flow, const bool use_nccl) {
+    if (flux_entries.extent(0) == 0) return;
+    const uint32_t n_flux = static_cast<uint32_t>(flux_entries.extent(0));
+    const Sampler sm = sampler;
+    const auto entries = flux_entries;
+    const auto area = flux_area;
+    const auto weights = flux_weights;
+    // Each face's weight on the rank owning it, 0 on the others: the sum over the ranks is exact
+    gated::parallel_for("particle_injection_flux_weights", n_flux, KOKKOS_LAMBDA(const uint32_t k) {
+        const int32_t e = sm.local_of_entry(entries(k));
+        double inflow = 0.0;
+        if (e >= 0) {
+            const uint32_t c = sm.cell_of(static_cast<uint32_t>(e));
+            FOR_I_DIM inflow += static_cast<double>(flow(c, 1 + i)) * static_cast<double>(sm.normal_of(static_cast<uint32_t>(e), i));
+        }
+        weights(k) = inflow > 0.0 ? inflow * area(k) : 0.0;
+    });
+    if (distributed) comm::allreduce_device(weights, comm::Op::SUM, use_nccl);
+    // In the order of the entries, the same on every rank
+    const auto cumulative = cdf;
+    gated::parallel_for("particle_injection_flux_cdf", sm.n, KOKKOS_LAMBDA(const uint32_t j) {
+        const InjectorSpec & p = sm.spec[j];
+        if (!p.by_mass_flux) return;
+        double total = 0.0;
+        for (uint32_t m = 0; m < p.entry_count; m++) total += weights(p.flux_first + m);
+        double sum = 0.0;
+        for (uint32_t m = 0; m < p.entry_count; m++) {
+            sum += total > 0.0 ? weights(p.flux_first + m) : area(p.flux_first + m);
+            cumulative(p.entry_first + m) = sum;
+        }
+    });
+}
+
+void Injectors::inject(const rtype * t_now, const InjectionTarget & target, const StateView & flow, const bool use_nccl) {
     if (empty()) return;
     const uint32_t n = size();
     const uint32_t capacity = static_cast<uint32_t>(target.id.extent(0));
     if (capacity == 0) return;
+    weigh_by_mass_flux(flow, use_nccl);
     const Sampler sm = sampler;
     const auto count = injected;
     const auto frac = carry;
@@ -1132,6 +1329,7 @@ void Injectors::inject(const rtype * t_now, const InjectionTarget & target) {
     const auto initial = target.initial_aux;
     const auto props = target.props;
     const uint32_t w = target.width, n_aux = static_cast<uint32_t>(target.aux.extent(1)), first_q = target.first_quantity;
+    const uint32_t dispersion = target.dispersion;
     const bool solid = target.solid, heated = target.heated;
     const Solid sphere = target.sphere;
     const auto settle = target.at_gas;
@@ -1147,8 +1345,8 @@ void Injectors::inject(const rtype * t_now, const InjectionTarget & target) {
         const Random r = numbers_of(info, n, sm.seed, k, j);
         const uint32_t e = static_cast<uint32_t>(sm.local_of_entry(sm.entry(j, r)));
         const uint32_t s = slots(m);
-        double p[N_DIM];
-        sm.place(j, e, r, p);
+        double p[N_DIM], normal[N_DIM];
+        sm.place(j, e, r, p, normal);
         // A particle with an invalid setting (recorded for check_values) does not enter
         const double xt[4] = {p[0], p[1], N_DIM == 3 ? p[N_DIM - 1] : 0.0, t_step()};
         const InjectorSpec & spec = sm.spec[j];
@@ -1156,7 +1354,7 @@ void Injectors::inject(const rtype * t_now, const InjectionTarget & target) {
         double d = 0.0, value = 0.0;
         rtype weight = spec.weight, temperature = spec.temperature;
         if (solid) {
-            if (!sm.velocity(j, e, r, xt, v) || !sm.diameter(j, r, xt, d)) return;
+            if (!sm.velocity(j, normal, r, xt, v) || !sm.diameter(j, r, xt, d)) return;
             if (sm.given(j, setting::WEIGHT)) {
                 if (!sm.positive(j, setting::WEIGHT, xt, value)) return;
                 weight = static_cast<rtype>(value);
@@ -1179,6 +1377,10 @@ void Injectors::inject(const rtype * t_now, const InjectionTarget & target) {
             props(s, 1) = weight;
         }
         for (uint32_t q = first_q; q < w; q++) values[q] = 0.0_r;
+        if (dispersion > 0) {
+            FOR_I_DIM values[dispersion + i] = 0.0_r;
+            values[dispersion + N_DIM] = spec.dispersed ? 1.0_r : 0.0_r;
+        }
         for (uint32_t q = 0; q < n_aux; q++) aux(s, q) = initial(q);
         cells(s) = sm.cell_of(e);
         ids(s) = info(FIRST_ID) + k;
@@ -1238,6 +1440,8 @@ std::vector<std::string> Injectors::summary() const {
                 text += ", D10 " + logging::real(info.mean_diameter) + ", D32 " + logging::real(info.sauter_diameter);
             }
         }
+        if (info.dispersed) text += ", subgrid dispersion";
+        if (info.by_mass_flux) text += ", weighted by mass flux";
         for (const auto & [key, expression] : info.expressions) text += ", " + key + " = \"" + expression + "\"";
         lines.push_back(text);
     }

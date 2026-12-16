@@ -41,59 +41,42 @@ Mesh::~Mesh() {
 }
 
 void Mesh::init(const Input & input) {
-    std::string type_str = find_value_or<std::string>(input, "mesh", "type", "file");
-    set_type(find_option(MESH_TYPES, "mesh.type", type_str,
-                                input.contains("mesh") ? line_of(input.at("mesh"), "type") : size_t(0))->second);
-
+    const MeshInput m = read_mesh_input(input);
+    set_type(m.type);
     const std::vector<PeriodicPair> periodic = periodic_pairs(input);
-    const MeshTransform transform = mesh_transform(input);
     cell_order = cell_numbering_of_input(input);
     h_global_cell_id.clear();
-    if (get_type() == MeshType::FROM_FILE) {
-        this->init_file(mesh_filename(input), periodic, transform);
+    if (m.type == MeshType::FROM_FILE) {
+        this->init_file(mesh_filename(input), periodic, m.transform);
         return;
     }
-    if (get_type() == MeshType::ANNULUS) {
-        init_from_block(annulus_block(input, 0, 1), periodic);
+    if (m.type == MeshType::ANNULUS) {
+        init_from_block(annulus_block(m, 0, 1), periodic);
         return;
     }
-    uint32_t Nx = find_value_or<uint32_t>(input, "mesh", "Nx", 100);
-    uint32_t Ny = find_value_or<uint32_t>(input, "mesh", "Ny", 100);
-    rtype Lx = find_real_or(input, "mesh", "Lx", dim::length, 1.0);
-    rtype Ly = find_real_or(input, "mesh", "Ly", dim::length, 1.0);
-    const Stretching stretching = mesh_stretching(input);
+    const auto [Nx, Ny, Nz] = m.n;
+    const auto [Lx, Ly, Lz] = m.length;
     if constexpr (N_DIM == 3) {
-        const uint32_t Nz = find_value_or<uint32_t>(input, "mesh", "Nz", 100);
-        const rtype Lz = find_real_or(input, "mesh", "Lz", dim::length, 1.0);
-        if (get_type() == MeshType::CARTESIAN_TRI || get_type() == MeshType::WEDGE) {
-            throw mesh_type_dimension_error(input, type_str);
-        }
-        this->init_cart_3d(Nx, Ny, Nz, Lx, Ly, Lz, get_type(), periodic, stretching);
+        this->init_cart_3d(Nx, Ny, Nz, Lx, Ly, Lz, m.type, periodic, m.stretching);
         return;
     }
-    if (!periodic.empty() || stretching != Stretching{}) {
-        if (get_type() == MeshType::WEDGE && !periodic.empty()) {
+    if (!periodic.empty() || m.stretching != Stretching{}) {
+        if (m.type == MeshType::WEDGE && !periodic.empty()) {
             throw InputError({.key = "periodic",
                               .line = line_of(input, "periodic"),
                               .message = "the wedge mesh cannot be periodic",
                               .fix = "Remove [[periodic]], or use type = \"cartesian\"",
                               .docs = "docs/guide/meshes.md#generated-meshes"});
         }
-        if (get_type() != MeshType::CARTESIAN && get_type() != MeshType::CARTESIAN_TRI &&
-            get_type() != MeshType::WEDGE) {
-            throw mesh_type_dimension_error(input, type_str);
-        }
-        init_from_block(cartesian_2d_block(Nx, Ny, Lx, Ly, get_type(), 0, 1, stretching), periodic);
+        init_from_block(cartesian_2d_block(Nx, Ny, Lx, Ly, m.type, 0, 1, m.stretching), periodic);
         return;
     }
-    if (get_type() == MeshType::CARTESIAN) {
+    if (m.type == MeshType::CARTESIAN) {
         this->init_cart(Nx, Ny, Lx, Ly);
-    } else if (get_type() == MeshType::CARTESIAN_TRI) {
+    } else if (m.type == MeshType::CARTESIAN_TRI) {
         this->init_cart_tri(Nx, Ny, Lx, Ly);
-    } else if (get_type() == MeshType::WEDGE) {
-        this->init_wedge(Nx, Ny, Lx, Ly);
     } else {
-        throw mesh_type_dimension_error(input, type_str);
+        this->init_wedge(Nx, Ny, Lx, Ly);
     }
 }
 
@@ -280,6 +263,7 @@ FaceZone * Mesh::get_face_zone(const std::string& name) {
 
 CellType Mesh::h_cell_type(uint32_t i_cell) const {
     if constexpr (N_DIM == 3) {
+        if (!h_polyhedron(i_cell).empty()) return CellType::POLYHEDRON;
         switch (h_n_nodes_of_cell(i_cell)) {
             case 4: return CellType::TETRAHEDRON;
             case 5: return CellType::PYRAMID;
@@ -295,6 +279,21 @@ CellType Mesh::h_cell_type(uint32_t i_cell) const {
     } else {
         throw std::runtime_error("Unknown cell type.");
     }
+}
+
+void Mesh::require_no_polyhedra(const std::string & feature) const {
+    if (!has_polyhedra()) return;
+    throw std::runtime_error(feature + " does not support polyhedral cells yet, and this mesh has some; see "
+                             "docs/guide/meshes.md#polyhedral-cells for what runs on them (issue #484).");
+}
+
+uint32_t Mesh::structured_lattice(std::vector<int32_t> & position) const {
+    CellNodes cells;
+    cells.offsets.assign(h_offsets_nodes_of_cell.data(), h_offsets_nodes_of_cell.data() + n_cells + 1);
+    cells.nodes.assign(h_nodes_of_cell.data(), h_nodes_of_cell.data() + cells.offsets.back());
+    cells.polyhedron_offsets = h_polyhedron_offsets;
+    cells.polyhedron_faces = h_polyhedron_faces;
+    return ::structured_lattice(cells, n_cells, position, h_node_key);
 }
 
 uint32_t Mesh::h_n_nodes_of_cell(uint32_t i_cell) const {

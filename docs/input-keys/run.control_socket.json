@@ -1,9 +1,11 @@
 {
  "default": "true",
+ "description": "Serve `mallard ctl` on `mallard.sock` in the working directory (default `true`)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#run",
  "set_in": [],
  "type": "bool"
 }

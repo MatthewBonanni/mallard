@@ -1,9 +1,11 @@
 {
  "default": "false",
+ "description": "`true` fires again each time the condition turns true after being false; default `false` (once)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#triggers",
  "set_in": [],
  "type": "bool"
 }

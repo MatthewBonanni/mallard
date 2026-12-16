@@ -1,6 +1,9 @@
 {
+ "description": "A number, or one factor per axis; about `pivot`",
  "dims": [
-  2
+  2,
+  3
  ],
+ "docs": "docs/input.md#regions",
  "set_in": []
 }

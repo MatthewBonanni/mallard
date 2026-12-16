@@ -13,6 +13,7 @@
 #include <Kokkos_Core.hpp>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -22,8 +23,10 @@
 #include <limits>
 #include <memory>
 #include <set>
+#include <sstream>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "test_fixtures.h"
@@ -164,6 +167,15 @@ TEST(TENOTest, StripsOneCellThickConvergeAtDesignOrder) {
     }
 }
 
+TEST(TENOTest, LargeStencilFactorsFindFullRankStencilsOnQuadsAtDesignOrder) {
+    // From 3 N_r to 3.5 N_r entries every size splits a lattice shell (#1683)
+    for (int order : {3, 4}) {
+        const double coarse = reconstruction_error("cartesian", 16, order, "stencil_factor = 3\n", 0.25);
+        const double fine = reconstruction_error("cartesian", 32, order, "stencil_factor = 3\n", 0.25);
+        EXPECT_GT(std::log2(coarse / fine), order - 0.2) << "order " << order;
+    }
+}
+
 TEST(TENOTest, EigenvectorsAreInverse) {
     const rtype W[N_CONSERVATIVE] = {1.3_r, 0.4_r, -0.7_r, 2.1_r};
     const rtype n[N_DIM] = {0.6_r, -0.8_r};
@@ -293,12 +305,14 @@ TEST(TENOTest, CellsWhoseFaceValuesFallBackToTheMeanHaveNoPolynomial) {
     }
     Kokkos::deep_copy(W, h_W);
     auto teno = make_teno(mesh, bd, 5, "troubled_threshold = 1e9\nbound_preserving = false\n");
-    teno->polynomials = Kokkos::View<rtype **[2][N_CONSERVATIVE]>("polynomials", (mesh->n_cells + 1) / 2, teno->n_dof_large);
     const uint8_t n_quad = teno->n_face_quadrature_points();
+    teno->face_point_gradients = {decltype(teno->face_point_gradients.values)("point_gradients", mesh->n_faces,
+                                                                    FacePointGradients::n_slots(n_quad)),
+                             euler.R, euler.gamma};
     Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", mesh->n_faces, n_quad);
     teno->calc_face_values(W, face_W);
     auto h_face_W = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W);
-    auto h_p = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->polynomials);
+    auto h_p = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->face_point_gradients.values);
     uint32_t n_mean = 0;
     for (uint32_t c = 0; c < mesh->n_cells; c++) {
         bool mean = true;
@@ -310,9 +324,200 @@ TEST(TENOTest, CellsWhoseFaceValuesFallBackToTheMeanHaveNoPolynomial) {
             }
         }
         n_mean += mean;
-        EXPECT_EQ(std::isnan(h_p(c / 2, 0, c % 2, 0)), mean) << "cell " << c;
+        for (uint32_t k = mesh->h_offsets_faces_of_cell(c); k < mesh->h_offsets_faces_of_cell(c + 1); k++) {
+            const uint32_t f = mesh->h_faces_of_cell(k);
+            const uint8_t side = mesh->h_cells_of_face(f, 0) == int32_t(c) ? 0 : 1;
+            EXPECT_EQ(std::isnan(h_p(f, 0, side, 0)), mean) << "cell " << c << ", face " << f;
+        }
     }
     EXPECT_GT(n_mean, 0u);
+}
+
+namespace {
+
+Kokkos::View<rtype *[N_CONSERVATIVE]> cell_states(const Mesh & mesh, Field field) {
+    auto avg = cell_averages(mesh, field);
+    Euler euler = Euler::from_reference(GAMMA, 1.0, 1.0, 1.0);
+    Kokkos::View<rtype *[N_CONSERVATIVE]> W("W", mesh.n_cells);
+    auto h_W = Kokkos::create_mirror_view(W);
+    for (uint32_t c = 0; c < mesh.n_cells; c++) {
+        rtype U[N_CONSERVATIVE], Wc[N_CONSERVATIVE];
+        FOR_I_CONSERVATIVE U[i] = avg(c, i);
+        euler.compute_W_from_conservatives(Wc, U);
+        FOR_I_CONSERVATIVE h_W(c, i) = Wc[i];
+    }
+    Kokkos::deep_copy(W, h_W);
+    return W;
+}
+
+/** @brief Output point values (point_values with troubled cells) at m offsets per cell of every cell, from W(c). */
+Kokkos::View<rtype *[N_CONSERVATIVE]>::host_mirror_type
+output_points(TENO & teno, Kokkos::View<rtype *[N_CONSERVATIVE]> W, const std::vector<std::array<rtype, N_DIM>> & offsets,
+              uint32_t m) {
+    const uint32_t n_cells = static_cast<uint32_t>(W.extent(0));
+    Kokkos::View<uint32_t *> cells("cells", n_cells);
+    Kokkos::View<rtype *[N_DIM]> off("offsets", offsets.size());
+    Kokkos::View<rtype *[N_CONSERVATIVE]> out("out", offsets.size());
+    auto h_cells = Kokkos::create_mirror_view(cells);
+    auto h_off = Kokkos::create_mirror_view(off);
+    auto h_out = Kokkos::create_mirror_view(out);
+    auto h_W = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), W);
+    for (uint32_t c = 0; c < n_cells; c++) h_cells(c) = c;
+    for (size_t p = 0; p < offsets.size(); p++) {
+        FOR_I_DIM h_off(p, i) = offsets[p][i];
+        FOR_I_CONSERVATIVE h_out(p, i) = h_W(p / m, i);
+    }
+    Kokkos::deep_copy(cells, h_cells);
+    Kokkos::deep_copy(off, h_off);
+    Kokkos::deep_copy(out, h_out);
+    teno.point_values(W, cells, off, out, true, false);
+    return Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), out);
+}
+
+/** @brief A 5 x 5 grid of offsets in each cell, between its centroid and its nodes. */
+std::vector<std::array<rtype, N_DIM>> grid_offsets(const Mesh & mesh, uint32_t & m) {
+    std::vector<std::array<rtype, N_DIM>> out;
+    m = 25;
+    for (uint32_t c = 0; c < mesh.n_cells; c++) {
+        const rtype h = std::sqrt(mesh.h_cell_volume(c));
+        for (int a = 0; a < 5; a++) {
+            for (int b = 0; b < 5; b++) out.push_back({0.2_r * rtype(a - 2) * h, 0.2_r * rtype(b - 2) * h});
+        }
+    }
+    return out;
+}
+
+// Density 1 left of x = 0.5 and 0.5 right of it, times a smooth wave in y; uniform velocity and pressure
+void step_conservatives(double x, double y, double * U) {
+    const double rho = (x < 0.5 ? 1.0 : 0.5) * (1.0 + 0.2 * std::cos(2.0 * M_PI * y));
+    const double u = 0.1, p = 1.0;
+    U[0] = rho;
+    U[1] = rho * u;
+    U[2] = 0.0;
+    U[3] = p / (double(GAMMA) - 1.0) + 0.5 * rho * u * u;
+}
+
+} // namespace
+
+TEST(TENOOutputPoints, TroubledCellsWhoseCentralPolynomialPassesTheCutoffTakeIt) {
+    // A smooth field that a low threshold flags troubled everywhere: the adaptive cutoff is then about
+    // 1e-9, which the central polynomial passes in every variable, as it does in the flux
+    auto mesh = make_mesh("cartesian_tri", 10, 10);
+    BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+    auto W = cell_states(*mesh, smooth_conservatives);
+    uint32_t m = 0;
+    const auto offsets = grid_offsets(*mesh, m);
+    auto troubled = make_teno(mesh, bd, 5, "troubled_threshold = 1e-9\nbound_preserving = false\n");
+    auto smooth = make_teno(mesh, bd, 5, "troubled_threshold = 1e9\nbound_preserving = false\n");
+    const auto got = output_points(*troubled, W, offsets, m);
+    const auto central = output_points(*smooth, W, offsets, m);
+    auto h_W = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), W);
+    uint32_t n_curved = 0;
+    for (size_t p = 0; p < offsets.size(); p++) {
+        FOR_I_CONSERVATIVE EXPECT_EQ(got(p, i), central(p, i)) << "point " << p << ", variable " << int(i);
+        n_curved += got(p, 0) != h_W(p / m, 0);
+    }
+    EXPECT_GT(n_curved, offsets.size() / 2);
+}
+
+TEST(TENOOutputPoints, TroubledCellsAtADiscontinuityTakeTheFluxsSectorsNotTheCentralPolynomial) {
+    // Without characteristic variables the flux's choice is the same on every face of a cell (outside
+    // order 4), so the output polynomial at the face points is the flux's face values: in cells next to
+    // the step the mean of the sectors that pass the cutoff, far from the central polynomial
+    auto mesh = make_mesh("cartesian", 16, 16);
+    BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+    auto W = cell_states(*mesh, step_conservatives);
+    const std::string options = "characteristic = false\nbound_preserving = false\n";
+    auto teno = make_teno(mesh, bd, 5, options);
+    auto smooth = make_teno(mesh, bd, 5, options + "troubled_threshold = 1e9\n");
+    const uint8_t n_quad = teno->n_face_quadrature_points();
+    Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", mesh->n_faces, n_quad);
+    teno->calc_face_values(W, face_W);
+    auto h_face_W = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W);
+    auto sigma = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->troubled);
+    auto h_qp = teno->quadrature_face.h_points;
+
+    // The face points of every cell, 4 faces of n_quad each
+    const uint32_t m = 4u * n_quad;
+    std::vector<std::array<rtype, N_DIM>> offsets;
+    std::vector<std::array<uint32_t, 3>> at;  // face, q, side
+    for (uint32_t c = 0; c < mesh->n_cells; c++) {
+        for (uint32_t k = mesh->h_offsets_faces_of_cell(c); k < mesh->h_offsets_faces_of_cell(c + 1); k++) {
+            const uint32_t f = mesh->h_faces_of_cell(k);
+            const uint32_t a = mesh->h_node_of_face(f, 0), b = mesh->h_node_of_face(f, 1);
+            for (uint8_t q = 0; q < n_quad; q++) {
+                const rtype s = 0.5_r * h_qp(q, 0);
+                std::array<rtype, N_DIM> x;
+                FOR_I_DIM x[i] = mesh->h_face_coords(f, i) + s * (mesh->h_node_coords(b, i) - mesh->h_node_coords(a, i)) -
+                                 mesh->h_cell_coords(c, i);
+                offsets.push_back(x);
+                at.push_back({f, q, mesh->h_cells_of_face(f, 0) == int32_t(c) ? 0u : 1u});
+            }
+        }
+    }
+    ASSERT_EQ(offsets.size(), size_t(mesh->n_cells) * m);
+    const auto got = output_points(*teno, W, offsets, m);
+    const auto central = output_points(*smooth, W, offsets, m);
+    uint32_t n_troubled = 0, n_sectors = 0;
+    for (uint32_t c = 0; c < mesh->n_cells; c++) {
+        if (sigma(c) < teno->sigma_threshold) continue;
+        n_troubled++;
+        double off_central = 0.0;
+        for (uint32_t p = c * m; p < (c + 1) * m; p++) {
+            const auto [f, q, side] = at[p];
+            FOR_I_CONSERVATIVE EXPECT_NEAR(got(p, i), h_face_W(f, q, side, i), roundoff(1e-12)) << "cell " << c << ", variable " << int(i);
+            off_central = std::max(off_central, std::abs(double(got(p, 0)) - double(central(p, 0))));
+        }
+        n_sectors += off_central > 1e-3;
+    }
+    EXPECT_GT(n_troubled, 0u);
+    EXPECT_GT(n_sectors, 0u);
+}
+
+TEST(TENOOutputPoints, BoundPreservingKeepsTroubledCellsPointsWithinTheFluxsBounds) {
+    // The flux scales the deviation from the mean so that density and pressure stay within those of the
+    // cell and its face neighbors, widened by BOUND_SLACK; output scales it by the values at its points
+    auto mesh = make_mesh("cartesian", 16, 16);
+    BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+    auto W = cell_states(*mesh, step_conservatives);
+    auto teno = make_teno(mesh, bd, 5, "bound_preserving = true\n");
+    Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", mesh->n_faces, teno->n_face_quadrature_points());
+    teno->calc_face_values(W, face_W);
+    auto sigma = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->troubled);
+    uint32_t m = 0;
+    const auto offsets = grid_offsets(*mesh, m);
+    const auto got = output_points(*teno, W, offsets, m);
+    auto h_W = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), W);
+    constexpr uint8_t P = N_DIM + 1;
+    uint32_t n_troubled = 0, n_curved = 0;
+    for (uint32_t c = 0; c < mesh->n_cells; c++) {
+        if (sigma(c) < teno->sigma_threshold) continue;
+        n_troubled++;
+        double lo[2] = {double(h_W(c, 0)), double(h_W(c, P))}, hi[2] = {lo[0], lo[1]};
+        for (uint32_t k = mesh->h_offsets_faces_of_cell(c); k < mesh->h_offsets_faces_of_cell(c + 1); k++) {
+            const uint32_t f = mesh->h_faces_of_cell(k);
+            const int32_t nb = mesh->h_cells_of_face(f, 0) == int32_t(c) ? mesh->h_cells_of_face(f, 1) : mesh->h_cells_of_face(f, 0);
+            if (nb < 0) continue;
+            for (uint8_t v = 0; v < 2; v++) {
+                lo[v] = std::min(lo[v], double(h_W(nb, v == 0 ? 0 : P)));
+                hi[v] = std::max(hi[v], double(h_W(nb, v == 0 ? 0 : P)));
+            }
+        }
+        for (uint8_t v = 0; v < 2; v++) {
+            const double slack = double(teno::BOUND_SLACK) * std::abs(double(h_W(c, v == 0 ? 0 : P)));
+            lo[v] -= slack + roundoff(1e-14);
+            hi[v] += slack + roundoff(1e-14);
+        }
+        for (uint32_t p = c * m; p < (c + 1) * m; p++) {
+            EXPECT_GE(got(p, 0), lo[0]) << "cell " << c;
+            EXPECT_LE(got(p, 0), hi[0]) << "cell " << c;
+            EXPECT_GE(got(p, P), lo[1]) << "cell " << c;
+            EXPECT_LE(got(p, P), hi[1]) << "cell " << c;
+            n_curved += got(p, 0) != h_W(c, 0);
+        }
+    }
+    EXPECT_GT(n_troubled, 0u);
+    EXPECT_GT(n_curved, 0u);
 }
 
 TEST(TENOTest, ConditionLimitIsEnforced) {
@@ -839,6 +1044,35 @@ TEST(TENOTest, TablesDoNotDependOnTheBatchOrOnWhetherTheDeviceOrTheHostSetsThemU
     }
 }
 
+TEST(TENOTest, TheSearchAloneFindsTheGatherDepthOfTheFullSetup) {
+    // Triangles with walls, and a periodic square whose searches meet its cells again in other periods;
+    // at order 3 the sector stencils' search goes deeper than the central one's
+    auto square = std::make_shared<Mesh>();
+    square->init(parse_toml("[mesh]\ntype = \"cartesian\"\nNx = 5\nNy = 5\nLx = 1.0\nLy = 1.0\n"
+                            "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"));
+    square->copy_host_to_device();
+    for (const auto & mesh : {make_mesh("cartesian_tri", 12, 10), square}) {
+        BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+        for (const int order : {3, 6}) {
+            for (const bool sectors : {true, false}) {
+                TENO full;
+                full.set_mesh(mesh);
+                full.set_boundaries(bd);
+                full.sector_stencils = sectors;
+                const Input input = parse_toml("type = \"TENO\"\norder = " + std::to_string(order) + "\n");
+                full.init(input);
+                TENO search;
+                search.set_mesh(mesh);
+                search.set_boundaries(bd);
+                search.sector_stencils = sectors;
+                search.find_gather_depth(input);
+                EXPECT_EQ(search.gather_depth, full.gather_depth)
+                    << mesh->n_cells << " cells, order " << order << (sectors ? "" : ", central stencils alone");
+            }
+        }
+    }
+}
+
 TEST(TENOTest, CentralStencilsAloneAreTheFullSetupsBitForBit) {
     // Output of states read from files sets up only what cell_gradients and point_values read: scale,
     // basis means, and the central stencils' sizes, slices, cells, images and pseudo-inverses. With
@@ -1239,11 +1473,11 @@ class TENOLattice : public ::testing::TestWithParam<LatticeCase> {};
 
 TEST_P(TENOLattice, LongWavesOfTheLinearizedSchemeGrowAtTheRecordedRate) {
     // Largest real part of the Bloch symbol of the scheme linearized at rest
-    // (HLLC), over wavevectors up to 0.12 cycles per block. Orders 3 and 5 are
-    // neutral to the noise of the finite differences. Order 4 is a known
-    // failure on triangles (#1136): with the default 18-entry stencils the
-    // Riemann solver's jump term feeds long acoustic waves. A fix brings its
-    // rates under the bound of orders 3 and 5; then give order 4 that bound
+    // (HLLC), over wavevectors up to 0.12 cycles per block: neutral to the
+    // noise of the finite differences. Unweighted, the order-4 fits of the
+    // default 18-entry stencils fed long acoustic waves through the Riemann
+    // solver's jump term, at 1.2e-5 (cartesian_tri) and 9.4e-7 (crossed
+    // squares) sound speeds over the block size (#1136)
     if (sizeof(rtype) == sizeof(float)) {
         GTEST_SKIP() << "finite differences of the right-hand side need double precision";
     }
@@ -1261,7 +1495,101 @@ TEST_P(TENOLattice, LongWavesOfTheLinearizedSchemeGrowAtTheRecordedRate) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Triangles, TENOLattice,
-                         ::testing::Values(LatticeCase{"cartesian_tri", 3, -1.0, 1e-7}, LatticeCase{"cartesian_tri", 4, 1.0e-5, 1.5e-5},
+                         ::testing::Values(LatticeCase{"cartesian_tri", 3, -1.0, 1e-7}, LatticeCase{"cartesian_tri", 4, -1.0, 1e-7},
                                            LatticeCase{"cartesian_tri", 5, -1.0, 1e-7}, LatticeCase{"crossed_squares", 3, -1.0, 1e-7},
-                                           LatticeCase{"crossed_squares", 4, 0.8e-6, 1.3e-6},
+                                           LatticeCase{"crossed_squares", 4, -1.0, 1e-7},
                                            LatticeCase{"crossed_squares", 5, -1.0, 1e-7}));
+
+namespace {
+
+const std::string EULER_AT_UNIT_SCALES =
+    "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n[output]\ncheck_interval = 1000000\n";
+
+/** @brief The [mesh] table of a box of #975's small reproducer: stretched along x by stretching = [2, 0]. */
+std::string stretched_box(const uint32_t nx, const uint32_t ny) {
+    return "[mesh]\ntype = \"cartesian\"\nNx = " + std::to_string(nx) + "\nNy = " + std::to_string(ny) +
+           "\nLx = 1.0\nLy = 0.1\nstretching = [2.0, 0.0]\n";
+}
+
+/**
+ * @brief The largest speed, and the largest |rho - rho_0| over the cells,
+ *        after a run of the input.
+ */
+std::pair<double, double> speed_and_density_change(const std::string & input) {
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(input));
+    solver.copy_device_to_host();
+    std::vector<double> rho0(solver.get_mesh()->n_cells);
+    for (uint32_t c = 0; c < rho0.size(); c++) rho0[c] = double(solver.h_conservatives(c, 0));
+    solver.run();
+    solver.copy_device_to_host();
+    double speed = 0.0, change = 0.0;
+    for (uint32_t c = 0; c < rho0.size(); c++) {
+        const double rho = double(solver.h_conservatives(c, 0));
+        double m2 = 0.0;
+        FOR_I_DIM m2 += std::pow(double(solver.h_conservatives(c, 1 + i)), 2);
+        speed = std::max(speed, std::sqrt(m2) / rho);
+        change = std::max(change, std::abs(rho - rho0[c]));
+    }
+    return {speed, change};
+}
+
+} // namespace
+
+TEST(TENOBalancedReach, SoundAlongAStretchedBoxDoesNotGrowAtOrderFour) {
+    // Von Neumann analysis of #975's small reproducer: the Bloch symbol of the
+    // scheme linearized at rest on a column of 48 x 8 cells of aspect ratio
+    // 0.2 to 2.6, periodic in both directions (sound speeds over the mean
+    // spacing along x). Ranked by physical distance, the central stencils of
+    // the cells of aspect ratio 1.5 to 2.5 reached one layer along x on one
+    // side, and a sound wave along x grew at 0.055
+    if (sizeof(rtype) == sizeof(float)) {
+        GTEST_SKIP() << "finite differences of the right-hand side need double precision";
+    }
+    const uint32_t nx = 48, ny = 8;
+    LatticeJacobian jacobian = lattice_jacobian(stretched_box(nx, ny), {1.0, 0.1}, {1u, ny}, 4);
+    jacobian.h = 1.0 / double(nx);
+    const double rate = jacobian.rate({0.0, 0.0}, 1e6);
+    std::cout << "largest growth rate " << rate << " sound speeds over the mean spacing" << std::endl;
+    EXPECT_LT(rate, 1e-7);
+}
+
+TEST(TENOBalancedReach, OutgoingSoundOnAnOGridDecaysAtOrderFour) {
+    // #975: a pressure pulse in a gas at rest around a cylinder (an annulus of
+    // 64 x 20 quads, aspect ratio 2 at the wall, a far field at r = 2.5). The
+    // wall cells' stencils reached one layer outward, and a wall mode grew
+    // from round-off to a largest speed of 0.54 at t = 6; now the pulse leaves
+    std::ostringstream in;
+    in << "[run]\nt_stop = 6.0\ncfl = 0.8\n"
+       << "[mesh]\ntype = \"annulus\"\nNtheta = 64\nNr = 20\nr_inner = 0.5\nr_outer = 2.5\n"
+       << "[initialize]\ntype = \"analytical\"\nrho = \"1.0\"\nu = [\"0.0\", \"0.0\"]\n"
+       << "p = \"1 / 1.4 * (1 + 1e-3 * exp(-((x - 1.0)^2 + y^2) / 0.05))\"\n"
+       << "[[boundaries]]\nname = \"inner\"\ntype = \"symmetry\"\n"
+       << "[[boundaries]]\nname = \"outer\"\ntype = \"farfield\"\nu = [0.0, 0.0]\np = 0.7142857142857143\nT = 0.7142857142857143\n"
+       << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"SSPRK3\"\n"
+       << "[numerics.face_reconstruction]\ntype = \"TENO\"\norder = 4\n" << EULER_AT_UNIT_SCALES;
+    const double speed = speed_and_density_change(in.str()).first;
+    std::cout << "largest speed at t = 6: " << speed << std::endl;
+    EXPECT_LT(speed, 1e-5);
+}
+
+TEST(TENOBalancedReach, SolidBodyRotationStaysSteadyAtOrderFour) {
+    // #1913: a gas in solid-body rotation (Omega = 0.2) between symmetry walls
+    // on an annulus of 32 x 10 quads. A grid-scale mode of the inner wall cells
+    // grew at 4.5 per unit time from round-off, and by t = 30 the density had
+    // changed by 0.10 and the largest speed reached 0.52; now the density
+    // changes by 6e-4
+    std::ostringstream in;
+    in << "[run]\nn_steps = 1200\ndt = 0.025\n"
+       << "[mesh]\ntype = \"annulus\"\nNtheta = 32\nNr = 10\nr_inner = 0.2\nr_outer = 1.0\n"
+       << "[initialize]\ntype = \"analytical\"\nrho = \"1.0\"\nu = [\"-0.2 * y\", \"0.2 * x\"]\n"
+       << "p = \"1 / 1.4 + 0.02 * (x^2 + y^2)\"\n"
+       << "[[boundaries]]\nname = \"inner\"\ntype = \"symmetry\"\n[[boundaries]]\nname = \"outer\"\ntype = \"symmetry\"\n"
+       << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"RK4\"\n"
+       << "[numerics.face_reconstruction]\ntype = \"TENO\"\norder = 4\n" << EULER_AT_UNIT_SCALES;
+    const auto [speed, change] = speed_and_density_change(in.str());
+    std::cout << "largest speed " << speed << ", largest density change " << change << " at t = 30" << std::endl;
+    EXPECT_LT(change, 1e-2);
+    EXPECT_LT(speed, 0.2);
+}

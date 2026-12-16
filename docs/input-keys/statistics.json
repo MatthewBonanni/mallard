@@ -1,8 +1,11 @@
 {
+ "description": "Running time averages and covariances per cell, output as `MEAN_<A>` and `COV_<A>_<B>` and carried by restart files ([guide](docs/guide/statistics.md#time-averages-statistics)).",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#statistics",
+ "form": "table",
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
   "examples/channel_les/input.toml",
@@ -14,6 +17,7 @@
   "examples/channel_wmles/tl_m3.0.toml",
   "examples/flame_turbulence/input.toml",
   "examples/forced_isotropic_turbulence/input.toml",
+  "examples/methane_spray/input.toml",
   "examples/turbulent_inflow_duct/input.toml",
   "tools/dev/catalog_inputs/2d/mesh_file.toml",
   "tools/dev/catalog_inputs/2d/statistics.toml"

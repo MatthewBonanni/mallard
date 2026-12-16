@@ -264,6 +264,11 @@ comparisons 25-100 ms and the host's matching 0.1-0.25 s; the rest of the packin
 as without sharing. Packing times vary by up to 3 s from run to run with the host's load (one box run at
 order 5 took 3.2 s; the table gives the repeat).
 
+The comparisons with shapes of earlier batches read those shapes' tables from the host's store, copied to
+the device for the batch that names them: a device copy of every shape's table, kept while packing, held a
+second copy of every pseudo-inverse on meshes with a stencil shape per cell, which raised the setup's peak
+device memory by up to 8% on 750,000 jittered tetrahedra (#1155).
+
 ### 5. Reacting mixtures (#257)
 
 The reacting Volvo LES cost about 24 times air per cell and step. The performance set's `flame_3d`
@@ -642,8 +647,8 @@ false`) are copied into a pinned array per record slot on rank 0, with a bit in 
 the file from it as it takes the record.
 
 Probes written every few steps or by time, and the samples of time-averaged probes, are evaluated in the graph
-as well, except those of surfaces or curves of the solution that are clipped, made of more than one
-piece or cut from two conditions, or lie on a mesh with curved cells (below). A kernel sets one flag per probe and one for any; under the latter the
+as well, except those of surfaces or curves of the solution on a mesh with curved cells, clipped by implicit
+shapes or with a piece not cut from one condition alone (below). A kernel sets one flag per probe and one for any; under the latter the
 derived fields the due probes read are updated (the cell states, transport and gradients, as the host's
 `write_probes` updates them), and under each probe's flag its samples are evaluated and copied into a pinned
 array per record slot; the columns of `[statistics]` means, covariances and phase averages are copied there
@@ -669,11 +674,17 @@ cells the host would read levels in (`region::CrossedLevels`), and their values 
 with the cells' levels into the record slot (with the same capacity and `PROBES` stop). The host extracts the
 elements from those levels as it takes the record, with the code it runs on the levels it selects itself, so the
 samples, their order and weights are its own bit for bit, and each sample takes its cell's staged values.
-Probes of fluxes through it, of point values or of gradients need values at each quadrature point. When the
-surface is cut from one condition alone (`region::single_level`: one piece, unclipped, on straight cells), the
-device cuts each crossed cell's level on its simplices as the host does (`region::cut::level_cut`, the host's
-double arithmetic in its order, without contraction, and an exact angular order instead of `atan2`; the host's
-`order_about` uses the same), counts the points per cell, scans their offsets and fills them into arrays of twice
+Probes of fluxes through it, of point values or of gradients need values at each quadrature point. When each
+piece of the surface is cut from the level of one condition alone and clipped by shapes without implicit
+ones, conditions, whole cells or booleans of them, on straight cells (`region::cuts_on_device`), the device cuts
+each crossed cell's levels on its simplices as the host does (`region::cut::piece_cut`, the host's double
+arithmetic in its order, without contraction, and an exact angular order instead of `atan2`; the host's
+`order_about` uses the same): the level's zero set, clipped by each
+region's level at the roots along the polygon's edges (the host's regula falsi, on polygons of at most 16
+vertices; a cell whose polygons outgrow them stops the device with `PROBES` and is left to the host), normals
+reversed for flipped pieces. Implicit shapes stay with the host, since the device's `exp` or `sin` may round
+differently from the host's. It counts the points per piece and cell, scans their offsets piece by piece, the
+host's order, and fills them into arrays of twice
 the points at the stage, and at least the surface's points per crossed cell over the ranks times the cells staged
 (at least 256; more stop the device with `PROBES` as above), samples them as
 `Samples::in_cells` would, and stages their values with the levels. The host cuts the staged levels again at
@@ -850,6 +861,12 @@ periodic boxes of $16^3$ hexahedra and $10^3 \times 6$ Kuhn tetrahedra), and the
     | TENO5, tetrahedra | 2.06 kB | 1.12 kB | 12.4M / 14.5M |
     | TENO6, tetrahedra | 3.07 kB | 1.32 kB | 10.1M / 13.0M |
 
+    Remeasured for 0.11.0 on the A100 (`mallard check --memory a100-80 --steps 1`, $16^3$ hexahedra, periodic,
+    Euler density wave), after the quarter-capacity troubled scratch (#978) and the shared face weights (#1354):
+    630 B / 22.5M at TENO3, 845 B / 20.7M at TENO4, 1.05 kB / 13.7M at TENO5 and 1.50 kB / 12.3M at TENO6. The
+    setup's peak now sets the limit (5.70 kB per cell at TENO5). General mixed meshes fit 12.15M hexahedra and
+    12.23M tetrahedra at TENO5.
+
     The smooth pass reads fewer distinct rows: the $96^3$ Taylor-Green vortex of `teno5_3d` on one A100 runs at
     8.20M cells/s against 8.08M at order 5, and 3.83M against 3.60M at order 6. Results change once at round-off
     against per-cell rows: restart files after 5 steps of a blast on $16^3$ hexahedra and tetrahedra differ by at
@@ -965,6 +982,28 @@ Nsight Systems over the 100 steps: `SmoothTeamPass` 8.33 s / 8.23 s (Taylor-Gree
 (tetrahedra), and `TroubledSelectTeamPass` 6.40 s / 3.53 s in the explosion, whose threads (one per face and
 variable) each read the stored points of their face again for every point. A first version that read the nodes
 through the mesh's offsets per point was 4-10% slower than `main`.
+
+#### Stages and face buffers after the node lists (#552)
+
+GPU builds free the mesh's node lists (node coordinates, the cells' and faces' node lists, the zones' face lists)
+once the setup is done, but the stages, the face states and fluxes and `last_good` were allocated before the
+initial solution, the last reader of those lists on the device. The setup's peak was then the steady state plus the
+node lists (137 bytes per hexahedron of a box), and it set the limit of `mallard check --memory`. The setup now
+frees the lists right after the initial solution and allocates the stages and buffers after them, so the steady
+state sets it. Nothing reads those buffers before the steps; results are bitwise unchanged. A host build sizing a
+GPU leaves the lists out of the open phase of its setup as it did of the steady state.
+
+`mallard check --memory a100-80 --steps 1` (CPU, 2 Threads), 3D TENO5 viscous Taylor-Green vortex as in
+`teno5_3d` unless stated; bytes per cell of the binding snapshot, and the cells that fit:
+
+| case | `main` (setup's peak) | change (steady state) | cells |
+|---|---|---|---|
+| $32^3$ hexahedra | 5.44 kB / 14,451,818 | 5.30 kB / 14,825,688 | +2.6% |
+| $32^3$ hexahedra, TENO3 | 3.72 kB / 21,129,654 | 3.58 kB / 21,935,817 | +3.8% |
+| $16^3 \times 6$ tetrahedra | 5.68 kB / 13,845,502 | 5.61 kB / 14,010,795 | +1.2% |
+| $32^3$ hexahedra, LES (Sigma) with statistics | 5.56 kB / 14,139,899 | 5.42 kB / 14,497,688 | +2.5% |
+| propane flame (`flame_3d` at $48 \times 24^2$), MUSCL | 3.83 kB / 20,248,291 | 3.70 kB / 20,948,656 | +3.5% |
+| 2D TENO5 Euler (`teno5_2d` at $256^2$) | 2.43 kB / 32,630,618 | 2.32 kB / 34,094,663 | +4.5% |
 
 ### 16. Cost of bitwise reproducibility (#429)
 
@@ -1237,6 +1276,39 @@ The $96^3$ box at TENO3 on 8 OpenMP threads packs in 4.8 s instead of 11.4 s. Re
 the base on the A100, on OpenMP (orders 3, 5 and 6; hexahedra, tetrahedra and prisms) and on 1, 2 and 3 ranks, and
 the tables in the caches the A100 and OpenMP write are the same bytes. What remains: the decode's search of
 every layer (#1178), the per-cell geometry (#1166) and the keys (#1167).
+
+### 21. Step graph captures out of the throughput; lock arrays copied after a failed capture only
+
+The capture of a step graph is a one-time cost, made in the second time step (the first runs kernel by kernel),
+that time stepping used to count: over the 100 steps of the performance set it was 1 to 2 ms per step, 40% of
+`air_3d`'s step at main. Time stepping, and so every throughput and wall time per step reported, now leaves it out,
+and the end record gives it as `wall_capture`.
+
+That cost had grown. Without relocatable device code every translation unit holds its own copy of the pointers
+to desul's lock arrays, which Kokkos sets at the unit's first kernel launch with a copy on the legacy stream;
+made inside a stream capture, that copy invalidates it (`lock_arrays.h`). Every capture used to copy them to
+every unit first. Under CUDA's lazy loading (the default since CUDA 12.2) a copy to a unit's symbols loads all
+of its device code, so the first capture loaded the code of every source file, also of features a run does not
+use: at main, `air_3d` (MUSCL) spent 160 ms there, `cell_chemistry` 59 ms, `region_motion` 51 ms, `teno`
+13 ms and 50 smaller units, as those units grew (fat binaries 45.5 MB at 0.10.0, 69.6 MB at main). Counted as
+time stepping, it made `air_3d` and `sphere_3d` look 13 to 14% slower than at 0.10.0, while their steps are
+faster. The capture now runs first, and only a capture that fails (on any rank) copies every unit's lock arrays
+and is tried again: the units whose kernels a step graph captures have launched them in the first steps, except
+kernels only in conditional bodies none of those steps took.
+
+One A100 (CUDA 13.5), 0.10.0 and main with the capture timed alike: throughput over time stepping, best of 6
+runs in 3 interleaved rounds, and the capture (`wall_capture`, median of 2 runs):
+
+| one A100 | throughput 0.10.0 | main | this change | capture 0.10.0 | main | this change |
+|---|---:|---:|---:|---:|---:|---:|
+| `air_3d` | 52.8M | 56.6M | 56.5M | 60 ms | 166 ms | 0.6 ms |
+| `sphere_3d` | 24.3M | 24.6M | 24.5M | 67 ms | 174 ms | 0.6 ms |
+| `teno5_3d` | 6.07M | 8.64M | 8.64M | 49 ms | 170 ms | 2.4 ms |
+| `flame_3d` | 6.73M | 6.84M | 6.84M | 45 ms | 111 ms | 1.4 ms |
+
+Results are bitwise those of main (snapshots after 100 steps of `air_3d`, `sphere_3d`, `teno5_3d` and
+`flame_3d`). `StepQueueTest.ACaptureThatAUnitsFirstKernelLaunchFailsIsTriedAgain` makes the first capture fail
+as such a launch does; `StepQueueTest.TheStepGraphsCaptureIsLeftOutOfTimeStepping` makes it a second slower.
 
 ## Scaling (one node)
 

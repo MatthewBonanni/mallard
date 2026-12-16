@@ -1,7 +1,9 @@
 {
+ "description": "Time spectra of the samples or reductions (table below); default none",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#probes",
  "set_in": []
 }

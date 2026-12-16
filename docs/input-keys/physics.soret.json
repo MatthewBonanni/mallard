@@ -1,9 +1,11 @@
 {
  "default": "false",
+ "description": "(`mixture_averaged`) `true` adds thermal diffusion (the Soret effect) with Cantera's mixture-averaged thermal diffusion coefficients, as Cantera's `soret_enabled` (default `false`); output `DT_<species>`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#physics",
  "set_in": [],
  "type": "bool"
 }

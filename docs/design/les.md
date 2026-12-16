@@ -1,8 +1,7 @@
 # Large-eddy simulation
 
-Status: implemented, [stages](#9-stages) 1 to 5 and 7; stage 6 (reacting
-validation, #197) is open. Recommendations are marked **Decision**; the
-alternatives considered are listed with each.
+Status: implemented; the reacting validation (#197) is open. Recommendations
+are marked **Decision**; the alternatives considered are listed with each.
 
 Mallard resolves every scale it computes today (DNS of flames, detonations,
 Taylor-Green and isotropic turbulence). This document adds large-eddy
@@ -52,7 +51,7 @@ closure for the filtered reaction rates.
 | 1 | Favre-filtered equations closed by an eddy viscosity mu_t, with `lambda_t = cp mu_t / Pr_t` and `rho D_t = mu_t / Sc_t`; mu_t added to the molecular coefficients | Mixed or scale-similarity models; separate SGS flux kernels | Shares the viscous fluxes, boundary treatment, time step and transport infrastructure; the standard closure of compressible LES (Vreman et al. 1995; Garnier et al. 2009) |
 | 2 | **Sigma model** (Nicoud et al. 2011) as the primary eddy viscosity; WALE, Vreman and Smagorinsky also available | WALE, Vreman, dynamic Smagorinsky as primary | Local, no test filter, positive; vanishes in pure shear, solid rotation, two-component and axisymmetric/isotropic expansion; cubic near walls; insensitive to the one-dimensional dilatation of flames |
 | 3 | Dynamic Smagorinsky deferred | Germano-Lilly with local averaging | Needs a test filter and averaging on unstructured mixed meshes (section 2.5); Sigma gets near-wall and laminar behavior without it |
-| 4 | Filter width `Delta = V^(1/d)` (d = 2 or 3) of each cell, independent of the reconstruction order; in 3D times Scotti's anisotropy factor since stage 7 (section 3); a width scaled by the reconstruction's effective resolution was tried and rejected (section 3.1) | Largest cell extent; Scotti's anisotropy correction; `h / (p + 1)` | A finite volume has one degree of freedom per cell at any order; Sigma and WALE vanish where the cells are most anisotropic (walls) |
+| 4 | Filter width `Delta = V^(1/d)` (d = 2 or 3) of each cell, independent of the reconstruction order; in 3D times Scotti's anisotropy factor (section 3); a width scaled by the reconstruction's effective resolution was tried and rejected (section 3.1) | Largest cell extent; Scotti's anisotropy correction; `h / (p + 1)` | A finite volume has one degree of freedom per cell at any order; Sigma and WALE vanish where the cells are most anisotropic (walls) |
 | 5 | Eddy viscosity per cell from the viscous cell gradients, averaged to faces; zero on wall faces | Per face from face gradients | One evaluation per cell; enters the time step and output; consistent across ranks |
 | 6 | A **kinetic-energy budget diagnostic** that measures the numerical dissipation of resolved kinetic energy against the SGS and molecular dissipation at run time | Inferring numerical dissipation from -dK/dt after the fact | Proves at every output which term dissipates the energy; needs no reference |
 | 7 | A **low-dissipation convective flux**: a kinetic-energy-preserving (KEEP) central flux blended with the Riemann solver by a compression-only Ducros sensor | Lower TENO cutoff; Riemann solvers with scaled dissipation only; artificial viscosity | Upwind Riemann fluxes dissipate resolved energy at the grid scale at a rate comparable to the SGS model; the KEEP flux adds none, and shocks keep the Riemann solver |
@@ -228,9 +227,9 @@ Mallard's meshes:
 Sigma achieves the main benefits of the dynamic procedure (zero
 `nu_t` in laminar and near-wall regions, correct `y^3`) locally. A dynamic
 Sigma or dynamic Smagorinsky with Lagrangian averaging can follow if
-validation shows the static constant is inadequate (stage 7).
+validation shows the static constant is inadequate.
 
-**As implemented (stage 7, opt-in `dynamic = true`): a global dynamic
+**As implemented (opt-in `dynamic = true`): a global dynamic
 procedure.** Section 8.1 showed the best static constant depends on the
 resolution (1.8 at $64^3$, 1.35 at $128^3$), which is what a dynamic constant
 should capture. The global form (one constant per step, `C^2 = <L^d:M> /
@@ -281,7 +280,7 @@ axisymmetric runs), for every cell type and reconstruction order.
   of the aspect ratios; the largest extent (`Delta_max`) is used in DES.
   Both matter most in wall cells, where Sigma and WALE are already small
   (`y^3`); the Scotti factor is 1.2 for an aspect ratio of 5 and 1.4 for 10.
-  **Implemented (stage 7) as `filter_width = "scotti"`, the default in 3D**, with
+  **Implemented as `filter_width = "scotti"`, the default in 3D**, with
   each cell's extents `h_i = V / lambda_i` from the eigenvalues of its
   projected-area tensor `1/2 sum_f A_f A_f^T / |A_f|` (exact for boxes, face
   data only, so periodic cells need no unwrapping), for the eddy viscosity
@@ -648,7 +647,7 @@ at every face quadrature point, with the same reconstructed states.
 - Boundary faces other than walls and symmetry planes (whose mirror ghost
   states make the central flux exact: no mass flux, the pressure force)
   keep the Riemann solver.
-- As implemented (stage 2): contacts and expansions are central, so on
+- As implemented: contacts and expansions are central, so on
   Sod's problem (MUSCL, 200 cells) the L1 density error is 1.8 times the
   Riemann solver's, with a 0.1% overshoot at the contact; without the
   sensor (central everywhere) the shock oscillates and the error is more
@@ -830,6 +829,141 @@ The numerical share of `reconstructed` stays within -2% to +6% of the dissipatio
 viscous case here and in section 8. Runs with no viscous or model sink (Euler), and runs that
 need $\varepsilon_\mathrm{num} \ge 0$ face by face (a budget read as the scheme's dissipation
 alone), set `central = "cell_averages"`.
+
+### 4.5 Pressure-equilibrium-preserving central flux (#293)
+
+KEEP's internal energy flux $C\lbrace e\rbrace$ is not constant across a density or
+composition jump at uniform pressure, so the central part makes pressure waves at every
+contact it carries. `[numerics.hybrid] two_point = "pep"` ([theory](../theory/fluxes.md#pressure-equilibrium-preserving-central-flux))
+replaces it by the flux of a face value of $\rho e$: KEEP-PE for one gas and for each side of
+double flux, APEC for conservative mixtures. It stays opt-in; the evidence, with the central
+part alone (`sensor_threshold = 1`) unless noted:
+
+**One gas.** A density wave at uniform $p$ crossing 40 cells: KEEP perturbs $p$ by about
+1e-3 with first-order states and 4e-8 with MUSCL's, KEEP-PE by round-off (as Ranocha's
+flux). Kinetic energy is preserved as by KEEP (same mass and momentum fluxes).
+
+**Double flux.** H2 and He slabs in air: KEEP-PE keeps $p$ and $u$ uniform to 1e-14, KEEP
+leaves 5e-5 to 1e-2.
+
+**Conservative mixtures.** APEC takes the cells' own $\gamma$ in its pressure part, and its
+per-species $\varepsilon_k$ is what makes it work: the pressure part alone (no composition
+term) diverges on every slab tested. Slabs at uniform 300 K (uniform temperature keeps the
+initial cell averages in equilibrium; with a temperature jump the averaging itself
+perturbs $p$ by 5e-4), max $|p/p_0 - 1|$ after a quarter flow-through, unlimited MUSCL:
+
+| Slab in air | KEEP, 80 cells | KEEP, 160 | APEC, 80 | APEC, 160 |
+|---|---|---|---|---|
+| H2 | 1.4 | 0.059 | 0.0029 | 0.00084 |
+| He | 0.10 | 0.049 | 0.016 | 0.0060 |
+| CO2 | diverges | diverges | 0.0017 | 0.00042 |
+
+APEC converges at order 1.4-2 against about 1 for KEEP, and with TENO5
+and the sensor (the default scheme) the hydrogen slab ends 0.3% off in pressure against
+KEEP's 44% (`examples/hydrogen_slab`). Its cost is one face kernel reading $2 N_s$ values
+of $\varepsilon_k$ and the species slots, and $N_s$ words per cell.
+
+**Reacting contact.** Fresh propane/air ($\phi = 0.65$, 288 K) against its burnt gas
+(1766 K), 2-step chemistry, a periodic channel of 0.2 m at 17.3 m/s, tanh edges, the
+default TENO5 with the sensor, 2 ms. Largest temperature (the burnt gas is at 1766 K;
+mixed cells ignite at constant volume and compress, which raises any scheme above it):
+
+| Edges, cells | KEEP | PEP | KEEP, double flux | PEP, double flux |
+|---|---|---|---|---|
+| 2 mm, 2 mm | 1898 K | 4899 K | 2613 K | 4351 K |
+| 8 mm, 2 mm | 2016 K | 2781 K | 2283 K | 2691 K |
+| 8 mm, 1 mm | 1849 K | 2460 K | | |
+| 8 mm, 0.5 mm | 1796 K | 2245 K | | |
+
+(Measured at commit 38cac441c8, before `pep` with chemistry became an input error.) Without
+chemistry both stay within 16 K of 1766 K.
+
+**Cause: not a bug, the flux's response to expansion at a density jump.** The case was taken
+apart to rule out an inconsistency:
+
+- Total energy and mass stay conserved to round-off with chemistry on, `keep` and `pep` alike
+  (largest $|E/E_0 - 1|$ over the 2 ms: 8.9e-16 and 4.4e-16); the fuel burnt differs by 0.3%,
+  so the heat released is the same and only its distribution differs.
+- APEC's composition term carries each species' formation energy with that species' own flux
+  ($\varepsilon_k$ includes it, and $\sum_k Y_k\varepsilon_k = e_0$), and $\gamma$ and
+  $\varepsilon_k$ are recomputed from each stage's state, after the chemistry; double flux,
+  which has neither and resets the energy by design, overshoots as much.
+- The hottest cell sits at the flame front with a burnt composition, uniform pressure and a
+  density 10% below its neighbors': a density undershoot, read as temperature at fixed $p$.
+- Without chemistry, a hot slab given 1.3 times the pressure of its surroundings, so that it
+  expands into them, overshoots to 2087 K with `pep` against 1769 K with `keep` (the mixture
+  at Volvo conditions, 2 mm cells). The same holds for a perfect gas, with nothing of the
+  mixture or chemistry code involved: a slab 6 times lighter at 1.3 times the pressure
+  reaches 1.55 times its initial temperature with KEEP-PE and 1.17 with Ranocha's flux, both
+  pressure-equilibrium preserving, on 100 cells (tanh edges one cell wide), against none with
+  KEEP; on 400 cells none of them overshoots (figure).
+
+An expanding light cell next to dense gas loses mass at the central rate
+$\lbrace\rho\rbrace u_n$, several times its own $\rho u_n$, but internal energy at
+KEEP-PE's $\lbrace\rho e\rbrace u_n \approx \rho e\, u_n$, so the mass that stays behind
+heats; KEEP's $C\lbrace e\rbrace$ removes energy with the mass. On a resolved jump the effect
+vanishes, but a flame front stays a few cells thick in the Euler equations, keeps expanding hot
+gas into fresh gas, and feeds the hot cells to the chemistry: the overshoot converges slowly
+(table) and a small upwind floor does not cure it (`upwind_floor = 0.05`: 3975 K, 0.2: 2935 K,
+against `keep`'s 1915 K and 1942 K). `two_point = "pep"` is therefore an input error with
+`[chemistry]` and with flamelet gases; it is for contacts between different gases without
+combustion (injection, mixing layers, shock-bubble interactions).
+
+![The largest temperature against time of a hot light slab of a perfect gas expanding into dense gas, with KEEP, KEEP-PE and Ranocha's flux on 100 and 400 cells](../images/theory/pressure_equilibrium_expansion-light.svg#gh-light-mode-only)
+![The largest temperature against time of a hot light slab of a perfect gas expanding into dense gas, with KEEP, KEEP-PE and Ranocha's flux on 100 and 400 cells](../images/theory/pressure_equilibrium_expansion-dark.svg#gh-dark-mode-only)
+
+*A perfect-gas slab 6 times lighter than its surroundings at 1.3 times their pressure, in a
+periodic channel of 0.2 (`tools/docs/pressure_equilibrium.py`): once the expansion waves have
+crossed it, the pressure-equilibrium-preserving fluxes overshoot the temperature on 100 cells,
+KEEP does not, and none does on 400.*
+
+Sharp (unresolved) contacts under the central part alone oscillate or diverge with every
+two-point flux; the sensor, which reacts to compressions, does not upwind them. Whether `pep`
+becomes the default for inert mixtures, or the `les` preset's (#774), is open.
+
+### 4.6 Entropy-conservative flux of gas mixtures (#1807)
+
+`[numerics.hybrid] two_point = "gouasmi"` ([theory](../theory/fluxes.md#entropy-conservative-flux-of-gas-mixtures))
+is the mixture counterpart of `ranocha` (#288). The decisions behind it:
+
+- **Thermally perfect species.** Gouasmi et al. derive their flux for constant $c_{v,k}$. Mallard's
+  species are NASA polynomials, and what Tadmor's condition needs of the energy is the mean
+  $[\![G_k]\!]/[\![\beta]\!]$ of $e_k$ over $\beta = 1/T$, with $G_k = g_k^\circ/T + R_k\ln T$. Each cell stores
+  its $e_k$, $G_k$, $T$ and $c_v$ (`MixtureCellFunctor`, $2N_s + 2$ values, computed with the cell's state, halo
+  cells included), so the face needs no polynomial evaluation. A fallback to $\lbrace e_k\rbrace$ below
+  $\lvert[\![\beta]\!]\rvert = 10^{-5}(\beta^L + \beta^R)$ keeps the quotient's cancellation out of the flux, and the
+  entropy identity holds to $O([\![\beta]\!]^3)$ there.
+- **Chandrashekar's pressure, not Ranocha's.** For one gas Ranocha's flux keeps KEEP's arithmetic mean pressure and
+  is pressure-equilibrium preserving. Its mixture extension needs the internal energy as a function of $p/\rho$,
+  which a thermally perfect mixture does not have in closed form. Gouasmi's $\tilde p = \lbrace p\beta\rbrace/\lbrace\beta\rbrace$
+  is exact for any species thermodynamics.
+- **Species fluxes in the central part.** The upwinded species of the default hybrid flux take the blended mass flux
+  and would break the identity. The central part's species fluxes $\lbrace\rho_k\rbrace_\ln\lbrace u_n\rbrace$ go into
+  the species slots after the upwind ones (`GouasmiSpeciesFunctor`), and `face_mdot` holds only the Riemann
+  part, so the species still sum to the mass flux. This costs one more face kernel, $2N_s + 2$ values per cell and
+  two per face.
+- **Scalar dissipation on the cells' jump.** A matrix dissipation like the single gas's needs the mixture's
+  eigenvectors, and the reconstructed jump of the entropy variables needs the species' face values. Those exist
+  only inside `SpeciesSlotFunctor`, one cell at a time. `entropy_stable` therefore takes
+  $-\tfrac12\lambda\mathbf{H}[\![\mathbf{v}]\!]$ of the cells' values, which is entropy stable and first order where the
+  sensor fires.
+
+Measurements (2D, MUSCL, CPU):
+
+| Case | KEEP | APEC (`pep`) | `gouasmi` |
+|---|---|---|---|
+| H2 slab in air, 160 cells, central part only, max $\lvert p/p_0 - 1\rvert$ (cells' values) | 0.47 | diverges | 0.017 |
+| He slab, same | 0.19 | 0.013 | 0.017 |
+| CO2 slab, same | diverges | 0.0009 | 0.017 |
+
+On the cells' values the flux is stable on all three slabs, where KEEP and APEC each diverge on one. It is not
+pressure-equilibrium preserving: APEC on the reconstructed states (its default with MUSCL) keeps contacts closer
+to uniform. On the H2/O2/Ar-N2 shock tube (200 cells) the L1 error of $p$ is 0.0020 for the Riemann solver, 0.0035
+for KEEP on the cells' values, 0.0038 for `gouasmi` and 0.0055 for `entropy_stable`.
+
+The singular entropy variables of an absent species are the main limitation. Its central flux is zero when it is
+absent from either side, so an interface between gases with no species in common stays put under the central part.
+Seeding traces or an `upwind_floor` works around it, as the guide says.
 
 ## 5. Implementation: SGS fluxes in the solver
 
@@ -1014,7 +1148,7 @@ chemistry stays bitwise independent of rank count and team width.
   count. The only reduction, the dynamic efficiency's four domain sums, is
   exact in fixed point.
 
-### 6.6 As implemented (stage 5)
+### 6.6 As implemented
 
 - `F`, `E`, `Omega` and `E / F` are computed in `calc_dt` (once per step,
   from the state, so restarts reproduce) on owned cells: the vorticity from
@@ -1172,179 +1306,61 @@ does the work is that (a) `eps_num <= 0.5 eps_sgs`, (b) model-off differs
 from the reference by much more than model-on, and (c) model-on results
 converge toward the reference under refinement without retuning.
 
+The setups, tables and figures are on the [LES validation](../verification/les.md)
+page; what they decided is below.
+
 ### 8.1 Decaying isotropic turbulence (Comte-Bellot & Corrsin 1971)
 
-- Grid turbulence at `M = 5.08 cm`, `U_0 = 10 m/s`, stations
-  `t U_0 / M = 42, 98, 171`. Periodic box of side `L = 11 M` (about ten
-  integral scales), air viscosity; a fictitious
-  sound speed sets the turbulent Mach number to 0.1 (same Reynolds number;
-  compressibility effects below 1% in kinetic energy).
-- Initial field: random solenoidal velocity matching the measured spectrum
-  at station 1, truncated at the grid cutoff (`tools/`), uniform density and
-  pressure; a short pre-run (`0.5` eddy turnover) to establish
-  phase correlations is excluded from the comparison, as is common.
-- Meshes `32^3` and `64^3` hexahedra (plus `64^3` tetrahedra to test the
-  unstructured path), TENO5 and MUSCL, hybrid flux, Sigma (and WALE,
-  Vreman, Smagorinsky at $64^3$).
-- **Targets**: spectra at stations 2 and 3 within 15% of the measurements
-  for `k < 2/3 k_c` (`k_c = pi N / L`); resolved kinetic energy within 5% of
-  the measured energy integrated up to `k_c`; `eps_num <= 0.5 eps_sgs` over
-  stations 2-3. Model-off must show the pile-up at `k_c` (central flux) or
-  the over-dissipation (upwind), and miss these targets.
-
-#### Results (stage 3, `examples/cbc_les`)
-
-![LES spectra against Comte-Bellot & Corrsin](../images/cbc_les_validation.png)
-
-Hexahedra, MUSCL without limiter, initial phases developed by two rescaled
-pre-runs. Spectral error: log10 RMS of `E_LES / E_CBC` for `k <= 2/3 k_c`;
-energy: resolved energy over the measured energy up to `k_c`; budget:
-shares of the total dissipation of resolved energy, averaged over t = 0 to
-station 3 (stations 2 / 3 for the first two columns):
-
-| Mesh | Flux | Model | Spectral error | Energy | Numerical | SGS | Molecular |
-|---|---|---|---|---|---|---|---|
-| 32³ | hybrid | Sigma | 0.153 / 0.151 | 1.54 / 1.51 | -0.012 | 0.830 | 0.182 |
-| 32³ | hybrid | Sigma `C = 1.8` | 0.103 / 0.082 | 1.29 / 1.20 | -0.002 | 0.891 | 0.111 |
-| 64³ | hybrid | Sigma | 0.107 / 0.104 | 1.25 / 1.02 | 0.013 | 0.691 | 0.296 |
-| 64³ | hybrid | Sigma `C = 1.8` | **0.058 / 0.063** | 1.08 / 0.97 | 0.013 | 0.796 | 0.191 |
-| 64³ | hybrid | WALE | 0.090 / 0.086 | 1.20 / 0.98 | 0.007 | 0.730 | 0.263 |
-| 64³ | hybrid | Vreman | 0.108 / 0.106 | 1.25 / 1.02 | 0.012 | 0.689 | 0.298 |
-| 64³ | hybrid | Smagorinsky | 0.099 / 0.094 | 1.23 / 1.01 | 0.014 | 0.703 | 0.283 |
-| 64³ | hybrid | none | 0.226 / 0.375 | 1.81 / 1.76 | -0.077 | 0 | 1.077 |
-| 64³ | HLLC | Sigma `C = 1.8` | 0.154 / 0.217 | 0.95 / 0.93 | **0.463** | 0.435 | 0.103 |
-| 64³ | HLLC | none (implicit LES) | 0.135 / 0.114 | 1.20 / 1.12 | **0.838** | 0 | 0.162 |
-| 128³ | hybrid | Sigma | **0.063 / 0.085** | 1.03 / 0.91 | 0.020 | 0.522 | 0.459 |
-| 128³ | hybrid | Sigma `C = 1.8` | 0.124 / 0.141 | 0.98 / 0.92 | 0.019 | 0.651 | 0.330 |
-| 128³ | hybrid | none | 0.182 / 0.249 | 1.13 / 0.77 | 0.018 | 0 | 0.982 |
-
-Findings:
+`examples/cbc_les`, on $32^3$ to $128^3$ hexahedra ([results](../verification/les.md#decaying-isotropic-turbulence)):
 
 - **With the hybrid flux the model does the work**: numerical dissipation
   is 1-2% of the total at every resolution (`eps_num / eps_sgs <= 0.04`,
-  against the criterion 0.5). Model-off runs pile energy up at `k_c` (the
-  spectrum rises by an order of magnitude) and miss the spectrum by 2-4
-  times the model-on error.
+  against the criterion 0.5). Model-off runs pile energy up at `k_c` and
+  miss the spectrum by 2-4 times the model-on error.
 - **With HLLC everywhere the scheme does the work**: 84% of the dissipation
-  without a model and still 46% with one (`eps_num / eps_sgs = 1.06`), so
-  such runs are implicit LES whatever the model; implicit LES matches the
-  spectrum about as well as the explicit models at their default constants,
-  which is why a budget, not the spectrum alone, is needed to tell them
-  apart.
+  without a model and still 46% with one, so such runs are implicit LES
+  whatever the model; implicit LES matches the spectrum about as well as the
+  explicit models at their default constants, which is why a budget, not
+  the spectrum alone, is needed to tell them apart.
 - **Model constant and resolution**: at $64^3$ (`k_c` in the inertial range)
   every model at its literature constant leaves a pile-up over the last
   third of the wavenumbers; Sigma with `C = 1.8` matches the spectrum to
   0.06 decades (15%). At $128^3$ the literature constant (1.35) is the best
-  (0.06-0.09 decades) and 1.8 over-dissipates. The second-order
-  discretization's own transfer function acts like a larger filter on the
-  coarser mesh. Recommendation: keep `C = 1.35` (the default), use 1.5-1.8
-  when `k_c` lies in the inertial range, and check with the budget and the
-  spectrum. The channel (8.2) brackets the same range.
-- **TENO-E with KEEP on its reconstructed states** ($32^3$) gave `eps_num = -0.22`:
-  the nonlinear stencil selection feeds energy into the resolved field when
-  nothing upwinds it. TENO with the hybrid flux therefore feeds KEEP the cell
-  values (section 4.4), which matches MUSCL without limiter at ten times the
-  cost; MUSCL stays the scheme for LES of smooth turbulence.
-- The targets of this section (15% for every `k <= 2/3 k_c`) are met in the
-  mean (0.06 decades = 15%) but not point by point: the largest single-shell
-  deviation is 31-47%, at the lowest shells (few modes, realization noise of
-  one random field) and near `2/3 k_c`.
+  and 1.8 over-dissipates: the second-order discretization's own transfer
+  function acts like a larger filter on the coarser mesh. Recommendation:
+  keep `C = 1.35` (the default), use 1.5-1.8 when `k_c` lies in the inertial
+  range, and check with the budget and the spectrum. The channel (8.2)
+  brackets the same range.
+- **TENO-E with KEEP on its reconstructed states** ($32^3$) gave
+  `eps_num = -0.22`: the nonlinear stencil selection feeds energy into the
+  resolved field when nothing upwinds it. TENO with the hybrid flux therefore
+  feeds KEEP the cell values (section 4.4); MUSCL stays the scheme for LES
+  of smooth turbulence.
 
 ### 8.2 Turbulent channel flow (Moser, Kim & Mansour 1999; Lee & Moser 2015)
 
-- `Re_tau = 395` (and 590): box `2 pi h x 2 h x pi h`, periodic in x and z,
-  isothermal no-slip walls, constant mass flow forcing at the bulk Reynolds
-  number of the DNS (`Re_b = 2 h U_b / nu` about 13,700 for 395), bulk Mach 0.2.
-  **Depends on #172** (mass-flow forcing and mesh stretching).
-- Mesh: `Delta x+ ~ 40-50`, `Delta z+ ~ 20`, first cell `y+ < 1`, tanh
-  stretching: 64 x 64 x 64 hexahedra at 395 (96 x 96 x 96 at 590), plus a
-  coarser `48^3` for refinement.
-- **Targets**: friction Reynolds number within 3% of the DNS (equivalently
-  `C_f` within 6%); mean velocity `U+` within 3% across `y+ = 30-300`;
-  peak `u'_rms+` within 10% and at `y+` 10-20; `v'_rms+`, `w'_rms+` and
-  `-<u'v'>+` within 10% of their peaks. Model-off at the same mesh must
-  miss `Re_tau` and the peak `u'_rms+` by more than twice the model-on
-  error. Budget reported per wall-normal band.
+`examples/channel_les` at `Re_tau = 395` and 590 ([results](../verification/les.md#turbulent-channel-flow)):
 
-#### Results (stage 4, `examples/channel_les`)
-
-![LES of the channel at Re_tau = 395 against MKM](../images/channel_les_validation.png)
-
-`Re_tau = 395`, hybrid flux, MUSCL without limiter, averaged over t =
-100-300 $h/U_b$ (11-12 $h/u_\tau$), resolved fluctuations; dissipation shares of
-the kinetic-energy budget over the same window:
-
-| Mesh | Flux | Model | `Re_tau` (392.2) | `Cf` | `U+(30)` / `U+(100)` (13.49 / 16.53) | peak `v_rms+` (1.00) | numerical / SGS / molecular |
-|---|---|---|---|---|---|---|---|
-| 64³ | hybrid | Sigma | 402.3 (+2.6%) | +4.8% | 13.10 / 16.24 | 0.89 | 3.5 / 12.6 / 83.9% |
-| 64³ | hybrid | Sigma `C = 1.8` | 389.4 (-0.7%) | -1.9% | 13.68 / 16.98 | 0.85 | 2.8 / 16.6 / 80.6% |
-| 64³ | hybrid | none | 420.1 (+7.1%) | +14.2% | 12.27 / 15.16 | 0.97 | 5.0 / 0 / 95.0% |
-| 64³ | HLLC | Sigma `C = 1.8` | 317.6 (-19%) | -35% | 17.86 / 22.05 | 0.78 | **13.5** / 5.4 / 81.1% |
-| 48³ | hybrid | Sigma `C = 1.8` | 381.3 (-2.8%) | -5.9% | 14.09 / 17.47 | 0.80 | 3.2 / 17.9 / 78.9% |
-| 48³ | hybrid | none | 405.3 (+3.3%) | +6.3% | 12.67 / 15.74 | 0.98 | 6.1 / 0 / 93.9% |
-
-Findings:
-
-- At $64^3$ both Sigma constants meet the `Re_tau` target (3%) and the mean
-  profile target (3% for y+ = 30-300); without a model `Re_tau` is 7% high,
-  more than twice the model-on errors. `v_rms+` is 11-15% low (only the
-  resolved part is counted) and misses the 10% target; `u_rms`, `w_rms` and
-  `-u'v'` are within 10%.
-- At $48^3$ the model-off run is closer to MKM in `Re_tau` than at $64^3$ and
-  than the model-on run at $48^3$ (+3.3% against -2.8%): on this mesh the
-  model-off result benefits from compensating errors, so the $48^3$ pair does
-  not discriminate; the $64^3$ pair does. Sigma's error decreases under
-  refinement (-2.8% -> -0.7% for `C = 1.8`).
-- The SGS model carries 13-18% of the dissipation of resolved energy; most
-  of it is molecular at this wall-resolved resolution. The hybrid flux's
-  numerical dissipation is 3-6% (`eps_num / eps_sgs` = 0.17-0.28, within the
-  criterion 0.5).
+- At `Re_tau = 395` on $64^3$ Sigma meets the `Re_tau` and mean-profile
+  targets (3%); without a model `Re_tau` is 7% high, more than twice the
+  model-on errors. The $48^3$ pair does not discriminate: there the
+  model-off result benefits from compensating errors.
 - **With HLLC instead of the hybrid flux the result is wrong and the budget
   says why**: the scheme removes 2.5 times as much resolved energy as the
-  model (13.5% against 5.4%), the near-wall streaks are too strong (peak
-  `u_rms+` 3.77), the turbulent momentum transfer too weak, and `Re_tau`
-  19% low (`Cf` -35%).
-- **The DNS at `Re_tau = 180`** (`examples/channel_retau180`, 192 x 96 x
-  128, no model; #209), averaged over t = 80-160 $h/U_b$: with HLLC 6.8% of
-  the dissipation is numerical and `Re_tau = 173.7` (-2.5% from MKM's
-  178.1, as the example's 172.6); with the hybrid flux 0.9% is numerical and
-  `Re_tau = 179.8` (+0.9%). The upwind dissipation explains most of that
-  DNS's deficit.
-
-#### Results at `Re_tau = 590` (`examples/channel_les/input_590.toml`)
-
-![LES of the channel at Re_tau = 590 against MKM](../images/channel_les_590.png)
-
-$96^3$ hexahedra (dx+ = 38, dz+ = 19, dy+ = 0.87 at the wall), the numerics
-of the 395 case, `Re_b = 21,907` (MKM's `U_b+ = 18.65`), averaged over t =
-60-200 $h/U_b$ (7.6-8.1 $h/u_\tau$) after the synthetic initial field (the
-figure: Sigma with Scotti's width, the default). MKM's `Re_tau = 587.2`:
-
-| Model | `Re_tau` | `Cf` | `U+(30)` / `U+(100)` (13.53 / 16.54) | peak `u_rms+` (2.77) | peak `v_rms+` (1.04) | numerical / SGS / molecular |
-|---|---|---|---|---|---|---|
-| Sigma, Scotti width (default) | **596.6 (+1.6%)** | +2.9% | 13.33 / 16.43 | 2.84 | 0.95 | 3.3 / 16.2 / 80.6% |
-| Sigma, `V^(1/3)` | 611.0 (+4.1%) | +7.9% | 12.90 / 15.88 | 2.83 | 0.96 | 2.3 / 13.5 / 84.2% |
-| none | 632.7 (+7.8%) | +15.7% | 12.18 / 14.92 | 2.78 | 1.02 | 3.3 / 0 / 96.7% |
-
-- With Scotti's width the targets of this section hold at 590: `Re_tau`
-  within 3% (1.6%), the mean profile within 2% for y+ = 30-100, `u_rms`,
-  `w_rms` and `-u'v'` within 10%. With `V^(1/3)` the model halves the
-  model-off error but misses the `Re_tau` target (+4.1%); the cells are the
-  same in wall units as at 395, and the near-wall ones are the more
-  anisotropic, so the width matters more. `eps_num / eps_sgs` = 0.20 and
-  0.17.
-- **`v_rms+`** is 8-9% low at 590 and 11-12% low at 395 on $64^3$ (dx+ = 39,
-  dz+ = 19), 8% low at 395 on 96 x 64 x 96 (dx+ = 26, dz+ = 13; `Re_tau`
-  396.3, +1.0%): it improves with the streamwise and spanwise resolution and
-  barely depends on the model (Scotti 0.88, `V^(1/3)` 0.89, `C = 1.8` 0.85,
-  the dynamic constant 0.91, no model 0.97 at 395), so it is the resolution
-  of the wall-normal motions of the near-wall cycle. Only the resolved part
-  is counted; an isotropic SGS share `2/3 k_sgs` from Yoshizawa's estimate
-  would add about 1%.
+  model, the near-wall streaks are too strong and `Re_tau` is 19% low. In
+  the DNS at `Re_tau = 180` (`examples/channel_retau180`) the upwind
+  dissipation explains most of HLLC's deficit (-2.5% against +0.9% with the
+  hybrid flux).
+- At `Re_tau = 590` Scotti's width meets the targets (`Re_tau` +1.6%) where
+  `V^(1/3)` misses them (+4.1%): the near-wall cells are the more
+  anisotropic, so the width matters more.
+- `v_rms+` is 8-12% low, improves with the streamwise and spanwise
+  resolution and barely depends on the model: it is the resolution of the
+  wall-normal motions of the near-wall cycle.
 
 ### 8.3 Reacting validation
 
-1. **Laminar flame invariance** (stage 5, H2/air and CH4/air, existing
+1. **Laminar flame invariance** (H2/air and CH4/air, existing
    `premixed_flame`): with `F = 1, 4, 8`, `s_L` within 2% of the
    unthickened flame and of Cantera; thickness ratio within 5% of `F`.
 2. **Flame-vortex or flame in decaying turbulence** (2D/3D periodic box,
@@ -1358,94 +1374,29 @@ figure: Sigma with Scotti's width, the default). MKM's `Re_tau = 587.2`:
    below: non-reacting done; reacting set up but not run at an acceptable
    thickening (see its plan).
 
-#### Results: premixed flame in decaying turbulence (`examples/flame_turbulence`)
+#### Premixed flame in decaying turbulence (`examples/flame_turbulence`)
 
-![DNS and TFLES of the H2/air flame in decaying turbulence](../images/flame_turbulence_render.png)
+A DNS of a stoichiometric H2/air flame in decaying turbulence, and LES of it
+at `Delta = 0.4, 0.8, 1.6 delta_L` (`F = 2, 4, 8`) with Colin's subgrid
+velocity, `u' = C_u nu_t / Delta`, `E = 1`, quasi-laminar and no model; an
+independent second DNS with weaker turbulence (case 2) checks the result
+([results](../verification/les.md#premixed-flame-in-decaying-turbulence)):
 
-![Flame speed, consumption speed, flame surface and temperature PDFs](../images/flame_turbulence_les.png)
-
-DNS reference (`input.toml`): stoichiometric H2/air, `S_L = 2.332` m/s,
-`delta_L = 0.330` mm, 224 x 128 x 128 cells of `delta_L / 10`, `u' = 2.1
-S_L`, `l_t / delta_L = 2.4`, `Ka = 2.0`; `h / eta = 1.4`, numerical
-dissipation 0.4% of the total. The turbulent flame speed `S_T` is the rate
-at which the fresh-gas volume (`theta < 0.5`, smooth) decreases per unit
-cross-section (the fresh gas is at rest against the closed end), fitted
-over the window. LES (`les.toml`): the same initial field box-filtered to
-`Delta = 4, 8, 16` DNS cells (0.40, 0.80, 1.60 `delta_L`; `F = 2, 4, 8`
-at `n_res = 5`), domains extended on the burnt side so the thickened
-burnt-gas profile is not truncated. Variants: TFLES with Colin's subgrid
-velocity (the default until #294), TFLES with `u' = C_u nu_t / Delta` (`C_u = 28`),
-TFLES with `E = 1`, quasi-laminar (Sigma model, no flame model), and no
-model at all. Laminar check: the thickened laminar flames in the same
-domains give `S_T / S_L` = 0.98-1.03.
-
-`S_T / S_L` and its error against the DNS (1.132 over 0.2-0.4 ms; 1.233
-over 0.3-0.4 ms, when the wrinkling has developed):
-
-| `Delta / delta_L` | Colin (default until #294) | `C_u = 28` | `E = 1` | quasi-laminar | no model |
-|---|---|---|---|---|---|
-| 0.4 (`F = 2`) | 1.056 (-6.7%) / 1.114 (-9.7%) | 1.065 (-5.9%) / 1.126 (-8.7%) | 1.050 (-7.2%) | 1.088 (-3.9%) / 1.156 (-6.2%) | 1.086 (-4.0%) |
-| 0.8 (`F = 4`) | 1.053 (-6.9%) / 1.136 (-7.9%) | 1.034 (-8.6%) / 1.082 (-12%) | 0.985 (-13%) | 1.166 (+3.0%) / 1.265 (+2.6%) | 1.164 (+2.8%) |
-| 1.6 (`F = 8`) | **2.240 (+98%)** / 2.361 (+91%) | 1.008 (-11%) / 1.042 (-16%) | 0.947 (-16%) | 1.051 (-7.1%) / 1.221 (-1.0%) | 1.058 (-6.6%) |
-
-(two numbers: windows 0.2-0.4 / 0.3-0.4 ms.)
-
-- **TFLES** converges to the DNS from below as `Delta` decreases and is
-  smooth in time (rms deviation of `S_T(t)` from the DNS 8-20%), with
-  `|eps_num / eps_sgs| <= 0.14` (Colin r16: 0.20). The thickened flame
-  loses most of the resolved wrinkling at `F = 8` (resolved surface 0.96
-  of the cross-section against the DNS's 1.13), so `E` must supply it.
-- **Colin's subgrid velocity overshoots at `Delta = 1.6 delta_L`**: mean
-  `E = 2.10` and `S_T` +98%. The a priori test on the filtered DNS
-  (`examples/flame_turbulence/tfles_apriori.py`, t = 0.125-0.2 ms, fresh gas next to the flame)
-  shows why: Colin's `u' = 2 Delta^3 |lap(curl u)|` is 3.3 / 7.0 / 10 `S_L`
-  at `Delta` = 0.4 / 0.8 / 1.6 `delta_L`, while the DNS's velocity
-  fluctuation below `F delta_L` is 0.6 / 1.0 / 1.2 `S_L` (5-8 times less);
-  the wrinkling factor of the DNS's flame surface at the scale `F
-  delta_L` is 1.003 / 1.009 / 1.022, against Colin's `E` = 1.01 / 1.16 /
-  1.80. On coarse meshes the operator is dominated by the largest resolved
-  eddies, which the factor 2 calibration of Colin et al. (at `Delta` well
-  inside the inertial range) does not cover. Lowering `beta` to 0.3 halves
-  the overshoot (`S_T` 1.24 at `F = 8`) but does not fix the operator.
-- **Option `subgrid_velocity = "eddy_viscosity"`**: `u' = C_u nu_t /
-  Delta`. On the same filtered DNS, Mallard's Sigma `nu_t` gives `C_u` =
-  22 / 28 / 39 at the three widths (a priori, `Delta`-dependent).
-  Sensitivity a posteriori, `S_T` over 0.2-0.4 ms: `C_u` = 22 / 28 / 39
-  gives 0.975 / 1.008 / 1.138 at `F = 8` and 1.013 / 1.034 / 1.101 at `F =
-  4`. It removes the overshoot, but `C_u` is calibrated on this DNS.
-- **Quasi-laminar and model-off** runs have the closest mean `S_T` on
-  coarse meshes but are erratic in time (rms deviation 32-36% at `Delta >=
-  0.8 delta_L`): the flame is one or two cells thick, its speed is set by
-  the scheme, and the numerical dissipation is 15% (quasi-laminar, `F =
-  8`; `eps_num / eps_sgs` = 0.39) and 21% (no model) of the total. They
-  are not LES by the criterion of section 4.2 at `Delta = 1.6 delta_L`.
-- Temperature PDFs in the flame brush (DNS box-filtered to the LES
-  width): L1 distance 0.32 / 0.58 / 0.64 for TFLES, 0.04 / 0.12 / 0.33
-  quasi-laminar. TFLES puts the brush at intermediate temperatures, as a
-  thickened flame must; the unthickened flame matches the filtered DNS's
-  bimodal shape better at small `Delta`.
-
-**Independent check (case 2)**, not used for any calibration: a second DNS
-with a different turbulent field (seed 2, `u' = 1.42 S_L`, `l_t = 0.75`
-mm, 176 x 96 x 96 cells of `delta_L / 10`, to 0.35 ms) and the same LES
-variants. The turbulence is weaker and the flame stays nearly flat (DNS
-resolved surface 0.97-1.00, `S_T / S_L` = 0.996 over 0.15-0.35 ms), so the
-case tests whether a model invents wrinkling that is not there:
-
-| `Delta / delta_L` | Colin (default until #294) | `C_u = 28` | `E = 1` | no model |
-|---|---|---|---|---|
-| 0.4 | 0.990 (-0.5%) | 0.991 (-0.5%) | 0.991 (-0.5%) | 0.989 (-0.6%) |
-| 0.8 | 0.960 (-3.6%) | 0.974 (-2.2%) | 0.975 (-2.0%) | 0.989 (-0.7%, rms 46%) |
-| 1.6 | **1.964 (+97%)**, `E = 1.78` | 0.993 (-0.2%), `E = 1.03` | 1.001 (+0.5%) | 0.930 (-6.6%, rms 47%) |
-
-Colin's operator doubles the flame speed at `Delta = 1.6 delta_L` here too,
-with almost no subgrid wrinkling to model; `C_u = 28` stays within 4% at
-every width (over 0.25-0.35 ms as well). This confirms the overshoot and
-that the eddy-viscosity velocity does not add spurious wrinkling, but it
-cannot validate the magnitude of `C_u`: `E = 1` is as good in this case.
-In the weak turbulence the SGS dissipation is small and `eps_num` is
-negative (the scheme adds no dissipation of its own); `eps_num <= 0.5
-eps_sgs` holds for every TFLES run of both cases.
+- TFLES converges to the DNS from below as `Delta` decreases, but **Colin's
+  subgrid velocity overshoots at `Delta = 1.6 delta_L`**: `S_T` +98% (case
+  2: +97%, with almost no subgrid wrinkling to model). The a priori test on
+  the filtered DNS shows why: Colin's `u' = 2 Delta^3 |lap(curl u)|` is
+  5-8 times the DNS's velocity fluctuation below `F delta_L`, and its `E`
+  1.80 against the DNS's wrinkling factor 1.022 at `F = 8`. On coarse meshes
+  the operator is dominated by the largest resolved eddies, which the factor
+  2 calibration of Colin et al. (at `Delta` well inside the inertial range)
+  does not cover.
+- `u' = C_u nu_t / Delta` removes the overshoot, but `C_u` (22-39 a priori,
+  depending on `Delta`) is calibrated on this DNS.
+- Quasi-laminar and model-off runs have the closest mean `S_T` on coarse
+  meshes but are erratic in time: the flame is one or two cells thick, its
+  speed is set by the scheme, and they are not LES by the criterion of
+  section 4.2 at `Delta = 1.6 delta_L`.
 
 **Decision (#222).** Colin's operator stayed the default (the published
 model) and `subgrid_velocity = "eddy_viscosity"` (`C_u = 28`) became an
@@ -1458,63 +1409,15 @@ Superseded by the dynamic efficiency below.
 
 #### Dynamic efficiency (#294)
 
-`efficiency = "dynamic"` (section 6.3: `E = F^beta`, `beta` from the
-flame-surface identity with a test filter of `gamma = 1.51`, no subgrid
-velocity, no constant), on the same LES of both cases, same initial states
-(case 1: the archived ones; case 2: regenerated from its HIT pre-run, seed
-2 with `u' = 3.4` m/s, whose LES initial kinetic energies match the
-archived runs' to 1e-12). Colin's `F = 8` runs were repeated on the same
-build and reproduce 2.240 and 1.964.
-
-`S_T / S_L` against the DNS (case 1: 1.132 over 0.2-0.4 ms / 1.233 over
-0.3-0.4 ms; case 2: 0.996 over 0.15-0.35 ms / 1.000 over 0.25-0.35 ms),
-with the mean `E` in the flame:
-
-| Case, `Delta / delta_L` | dynamic | Colin | `C_u = 28` | `E = 1` |
-|---|---|---|---|---|
-| 1, 0.4 (`F = 2`) | 1.082 (-4.4%) / 1.151 (-6.7%), `E` 1.03 | -6.7% / -9.7% | -5.9% / -8.7% | -7.2% |
-| 1, 0.8 (`F = 4`) | 1.068 (-5.7%) / 1.119 (-9.2%), `E` 1.07 | -6.9% / -7.9% | -8.6% / -12% | -13% |
-| 1, 1.6 (`F = 8`) | 1.045 (-7.7%) / 1.066 (-14%), `E` 1.09 | **+98%** / +91% | -11% / -16% | -16% |
-| 2, 0.4 | 0.996 (0.0%) / 0.996 (-0.4%), `E` 1.005 | -0.5% | -0.5% | -0.5% |
-| 2, 0.8 | 0.985 (-1.1%) / 0.971 (-2.9%), `E` 1.01 | -3.6% | -2.2% | -2.0% |
-| 2, 1.6 | 1.055 (+5.9%) / 1.107 (+11%), `E` 1.05 | **+97%** | -0.2% | +0.5% |
-
-- The overshoot is gone on both cases without calibration: within 8% of
-  the DNS at every width over the main windows (14% and 11% over the late
-  windows at `F = 8`), against Colin's factor of 2 at `F = 8`. On case 1,
-  where the flame wrinkles, it is closer to the DNS than `C_u = 28` and `E
-  = 1` at every width and window, and than Colin except at `F = 4` over the
-  late window. On the nearly flat case 2 it adds 5-11% at `F = 8`, where
-  `C_u = 28` and `E = 1` add nothing: the remaining bias.
-- `beta` (integrals column `TF_BETA`) is 0.01-0.10 on case 1 and
-  0.005-0.04 on case 2, rising as the flame wrinkles; `|eps_num /
-  eps_sgs|` (window means) 0.03 / 0.07 / 0.12 (case 1) and 0.38 / 0.26 /
-  0.46 (case 2; `E = 1` 0.37, `C_u = 28` 0.40 at `F = 8`).
-- **A priori** (`examples/flame_turbulence/tfles_apriori.py` on the extracted DNS snapshots:
-  the DNS top-hat filtered at `F delta_L` on the LES mesh, the model's test
-  filter and global sums), against the wrinkling factor `Xi` of the DNS
-  surface at the scale `F delta_L`:
-
-    | Snapshot | `Xi` (`F` = 2 / 4 / 8) | dynamic `E` |
-    |---|---|---|
-    | case 1, 0.2 ms | 1.004 / 1.011 / 1.025 | 1.009 / 1.044 / 1.135 |
-    | case 1, 0.4 ms | 1.082 / 1.203 / 1.404 | 1.095 / 1.332 / 1.368 |
-    | case 2, 0.2 ms | 1.002 / 1.004 / 1.007 | 1.006 / 1.026 / 1.114 |
-    | case 2, 0.35 ms | 1.009 / 1.023 / 1.036 | 1.015 / 1.043 / 1.157 |
-
-    It follows the DNS's wrinkling as it grows (Colin's `E` at 0.125-0.2 ms:
-    1.01 / 1.16 / 1.80) but overpredicts by up to 11% at `F = 8` when the
-    flame is nearly flat: `Delta_e = 8 delta_L` exceeds the integral scale
-    (`l_t` = 2.3-2.4 `delta_L`) and the test-filtered width `gamma Delta_e`
-    = 12 `delta_L` is that of the box (9.6-12.8 `delta_L`), so the surface it removes is large-scale tilt of the
-    front, which the power law extrapolates down to `delta_L`. The thickened
-    LES flame resolves less wrinkling than the filtered DNS, so a posteriori
-    `E` is lower (1.05-1.09 at `F = 8`).
-
-- Cost (the `flame_3d` benchmark, 221,184 hexahedra, one A100, two runs
-  each): 14.7 ms per step outside the chemistry against 13.6 ms with
-  Colin's operator or `eddy_viscosity` (+8%); the chemistry's cost follows
-  `E / F`.
+`efficiency = "dynamic"` (section 6.3) on the same LES of both cases is
+within 8% of the DNS at every width over the main windows, against Colin's
+factor of 2 at `F = 8`; on the nearly flat case 2 it adds 5-11% at `F = 8`,
+the remaining bias. A priori it follows the DNS's wrinkling as it grows but
+overpredicts by up to 11% at `F = 8` when the flame is nearly flat:
+`Delta_e = 8 delta_L` exceeds the integral scale and the test-filtered
+width is that of the box, so the surface it removes is large-scale tilt of
+the front, which the power law extrapolates down to `delta_L`. It costs 8%
+of a step outside the chemistry ([results](../verification/les.md#dynamic-efficiency)).
 
 **Decision (#294).** The dynamic efficiency is the default: it removes
 Colin's overshoot on both cases with no constant to calibrate and is
@@ -1523,94 +1426,28 @@ within 8% of the DNS at `Delta = 0.4-1.6 delta_L`. Colin
 "eddy_viscosity"`) remain available; the Volvo input and the `flame_3d`
 benchmark keep `charlette` with `eddy_viscosity`.
 
-#### Results: partially premixed laminar flames (reaction sensor, #754)
+#### Partially premixed laminar flames (reaction sensor, #754)
 
-H2:N2 = 1:1 against air at 300 K, 1 atm, h2o2.yaml, mixture-averaged
-transport, MUSCL, HLLC, SSPRK3, `efficiency = "none"`, the table of
-`tools/setup/flame_table.py` (51 flames, `Z` = 0.144 to 0.644, `Z_st` =
-0.304). Speeds from `mallard post flame` against the table's `s_L`.
+Planar H2/N2-air flames across the mixture fractions, a counterflow
+diffusion flame and a triple flame ([results](../verification/les.md#partially-premixed-laminar-flames)):
+at 1 cell per `delta_L` (`n_res = 5`) the planar flames burn 4-7% slow,
+an error of the discretization of the thickened flame over 5 cells (it
+depends on `n_res`, not on `F`), where the unmodeled flames are unsteady
+and up to 41% slow. In the counterflow flame `Omega` is zero everywhere with
+the flame index, which is what keeps diffusion flames unthickened (without
+it the heat release rises 10-21%). The triple flame's tip burns at the
+resolved speed with and without the model: at these `F` it neither helps
+nor hurts the edge flame, so the case tests the sensor's coverage, not the
+closure at large `F`.
 
-Planar premixed flames (`tools/setup/flame_restart.py`, strips 3 cells wide,
-square cells, 30 flame times), consumption speed error:
+#### Non-premixed flame in decaying turbulence (PaSR, experimental)
 
-| `Z` (phi) | reaction, 1 cell per `delta_L`, `n_res` = 5 (`F` = 5) | reaction, `n_res` = 10 | no model, same mesh |
-|---|---|---|---|
-| 0.184 (0.52) | -5.6% | -0.2% | -0.2% |
-| 0.244 (0.74) | -5.3% | +0.1% | -0.7% |
-| 0.304 (1.0) | -3.7% (temperature sensor -3.2%) | -0.4% (temperature -0.5%) | -18.7%, unsteady |
-| 0.404 (1.5) | -3.9% | -1.5% | -27%, unsteady |
-| 0.504 (2.3) | -4.9% | -2.1% | -37%, unsteady |
-| 0.584 (3.2) | -7.2% | -4.2% | -41%, unsteady |
-
-At half a cell per `delta_L` (`F` = 10) the errors at `Z` = 0.244, 0.304 and
-0.504 are -4.0%, -3.7% and -4.9%: they depend on `n_res`, not on `F`, and the
-two sensors agree, so the error is the discretization of the thickened flame
-over 5 cells. The flame index leaves these flames unchanged (-3.68% and
--7.18% at 0.304 and 0.584 with it, -3.68% and -7.20% without). At 3 and 4
-cells per `delta_L` (`F` = 1.67, 1.25) the flame at `Z_st` burns 4.8% and
-4.7% slow, against 11.6% and 7.2% without the model.
-
-Counterflow diffusion flame: plug inlets 5 mm apart, momentum-balanced (air
-at 2 m/s, fuel at 2.78 m/s, strain 960 1/s), 2.5 mm high with a symmetry
-plane and a pressure outlet, steady after 3 ms (mean of 11 outputs to 4 ms):
-
-| Cells (size) | Model | Heat release (W/m) | `T_max` on the axis |
-|---|---|---|---|
-| 144 x 72 (34.7 um) | none (reference) | 2652 | 1713 K |
-| 48 x 24 (104 um) | none | 2688 (+1.3%) | 1728 K |
-| 48 x 24 | reaction sensor | 2688 (+1.3%), `Omega = 0` everywhere | 1728 K |
-| 48 x 24 | reaction sensor without the flame index | 2921 (+10.1%), `F` = 1.53 | 1709 K |
-| 36 x 18 (139 um) | none | 2716 (+2.4%) | 1743 K |
-| 36 x 18 | reaction sensor | 2716 (+2.4%), `Omega = 0` everywhere | 1743 K |
-| 36 x 18 | reaction sensor without the flame index | 3213 (+21.2%), `F` = 2.03 | 1682 K |
-
-`Omega` is zero wherever the heat release is below 1% of its peak in every
-run (no thickening in the mixing layers away from the flame or in the burnt
-gas); the rise without the flame index is section 6.7's.
-
-Triple flame (`examples/triple_flame/tfles`: the thick mixing layer, 12
-`delta_L`, of `examples/triple_flame/thick` at 3 cells per `delta_L`;
-`examples/triple_flame/triple_flame_analysis.py`, fitted over 5-10 flame
-times of the continuation at `u_in` = 2.5 `s_L`):
-
-| Cells per `delta_L` | Model | `U_F / s_L` | `S_tip / s_L` | `U_F / S_tip` |
-|---|---|---|---|---|
-| 3 | reaction sensor | 2.10 | 1.28 | 1.64 |
-| 3 | reaction sensor without the flame index | 2.09 | 1.28 | 1.64 |
-| 3 | none | 2.11 | 1.29 | 1.63 |
-| 4 | reaction sensor | 2.24 | 1.30 | 1.72 |
-| 4 | none | 2.25 | 1.31 | 1.72 |
-| 12 | none (`thick`, reference) | 2.45 | 1.30 | 1.90 |
-
-The tip burns at the resolved speed on the coarse meshes; the deficit in
-`U_F` is the streamlines' divergence ahead of the tip, the same with and
-without the model, and converges at second order in the cell size (14% at 3
-cells, 8% at 4). It is not the drift of a flame that is not held: at `u_in`
-= 2.1 `s_L` the tip stays within 0.15 `delta_L` and `U_F / s_L` = 2.09. At
-these `F` the model neither helps nor hurts the edge flame; a mesh coarse
-enough for large `F` would also thicken the flame against the mixing layer
-(`D_TF / F`), which lowers `U_F` (Ruetsch et al. 1995), so the triple flame
-is a test of the sensor's coverage, not of the closure at large `F`.
-
-#### Results: non-premixed flame in decaying turbulence (PaSR, experimental)
-
-DNS: an H2/N2 (25% H2) - air counterflow diffusion flame profile (`K = 160`
-1/s, peak 1544 K, `Z_st = 0.556`) in the box and turbulence of the premixed
-DNS, pressure outlets on both ends, to 0.4 ms (`examples/flame_turbulence/flame_turbulence.py
-init --x-f`, `analyze --z-fuel --z-st`). LES at `Delta` = 0.27 and 0.53 mm
-(8 and 16 DNS cells) with the Sigma model and `[les.combustion] model =
-"pasr"`, against quasi-laminar chemistry. Heat release over 0.2-0.4 ms
-(DNS: stoichiometric surface 1.58, `T` there 1262 K):
-
-| `Delta` | PaSR | quasi-laminar |
-|---|---|---|
-| 0.27 mm | -10.7% (`kappa` 0.62 at `Z_st`) | +16.6% |
-| 0.53 mm | -50% (`T_st` 892 K: near extinction; `kappa` 0.26) | +41% |
-
-`eps_num / eps_sgs` ≤ 0.10 (PaSR) and 0.23 (quasi-laminar). PaSR moves the
-heat release the right way at the finer width and overcorrects at the
-coarser one, where `tau_mix = Delta^2 / (nu + nu_t)` with `C_mix = 1`
-overestimates the mixing time; it ships as experimental, not as a default.
+PaSR moves the heat release of an H2/N2-air diffusion flame in the DNS's
+turbulence the right way at `Delta` = 0.27 mm (-10.7% against +16.6%
+quasi-laminar) and overcorrects at 0.53 mm (-50%, near extinction), where
+`tau_mix = Delta^2 / (nu + nu_t)` with `C_mix = 1` overestimates the mixing
+time; it ships as experimental, not as a default
+([results](../verification/les.md#non-premixed-flame-in-decaying-turbulence-pasr)).
 
 #### Results: Volvo bluff body, non-reacting (`examples/volvo_bluff_body`)
 
@@ -1654,11 +1491,12 @@ et al. (2017), digitized from the vector figures
   energy at 38% of the rate the model removes it, rather than dissipating
   it. The criterion `eps_num <= 0.5 eps_sgs` holds, but the sign means the
   model's dissipation is partly offset by the scheme, not that the scheme
-  helps. The KEEP flux preserves kinetic energy exactly only for cell values
-  (section 4.3); with the unlimited MUSCL states on this stretched,
-  non-orthogonal mesh it does not, as TENO's stencil selection did not in
-  section 8.1. The source has not been localized (the budget is a global
-  sum). Model-off runs were not made for this case.
+  helps. The section below localizes it: three quarters at the faces behind the
+  turbulent inlet, where KEEP on MUSCL's states adds energy that interior
+  faces would cancel, the rest at the wall cells upstream of the base. These
+  results predate the fix there (central part on the cells' values next to
+  open boundaries), which takes the ratio on a spanwise slice from -0.32 to
+  -0.06.
 - **Mesh orthogonality matters for the central flux.** A first mesh had
   vertical mesh lines meeting the slanted faces at 60 degrees: the wall
   cells there grew grid-scale velocity up to Mach 0.4-0.8 within 15-40 ms
@@ -1670,16 +1508,58 @@ et al. (2017), digitized from the vector figures
 - Cost: 626,000 steps of 0.48 us (acoustic CFL 0.8 at the 0.54 mm wall
   cells), 14 ms each on four A100s (2.8 hours).
 
+#### Negative numerical dissipation at open boundaries (#278)
+
+The run above had $\varepsilon_\mathrm{num} = -0.38\,\varepsilon_\mathrm{sgs}$
+with `reconstructed`. The budget splits face by face: each interior face contributes the
+pressure work its two cells see less the kinetic energy its flux moves into them. On a
+spanwise slice of the D/32 mesh (676k cells, restarted from the full run at 0.2 s, 0.2 ms of
+budget) the faces sum to $\varepsilon_\mathrm{num} = -4.1$ against
+$\varepsilon_\mathrm{sgs} = 13.0$ (integrated rates):
+
+| Faces | $\varepsilon_\mathrm{num}$ |
+|---|---|
+| first layer of interior faces behind the inlet | -3.1 |
+| cells at the walls of the bluff body upstream of the base ($-0.5 \le x/D < 0$) | -2.1 |
+| wake and the rest | +1.1 |
+
+**Cause.** With symmetric gradients, KEEP on MUSCL states errs on an interior face by
+$e_f \propto \Delta u\,(\Delta u_{f-1} - \Delta u_{f+1})/8$ (the differences across the faces
+on either side): a dispersive error that cancels between neighboring faces and has zero mean in
+statistically homogeneous flow. At an open boundary the boundary face takes the Riemann
+flux, so the chain of canceling terms is cut, and the one-sided vertex fit that characteristic
+boundaries use for their cells' gradients leaves the face behind them a mean source
+$\propto \langle|\Delta u|^2\rangle - \langle\Delta u\,\Delta u'\rangle > 0$. The
+digital-filter inflow feeds it grid-scale fluctuations. The grading of the mesh adds a term
+$\propto g^2(h_0^2 - h_1^2)$, which is real (a unit test with a linear velocity on a graded mesh)
+but small here: evaluating MUSCL at the face midpoints removes it and changes the slice's
+central velocity term from -3.3 to -3.5.
+
+**Fix.** The interior faces of cells with an open boundary face (any condition but walls and
+symmetry planes) take the central part on the cells' values, as `cell_averages` does
+everywhere; the Riemann part keeps the reconstructed states. On the slice
+$\varepsilon_\mathrm{num}/\varepsilon_\mathrm{sgs}$ goes from -0.32 to -0.06: the inlet source
+is gone, and what is left is the wall cells upstream of the base (-2.1). Taking every boundary
+cell's faces on the cells' values, walls included, makes every region dissipative (+0.16), but
+changes the wall cells of the channel validation (section 8.2) and is left to a separate
+change validated against it. Domains without open boundaries (periodic boxes, channels) are
+unchanged bit for bit. `HybridFlux.ReconstructedCentralFluxAddsNoKineticEnergyAtOpenBoundaries`
+checks that KEEP adds no kinetic energy across a velocity step next to a characteristic inlet.
+The remaining items of #288 (sensor-scaled entropy-stable dissipation, relaxation
+Runge-Kutta) are separate.
+
 #### Volvo bluff body, reacting: set up, not validated
 
 `examples/volvo_bluff_body/reacting.toml`: propane-air at `phi = 0.65`, 288
 K, `U_b = 17.3` m/s; `mechanisms/c3h8_2step.yaml`, the two-step mechanism of
-Westbrook & Dryer (1981) with its fuel step tuned to GRI-Mech 3.0's laminar
-flame (`s_L` 0.209 m/s as GRI, `T_b` 1766 K against 1792, thermal thickness
-0.471 mm against 0.552; Mallard's 1D flame on it: `s_L` -1.5%, `T_max` 1767
-K, thickness 0.473 mm). TFLES with the eddy-viscosity efficiency.
+Westbrook & Dryer (1981) with its fuel step tuned to FFCM-2's laminar flame
+(`s_L` 0.167 m/s as FFCM-2, `T_b` 1772 K against 1796, thermal thickness
+0.587 mm against 0.644). GRI-Mech 3.0, which is not validated for propane,
+gives 0.213 m/s for this flame, 27% above FFCM-2. TFLES with the
+eddy-viscosity efficiency.
 
-What a first attempt on a 2 mm mesh (0.66M cells, `F = 21`) showed before
+What a first attempt on a 2 mm mesh (0.66M cells, `F = 21` with the
+mechanism's earlier, GRI-Mech-tuned flame) showed before
 it was stopped:
 
 - **Cost**: 85 ms per step on four A100s, 8M cells/s, about 24 times the
@@ -1693,8 +1573,8 @@ it was stopped:
   mm edge, 1890 K from an 8 mm one); double flux diverged within 700-2800
   steps.
 
-**Thickening must stay at `F <= 5`**, i.e. `Delta <= delta_L = 0.47` mm
-wherever the flame is, with `n_res = 5`. Estimated cost (0.20 s simulated:
+**Thickening must stay at `F <= 5`**, i.e. `Delta <= delta_L` wherever the
+flame is, with `n_res = 5`. Estimated cost, with the earlier `delta_L` = 0.471 mm (0.20 s simulated:
 0.06 s to establish the flame, 0.14 s of statistics; acoustic time step
 proportional to the smallest cell; 2M cells/s per A100):
 
@@ -1713,26 +1593,7 @@ the inflow-outflow path at `F <= 5` is a premixed slot (Bunsen) jet with
 digital-filter inflow, LES against a Mallard DNS of the same case, as
 for the flame in decaying turbulence.
 
-## 9. Stages
-
-One pull request each, stacked; the umbrella issue links them.
-
-1. **SGS eddy viscosity**: `[les]` with Sigma, WALE, Vreman, Smagorinsky;
-   filter width; SGS heat and species fluxes (single gas and mixtures);
-   time step; `MU_T`; dissipation budget in `[integrals]`; tests and docs.
-2. **Hybrid convective flux**: KEEP flux and compression-only Ducros sensor
-   for single gases, mixtures and double flux; tests and docs.
-3. **Decaying isotropic turbulence validation** (Comte-Bellot & Corrsin):
-   initial-field tool, reference data, example, budget study (upwind vs
-   hybrid, model on vs off, $32^3$/$64^3$).
-4. **Channel validation** at `Re_tau = 395` (590 if affordable), after #172.
-5. **TFLES**: thickening, sensor, Charlette efficiency with Colin's
-   operator, per-cell chemistry time scaling; laminar-flame invariance tests.
-6. **Reacting validation**: flame in decaying turbulence, Volvo bluff body.
-7. **Optional**: PaSR; dynamic Sigma / Lagrangian dynamic Smagorinsky;
-   Scotti filter width; AMD.
-
-## 10. Risks
+## 9. Risks
 
 - **Hybrid flux stability** on irregular tetrahedral meshes. Mitigation:
   `upwind_floor`, tests on tetrahedra, budget.
@@ -1749,7 +1610,7 @@ One pull request each, stacked; the umbrella issue links them.
 ## References
 
 DOIs checked against Crossref. Entries move to [references.md](../references.md)
-with the stage that implements them.
+with the change that implements them.
 
 - Bhagatwala & Lele 2009, *J. Comput. Phys.* 228, 4965. [doi:10.1016/j.jcp.2009.04.009](https://doi.org/10.1016/j.jcp.2009.04.009)
 - Butler & O'Rourke 1977, *Proc. Combust. Inst.* 16, 1503. [doi:10.1016/S0082-0784(77)80432-3](https://doi.org/10.1016/S0082-0784%2877%2980432-3)

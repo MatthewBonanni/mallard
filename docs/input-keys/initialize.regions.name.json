@@ -4,10 +4,12 @@
   "2": "\"initialize.regions[0]\"",
   "3": "\"initialize.regions[0]\""
  },
+ "description": "Name in the terminal output; without it, the entry's place, e.g. `initialize.regions[0]`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initializeregions",
  "set_in": [
   "examples/shock_bubble_2d/input.toml",
   "examples/turbulent_hot_spot_2d/input.toml"

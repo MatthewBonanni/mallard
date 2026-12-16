@@ -1,7 +1,26 @@
 {
+ "description": "(`isosurface`) The variable of `where` and the value [its units] of the surface",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#regions",
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t",
+   "RHO",
+   "U_X",
+   "U_Y",
+   "P",
+   "T",
+   "MACH",
+   "H",
+   "VORTICITY",
+   "Q_CRITERION"
+  ]
+ },
  "required": true,
  "set_in": [
   "examples/hot_gas_regions/input.toml"

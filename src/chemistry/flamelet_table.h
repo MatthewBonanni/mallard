@@ -18,6 +18,7 @@
 #ifndef FLAMELET_TABLE_H
 #define FLAMELET_TABLE_H
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -174,6 +175,42 @@ RecordView<D, Space> on_device(const RecordView<D, Kokkos::HostSpace> & h) {
     return r;
 }
 
+/** @brief Normalized variance of Z, Zvar / (Z (1 - Z)), clamped to [0, 1] (0 where Z (1 - Z) vanishes). */
+KOKKOS_INLINE_FUNCTION double normalized_variance(const double Z, const double Zvar) {
+    const double m = Z * (1.0 - Z);
+    if (!(m > 1e-12)) return 0.0;
+    const double s = Zvar / m;
+    return s < 0.0 ? 0.0 : (s > 1.0 ? 1.0 : s);
+}
+
+/** @brief x normalized between the bounds lo and hi of a bounds axis, (x - lo) / (hi - lo); 0 where they coincide. */
+KOKKOS_INLINE_FUNCTION double between_bounds(const double x, const double lo, const double hi) {
+    const double span = hi - lo;
+    return span > 0.0 ? (x - lo) / span : 0.0;
+}
+
+/** @brief The point p on its first E axes. */
+template <uint32_t E, uint32_t D>
+KOKKOS_INLINE_FUNCTION Point<E> leading(const Point<D> & p) {
+    static_assert(E <= D, "a point on fewer axes");
+    Point<E> q;
+    for (uint32_t a = 0; a < E; a++) {
+        q.lo[a] = p.lo[a];
+        q.t[a] = p.t[a];
+    }
+    return q;
+}
+
+/** @brief The bounds Q_MIN and Q_MAX (fields 0 and 1 of a record) at the point p of the record's axes. */
+template <typename Record, uint32_t D>
+KOKKOS_INLINE_FUNCTION void evaluate_bounds(const Record & record, const Point<D> & p, double & lo, double & hi) {
+    const uint32_t fields[2] = {0, 1};
+    double v[2];
+    record.evaluate(p, fields, 2, v);
+    lo = v[0];
+    hi = v[1];
+}
+
 /**
  * @brief The FPV map (axes Z, SZ = Zvar / (Z (1 - Z)) and LAMBDA, the mean progress
  *        variable normalized between its bounds C_MIN and C_MAX at that (Z, SZ)), on
@@ -186,26 +223,9 @@ struct FPVMap {
     Record3 table;
     Record2 bounds;  // C_MIN, C_MAX on (Z, SZ)
 
-    /** @brief Normalized variance of Z, clamped to [0, 1] (0 where Z (1 - Z) vanishes). */
-    KOKKOS_INLINE_FUNCTION static double normalized_variance(const double Z, const double Zvar) {
-        const double m = Z * (1.0 - Z);
-        if (!(m > 1e-12)) return 0.0;
-        const double s = Zvar / m;
-        return s < 0.0 ? 0.0 : (s > 1.0 ? 1.0 : s);
-    }
-
     /** @brief The bounds C_MIN and C_MAX of the progress variable at the (Z, SZ) of point p. */
     KOKKOS_INLINE_FUNCTION void progress_bounds(const Point<3> & p, double & C_min, double & C_max) const {
-        Point<2> q;
-        for (uint32_t a = 0; a < 2; a++) {
-            q.lo[a] = p.lo[a];
-            q.t[a] = p.t[a];
-        }
-        const uint32_t fields[2] = {0, 1};
-        double v[2];
-        bounds.evaluate(q, fields, 2, v);
-        C_min = v[0];
-        C_max = v[1];
+        evaluate_bounds(bounds, leading<2>(p), C_min, C_max);
     }
 
     /**
@@ -219,9 +239,49 @@ struct FPVMap {
         table.locate_axis(1, normalized_variance(Z, Zvar), p.lo[1], p.t[1]);
         double C_min, C_max;
         progress_bounds(p, C_min, C_max);
-        const double span = C_max - C_min;
-        const double Lambda = span > 0.0 ? (C - C_min) / span : 0.0;
-        table.locate_axis(2, Lambda, p.lo[2], p.t[2]);
+        table.locate_axis(2, between_bounds(C, C_min, C_max), p.lo[2], p.t[2]);
+        return p;
+    }
+};
+
+/**
+ * @brief The FPV map of a table with heat loss (axes Z, SZ, H_NORM and LAMBDA): H_NORM is the
+ *        mean enthalpy H normalized between its bounds H_MIN and H_MAX at (Z, SZ), then LAMBDA the
+ *        mean progress variable between its bounds C_MIN and C_MAX at (Z, SZ, H_NORM). On a record
+ *        of the fields a caller packed (on the four axes) and the records of the bounds, each a
+ *        TableView or a RecordView. Plain aggregate, captured by value in kernels.
+ */
+template <typename Record4, typename Record2, typename Record3>
+struct HeatLossMap {
+    Record4 table;
+    Record2 enthalpy;  // H_MIN, H_MAX on (Z, SZ)
+    Record3 progress;  // C_MIN, C_MAX on (Z, SZ, H_NORM)
+
+    /** @brief The bounds H_MIN and H_MAX of the enthalpy at the (Z, SZ) of point p. */
+    KOKKOS_INLINE_FUNCTION void enthalpy_bounds(const Point<4> & p, double & H_min, double & H_max) const {
+        evaluate_bounds(enthalpy, leading<2>(p), H_min, H_max);
+    }
+
+    /** @brief The bounds C_MIN and C_MAX of the progress variable at the (Z, SZ, H_NORM) of point p. */
+    KOKKOS_INLINE_FUNCTION void progress_bounds(const Point<4> & p, double & C_min, double & C_max) const {
+        evaluate_bounds(progress, leading<3>(p), C_min, C_max);
+    }
+
+    /**
+     * @brief The table point of a mean mixture fraction Z, its variance Zvar, the mean enthalpy H
+     *        (J/kg) and the mean progress variable C: H_NORM = (H - H_MIN) / (H_MAX - H_MIN), then
+     *        LAMBDA = (C - C_MIN) / (C_MAX - C_MIN) at that H_NORM, each clamped to its axis (0
+     *        where its bounds coincide).
+     */
+    KOKKOS_INLINE_FUNCTION Point<4> locate(const double Z, const double Zvar, const double H, const double C) const {
+        Point<4> p;
+        table.locate_axis(0, Z, p.lo[0], p.t[0]);
+        table.locate_axis(1, normalized_variance(Z, Zvar), p.lo[1], p.t[1]);
+        double lo, hi;
+        enthalpy_bounds(p, lo, hi);
+        table.locate_axis(2, between_bounds(H, lo, hi), p.lo[2], p.t[2]);
+        progress_bounds(p, lo, hi);
+        table.locate_axis(3, between_bounds(C, lo, hi), p.lo[3], p.t[3]);
         return p;
     }
 };
@@ -233,6 +293,11 @@ using FPV = FPVMap<TableView<3, Value, MemorySpace>, TableView<2, Value, MemoryS
 /** @brief The FPV map on records each of its own precision. */
 template <typename MemorySpace = Kokkos::DefaultExecutionSpace::memory_space>
 using FPVRecords = FPVMap<RecordView<3, MemorySpace>, RecordView<2, MemorySpace>>;
+
+/** @brief The FPV map of a heat-loss table on records of one precision. */
+template <typename Value = double, typename MemorySpace = Kokkos::DefaultExecutionSpace::memory_space>
+using HeatLoss =
+    HeatLossMap<TableView<4, Value, MemorySpace>, TableView<2, Value, MemorySpace>, TableView<3, Value, MemorySpace>>;
 
 /**
  * @brief A table read from an HDF5 file (docs/design/table_format.md): the
@@ -282,8 +347,8 @@ class Table {
 
         /**
          * @brief Read a table file and check it against the format and the contract of its
-         *        model and thermodynamics tags. Reads the fields of the contract, HRR and the
-         *        species block; other fields are ignored.
+         *        model and thermodynamics tags. Reads the fields of the contract, the optional
+         *        ones (HRR; SL and DELTA_L of fpi) and the species block; other fields are ignored.
          * @throws InputError in a build without HDF5
          * @throws std::runtime_error naming the file and what is wrong with it
          */
@@ -306,12 +371,29 @@ class Table {
         double pressure() const { return m_pressure; }
         /** @brief The transport model of the flamelets ("unity-lewis", ...); empty for a table built from parts. */
         const std::string & transport() const { return m_transport; }
+        /** @brief An fpi table's premixed flames ("free" or "burner"); empty for other models. */
+        const std::string & flame() const { return m_flame; }
+        /** @brief The leanest and richest Z of an fpi table's flames; zeros for other models. */
+        const std::array<double, 2> & flammability() const { return m_flammability; }
         /** @brief "<name> <version>" of the generator that wrote the table, for the run log. */
         const std::string & generator() const { return m_generator; }
         /** @brief "<name> sha256:<hash>" of the mechanism the table was generated with, for the run log. */
         const std::string & mechanism() const { return m_mechanism; }
         /** @brief The definitions of an fpv table's control variables (empty for a table built from parts). */
         const Definitions & definitions() const { return m_definitions; }
+
+        /** @brief The table's /provenance: its generator, creation time, mechanism and dependencies. */
+        struct Provenance {
+            std::string generator;
+            std::string generator_version;
+            std::string created;
+            std::string mechanism;
+            std::string mechanism_sha256;
+            std::vector<std::pair<std::string, std::string>> dependencies;  // library and version, in name order
+        };
+
+        /** @brief The provenance read from the file; empty for a table built from parts. */
+        const Provenance & provenance() const { return m_provenance; }
 
         /** @brief The named field, or null. */
         const Field * field(const std::string & name) const;
@@ -376,8 +458,8 @@ class Table {
         }
 
         /**
-         * @brief The FPV map of a table that meets the contract of model "fpv", in host memory, on
-         *        the record of the named fields.
+         * @brief The FPV map of a table that meets the contract of model "fpv" or "fpi" without
+         *        the heat-loss axis, in host memory, on the record of the named fields.
          * @throws std::runtime_error naming what the table lacks, or as pack()
          */
         template <typename Value = double>
@@ -387,8 +469,9 @@ class Table {
         }
 
         /**
-         * @brief The FPV map of a table that meets the contract of model "fpv", in host memory, on
-         *        the record of the named fields and that of the bounds, each in its fields' precision.
+         * @brief The FPV map of a table that meets the contract of model "fpv" or "fpi" without
+         *        the heat-loss axis, in host memory, on the record of the named fields and that of the
+         *        bounds, each in its fields' precision.
          * @throws std::runtime_error naming what the table lacks, or as pack()
          */
         FPVRecords<Kokkos::HostSpace> fpv_records(const std::vector<std::string> & names) const {
@@ -403,11 +486,33 @@ class Table {
             return FPV<Value>{on_device(h.table), on_device(h.bounds)};
         }
 
+        /** @brief Whether the table has the heat-loss axis H_NORM. */
+        bool heat_loss() const;
+
+        /**
+         * @brief The FPV map of a heat-loss table (model "fpv" or "fpi" with the axis H_NORM), in
+         *        host memory, on the record of the named fields.
+         * @throws std::runtime_error naming what the table lacks, or as pack()
+         */
+        template <typename Value = double>
+        HeatLoss<Value, Kokkos::HostSpace> heat_loss_host(const std::vector<std::string> & names) const {
+            require_heat_loss();
+            return {pack<4, Value>(names), pack<2, Value>({"H_MIN", "H_MAX"}), pack<3, Value>({"C_MIN", "C_MAX"})};
+        }
+
+        /** @brief As heat_loss_host(), in the default device's memory. */
+        template <typename Value = double>
+        HeatLoss<Value> heat_loss_map(const std::vector<std::string> & names) const {
+            const HeatLoss<Value, Kokkos::HostSpace> h = heat_loss_host<Value>(names);
+            return {on_device(h.table), on_device(h.enthalpy), on_device(h.progress)};
+        }
+
     private:
         Table() = default;
         void finish();                // container checks: axes, fields, values and bounds
         void check_contract() const;  // the model's and thermodynamics' axes, fields and values
         void require_fpv() const;
+        void require_heat_loss() const;
         void check_definitions() const;  // fpv: the weights name species of the block, and C = sum_k w_k Y_k
         std::vector<uint32_t> record_axes(const std::vector<std::string> & names, uint32_t d, bool single) const;
 
@@ -418,11 +523,20 @@ class Table {
         std::vector<Field> m_fields;
         std::vector<std::string> m_species;
         std::string m_transport;
+        std::string m_flame;
+        std::array<double, 2> m_flammability = {0.0, 0.0};
         std::string m_generator;
         std::string m_mechanism;
+        Provenance m_provenance;
         double m_pressure = 0.0;
         Definitions m_definitions;
 };
+
+/**
+ * @brief The warning W-TABLE-TRANSPORT of a table whose flamelets were not computed at unity Lewis number,
+ *        as the flamelet gas diffuses; empty for one that was.
+ */
+std::string transport_warning(const Table & table, const std::string & file);
 
 } // namespace flamelet
 

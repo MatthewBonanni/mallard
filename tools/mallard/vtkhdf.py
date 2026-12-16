@@ -47,12 +47,22 @@ def is_series_file(path):
 
 
 def snapshots(path):
-    """The snapshots of a VTKHDF file: a SeriesSnapshot per step of a series file, else the file."""
+    """The snapshots of a VTKHDF file: a SeriesSnapshot per step of a series file, none of a mesh file
+    (PREFIX_mesh.vtkhdf, the geometry its snapshots link to), else the file."""
     with h5py.File(path, "r") as f:
         g = f["VTKHDF"]
         if "Steps" not in g:
-            return [path]
+            return [path] if "FieldData/TIME" in g else []
         return [SeriesSnapshot(path, k) for k in range(int(g["Steps"].attrs["NSteps"]))]
+
+
+def indexed_files(path):
+    """The snapshot files a series file indexes (paths beside it), none for other files."""
+    with h5py.File(path, "r") as f:
+        if "mallard_series_files" not in f:
+            return []
+        names = [n.decode() if isinstance(n, bytes) else str(n) for n in f["mallard_series_files"][...]]
+    return [os.path.join(os.path.dirname(path), n) for n in names]
 
 
 def times(path):

@@ -233,6 +233,15 @@ TEST(MPITest, MixtureWallsMatchSerial) {
     }
 }
 
+TEST(MPITest, MixtureReconstructionGradientsMatchSerial) {
+    // Halo layer 1 reconstructs its own species polynomials and point gradients
+    const std::string input =
+        mixture_input("viscous_gradients = \"reconstruction\"\n", "type = \"TENO\"\norder = 5\n", "", "navier_stokes");
+    expect_matches_serial(input);
+    // And the LES models, from the same polynomials
+    expect_matches_serial(input + "[les]\nmodel = \"wale\"\n");
+}
+
 TEST(MPITest, MUSCLMatchesSerial) {
     // Also MUSCL's rows: the outermost halo layer has none, since its missing faces would look like boundary
     // faces and give it rows, equal on the grid to its owners' but not bitwise, that its owners' cells could share
@@ -261,6 +270,30 @@ TEST(MPITest, TENOOnQuadsMatchesSerial) {
     expect_matches_serial(box_input("cartesian", "type = \"TENO\"\norder = 5\n", EULER,
                                     bcs("type = \"outlet_extrapolation\"\n", "type = \"symmetry\"\n",
                                         "type = \"symmetry\"\n", "type = \"outlet_extrapolation\"\n"), 20));
+}
+
+TEST(MPITest, ReconstructionGradientsAtWallsAndSymmetryPlanesMatchSerial) {
+    // Wall fits read cells of the stencil that may be halo cells, and walls and symmetry planes take the
+    // polynomial gradients of their cells
+    for (const std::string mesh : {"cartesian", "cartesian_tri"}) {
+        std::string input = box_input(mesh, "type = \"TENO\"\norder = 5\n", NS,
+                                      bcs("type = \"outlet_extrapolation\"\n", "type = \"symmetry\"\n",
+                                          "type = \"wall_adiabatic\"\nu = [0.2, 0.0]\n",
+                                          "type = \"wall_isothermal\"\nT = 1.2\n"), 10);
+        input.insert(input.find("[numerics]\n") + 11, "viscous_gradients = \"reconstruction\"\n");
+        expect_matches_serial(input);
+    }
+}
+
+TEST(MPITest, AxisymmetricReconstructionGradientsMatchSerial) {
+    // r-weighted face points and the hoop stress at the face points, with wall fits on the top wall
+    for (const std::string mesh : {"cartesian", "cartesian_tri"}) {
+        std::string input = box_input(mesh, "type = \"TENO\"\norder = 5\n", NS + "axisymmetric = true\n",
+                                      bcs("type = \"outlet_extrapolation\"\n", "type = \"outlet_extrapolation\"\n",
+                                          "type = \"wall_isothermal\"\nT = 1.2\n", "type = \"symmetry\"\n"), 10);
+        input.insert(input.find("[numerics]\n") + 11, "viscous_gradients = \"reconstruction\"\n");
+        expect_matches_serial(input);
+    }
 }
 
 TEST(MPITest, TENOOnTrianglesMatchesSerial) {
@@ -605,6 +638,11 @@ TEST(MPITest, LargeEddySimulationMatchesSerialWithAndWithoutStepGraphs) {
     teno.replace(teno.find(muscl), muscl.size(), "type = \"TENO\"\norder = 3\n");
     expect_matches_serial_with_and_without_step_graphs(teno + "[les]\nmodel = \"vreman\"\ndynamic = true\n"
                                                               "gradients = \"reconstruction\"\n");
+    // Viscous gradients of the reconstruction: the models' too, with the walls' fits
+    std::string polynomial = input;
+    polynomial.replace(polynomial.find(muscl), muscl.size(), "type = \"TENO\"\norder = 5\n");
+    polynomial.insert(polynomial.find("[numerics]\n") + 11, "viscous_gradients = \"reconstruction\"\n");
+    expect_matches_serial_with_and_without_step_graphs(polynomial + "[les]\nmodel = \"wale\"\ndynamic = true\n");
 }
 
 TEST(MPITest, StepReductionsKernelByKernelMatchSerial) {
@@ -786,6 +824,34 @@ TEST(MPITest, HybridConvectiveFluxMatchesSerial) {
     expect_matches_serial(mixture_input(hybrid + "double_flux = true\n" + cells, "type = \"MUSCL\"\n", "", "euler"));
 }
 
+TEST(MPITest, EntropyConservativeHybridFluxMatchesSerialWithAndWithoutStepGraphs) {
+    // The central flux reads the halo cells' W, the sensor their gradients
+    std::string input = box_input("cartesian_tri", "type = \"TENO\"\norder = 3\n", EULER,
+                                  bcs("type = \"outlet_extrapolation\"\n", "type = \"symmetry\"\n",
+                                      "type = \"wall_adiabatic\"\n", "type = \"outlet_extrapolation\"\n"), 20);
+    input.replace(input.find("[numerics]\n"), 11, "[numerics]\nconvective_flux = \"hybrid\"\n");
+    expect_matches_serial_with_and_without_step_graphs(input + "[numerics.hybrid]\ntwo_point = \"ranocha\"\n");
+    // And the entropy-stable dissipation, on every face
+    expect_matches_serial_with_and_without_step_graphs(
+        input + "[numerics.hybrid]\ndissipation = \"entropy_stable\"\nupwind_floor = 0.1\n");
+}
+
+TEST(MPITest, PressureEquilibriumHybridFluxMatchesSerialWithAndWithoutStepGraphs) {
+    // APEC's energy kernel reads the halo cells' eps_k and the faces' species slots
+    const std::string pep = "convective_flux = \"hybrid\"\n[numerics.hybrid]\ntwo_point = \"pep\"\n";
+    expect_matches_serial_with_and_without_step_graphs(mixture_input(pep, "type = \"MUSCL\"\n", "", "euler"));
+    expect_matches_serial(mixture_input("double_flux = true\n" + pep, "type = \"MUSCL\"\n", "", "euler"));
+}
+
+TEST(MPITest, MixtureEntropyConservativeHybridFluxMatchesSerialWithAndWithoutStepGraphs) {
+    // The species kernel reads the halo cells' thermodynamics and adds to the faces' species slots
+    const std::string ec = "convective_flux = \"hybrid\"\n[numerics.hybrid]\ntwo_point = \"gouasmi\"\n";
+    expect_matches_serial_with_and_without_step_graphs(mixture_input(ec, "type = \"MUSCL\"\n", "", "euler"));
+    expect_matches_serial_with_and_without_step_graphs(mixture_input(
+        "convective_flux = \"hybrid\"\n[numerics.hybrid]\ndissipation = \"entropy_stable\"\nupwind_floor = 0.1\n",
+        "type = \"MUSCL\"\n", "", "euler"));
+}
+
 TEST(MPITest, CharacteristicBoundariesAndSpongesMatchSerialWithAndWithoutStepGraphs) {
     // The transverse terms read the cells of neighboring boundary faces, which
     // may be halo cells; the incoming waves advance over the device's dt, and
@@ -804,6 +870,16 @@ TEST(MPITest, CharacteristicBoundariesAndSpongesMatchSerialWithAndWithoutStepGra
                           20) +
                 sponge);
         }
+    }
+    // Stagnation and mass-flow inlets relax toward their p0 and mass flux
+    for (const std::string & inlet : {std::string("type = \"inlet_stagnation\"\np0 = 1.07\nT0 = 1.02\ndirection = [1.0, 0.2]\n"),
+                                      std::string("type = \"inlet_mass_flow\"\nmass_flux = 0.3\nT = 1.0\n")}) {
+        expect_matches_serial_with_and_without_step_graphs(
+            box_input("cartesian_tri", "type = \"MUSCL\"\n", NS,
+                      bcs((inlet + "nscbc.L = 1.0\nnscbc.sigma = 2.0\n").c_str(),
+                          "type = \"outlet_pressure\"\np = 1.0\nnscbc.L = 1.0\n", "type = \"wall_adiabatic\"\n",
+                          "type = \"wall_adiabatic\"\n"),
+                      20));
     }
 }
 
@@ -862,6 +938,30 @@ TEST(MPITest, InitialRegionsAndDataMatchSerial) {
                           "region = {type = \"disk\", center = [0.7, 0.15], radius = 0.1, edge = 0.02}\n");
 }
 
+TEST(MPITest, InitialDataRangesAtTheCellsMatchSerial) {
+    // Each rank counts its owned cells beyond the table; the log and the error are the whole mesh's
+    const std::string table = write_temp("coverage.csv", "r,T\n0,3\n0.25,1.2\n0.6,1\n");
+    const std::string data = "[[initialize.regions]]\nregion = {type = \"disk\", center = [0.4, 0.4], radius = 0.3}\n"
+                             "T = \"flame_T\"\n"
+                             "[[initialize.data]]\nname = \"flame\"\nfile = \"" + table + "\"\n"
+                             "at = [\"hypot(x - 0.4, y - 0.4)\"]\n";
+    const std::string input = box_input("cartesian_tri", "type = \"MUSCL\"\n", EULER,
+                                        bcs("type = \"symmetry\"\n", "type = \"symmetry\"\n", "type = \"symmetry\"\n",
+                                            "type = \"symmetry\"\n"),
+                                        1) +
+                              data;
+    Solver distributed;
+    distributed.init(parse_toml(input));
+    Solver serial;
+    serial.set_distributed(false);
+    serial.init(parse_toml(input));
+    EXPECT_NE(serial.get_initial_state().find("cells beyond the column's 0 to 0.6 take its end values"),
+              std::string::npos)
+        << serial.get_initial_state();
+    EXPECT_EQ(distributed.get_initial_state(), serial.get_initial_state());
+    EXPECT_THROW(Solver().init(parse_toml(input + "outside = \"error\"\n")), InputError);
+}
+
 TEST(MPITest, SyntheticTurbulenceMatchesSerial) {
     // The default period is the mesh's bounding box, reduced over the ranks;
     // the modes come from the seed alone
@@ -876,11 +976,13 @@ TEST(MPITest, SyntheticTurbulenceMatchesSerial) {
 
 TEST(MPITest, SyntheticTurbulenceInletMatchesSerialWithAndWithoutStepGraphs) {
     // A step graph picks and filters the inflow planes at the device's stage and
-    // step-end times; planes enter and leave the cache within the run
+    // step-end times; planes enter and leave the cache within the run. The solenoidal
+    // field's zero net flux sums the potential's derivatives over the whole inlet
     const std::string inlet = "type = \"inlet_state\"\nu = [0.3, 0.0]\np = 1.0\nT = 1.0\nnscbc.L = 1.0\n"
                               "[boundaries.turbulence]\nreynolds_stress = [0.004, 0.002, -0.001]\nlength_scale = 0.2\n"
                               "convection_velocity = 2.0\n";
-    for (const std::string & flux : {std::string(""), std::string("zero_net_flux = false\n")}) {
+    for (const std::string & flux :
+         {std::string(""), std::string("zero_net_flux = false\n"), std::string("solenoidal = true\n")}) {
         expect_matches_serial_with_and_without_step_graphs(
             box_input("cartesian_tri", "type = \"MUSCL\"\n", NS,
                       bcs((inlet + flux).c_str(), "type = \"outlet_pressure\"\np = 1.0\nnscbc.L = 1.0\n",
@@ -985,6 +1087,174 @@ TEST(MPITest, RestartFilesDoNotDependOnTheRankCount) {
     serial.init(parse_toml(input));
     serial.run();
     EXPECT_EQ(max_rel_diff(gather(serial), U_ref), 0.0);
+    comm::barrier();
+}
+
+namespace {
+
+/** @brief Tracers sprayed into a corner of a periodic box, densely: a few of its cells hold every particle. */
+std::string spray_case(uint32_t n_steps, const std::string & initialize, const std::string & extra) {
+    std::ostringstream s;
+    s << "[run]\nn_steps = " << n_steps << "\ndt = 0.004\n"
+      << "[mesh]\ntype = \"cartesian\"\nNx = 32\nNy = 32\nLx = 1.0\nLy = 1.0\n"
+      << "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
+      << "[initialize]\n" << initialize << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"SSPRK3\"\n"
+      << "[numerics.face_reconstruction]\ntype = \"MUSCL\"\n"
+      << "[physics]\n" << EULER << "gamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n"
+      << "[output]\ncheck_interval = 1000000\n"
+      << "[particles]\ntype = \"tracer\"\n"
+      << "[[particles.injectors]]\nname = \"spray\"\nregion = {type = \"rectangle\", center = [0.2, 0.2], size = "
+         "[0.25, 0.25]}\nrate = 1e5\n"
+      << extra;
+    return s.str();
+}
+
+const std::string SPRAY_FLOW = "type = \"analytical\"\nrho = \"1.0\"\np = \"1.0\"\n"
+                               "u = [\"0.5 + 0.2 * sin(2 * pi * y)\", \"0.3 + 0.2 * sin(2 * pi * x)\"]\n";
+
+/**
+ * @brief Largest over mean work of the ranks: owned cells, and the restart file's particles in them at the default
+ *        particle_weight, a tenth of a cell each.
+ */
+double work_imbalance(const Solver & solver, const std::string & file) {
+    std::ifstream in(file, std::ios::binary);
+    const RestartHeader header = read_restart_header(in, file);
+    const std::vector<double> * cells = nullptr;
+    for (const auto & [name, values] : header.arrays) {
+        if (name == "PARTICLE_CELL") cells = &values;
+    }
+    EXPECT_NE(cells, nullptr);
+    if (cells == nullptr) return 0.0;
+    const Mesh & mesh = *solver.get_mesh();
+    std::set<uint64_t> owned;
+    for (uint32_t c = 0; c < mesh.n_owned(); c++) owned.insert(mesh.h_global_cell(c));
+    uint64_t mine = 10 * mesh.n_owned();
+    for (const double g : *cells) mine += owned.count(uint64_t(g));
+    const uint64_t most = comm::allreduce(mine, comm::Op::MAX);
+    const uint64_t total = comm::allreduce(mine, comm::Op::SUM);
+    return double(most) * comm::size() / double(total);
+}
+
+} // namespace
+
+TEST(MPITest, ParticleWeightedPartitionSpreadsADenseSprayAndChangesNoBit) {
+    const std::string dir = io_dir() + "/spray";
+    if (comm::is_root()) std::filesystem::remove_all(dir);
+    comm::barrier();
+    const std::string writer = "[[write_data]]\nprefix = \"" + dir + "/r\"\nformat = \"restart\"\ninterval = 20\n";
+    const std::string file = dir + "/r_000020.restart";
+    const std::string from = "type = \"restart\"\nfile = \"" + file + "\"\n";
+
+    Solver reference;
+    reference.set_distributed(false);
+    reference.init(parse_toml(spray_case(40, SPRAY_FLOW, "")));
+    reference.run();
+    const auto U_ref = gather(reference);
+    const std::vector<particles::Record> expected = reference.get_particles()->gather();
+    ASSERT_GT(expected.size(), 1000u);
+    {
+        Solver first;
+        first.init(parse_toml(spray_case(20, SPRAY_FLOW, writer)));
+        first.run();
+    }
+    comm::barrier();
+
+    // The restart partitions by the file's particles, and continues bit for bit
+    Solver weighted;
+    weighted.init(parse_toml(spray_case(40, from, "")));
+    const double balanced = work_imbalance(weighted, file);
+    weighted.run();
+    EXPECT_EQ(max_rel_diff(gather(weighted), U_ref), 0.0);
+    const std::vector<particles::Record> records = weighted.get_particles()->gather();
+    ASSERT_EQ(records.size(), expected.size());
+    for (size_t k = 0; k < records.size(); k++) {
+        ASSERT_EQ(records[k].id, expected[k].id);
+        for (size_t d = 0; d < N_DIM; d++) EXPECT_EQ(records[k].x[d], expected[k].x[d]) << "particle " << k;
+    }
+    EXPECT_EQ(weighted.get_particles()->removed(), reference.get_particles()->removed());
+
+    if (comm::size() > 1) {
+        // Unweighted, one rank's slab holds the whole spray
+        Solver unweighted;
+        unweighted.init(parse_toml(spray_case(40, from, "[parallel]\nparticle_weight = 0.0\n")));
+        EXPECT_GT(work_imbalance(unweighted, file), 1.3);
+        EXPECT_LT(balanced, 1.1);
+    }
+    comm::barrier();
+}
+
+namespace {
+
+/**
+ * @brief The spray case's flow and box, with 64 tracers in each of the 8 x 8 cells of its corner, on a lattice of
+ *        spacing an eighth of a cell that keeps them off the faces.
+ */
+std::string seeded_case(uint32_t n_steps, const std::string & extra) {
+    std::string input = spray_case(n_steps, SPRAY_FLOW, "");
+    input = input.substr(0, input.find("[[particles.injectors]]"));
+    const double h = 1.0 / 32.0;
+    std::ostringstream s;
+    s.precision(17);
+    s << "[particles.lattice]\nlo = [" << h / 16 << ", " << h / 16 << "]\nhi = [" << 8 * h - h / 16 << ", "
+      << 8 * h - h / 16 << "]\nn = [64, 64]\n";
+    return input + s.str() + extra;
+}
+
+/** @brief Largest over mean work, owned cells plus a tenth of a cell per tracer, from where seeded_case puts them. */
+double seeded_imbalance(const Solver & solver) {
+    const Mesh & mesh = *solver.get_mesh();
+    uint64_t tracers = 0;
+    for (uint32_t c = 0; c < mesh.n_owned(); c++) {
+        std::array<double, N_DIM> x{};
+        const uint32_t n = mesh.h_n_nodes_of_cell(c);
+        for (uint32_t k = 0; k < n; k++) FOR_I_DIM x[i] += double(mesh.h_node_coords(mesh.h_node_of_cell(c, k), i)) / n;
+        if (x[0] < 0.25 && x[1] < 0.25) tracers += 64;
+    }
+    const double work = double(mesh.n_owned()) + 0.1 * double(tracers);
+    return comm::allreduce(work, comm::Op::MAX) * comm::size() / (1024.0 + 0.1 * 4096.0);
+}
+
+} // namespace
+
+/**
+ * @brief Seeds weigh the partition as a restart file's particles do: the corner's tracers spread over the ranks, the
+ *        run report's work imbalance is that of where they are, and the run matches a serial one bit for bit.
+ */
+TEST(MPITest, SeededParticlesWeighThePartitionAndChangeNoBit) {
+    Solver reference;
+    reference.set_distributed(false);
+    reference.init(parse_toml(seeded_case(10, "")));
+    reference.run();
+    const auto U_ref = gather(reference);
+    const std::vector<particles::Record> expected = reference.get_particles()->gather();
+    ASSERT_EQ(expected.size(), 4096u);
+
+    Solver weighted;
+    weighted.init(parse_toml(seeded_case(10, "")));
+    const double balanced = seeded_imbalance(weighted);
+    if (comm::size() > 1) {
+        const MeshSetup::Partition & p = *weighted.get_mesh_setup().partition;
+        EXPECT_EQ(p.particles, 4096u);
+        EXPECT_DOUBLE_EQ(p.work_imbalance, balanced);
+        EXPECT_NE(p.partitioner.find("weighted by particles"), std::string::npos) << p.partitioner;
+    }
+    weighted.run();
+    EXPECT_EQ(max_rel_diff(gather(weighted), U_ref), 0.0);
+    const std::vector<particles::Record> records = weighted.get_particles()->gather();
+    ASSERT_EQ(records.size(), expected.size());
+    for (size_t k = 0; k < records.size(); k++) {
+        ASSERT_EQ(records[k].id, expected[k].id);
+        for (size_t d = 0; d < N_DIM; d++) EXPECT_EQ(records[k].x[d], expected[k].x[d]) << "particle " << k;
+    }
+
+    if (comm::size() > 1) {
+        Solver unweighted;
+        unweighted.init(parse_toml(seeded_case(10, "[parallel]\nparticle_weight = 0.0\n")));
+        const double skewed = seeded_imbalance(unweighted);
+        EXPECT_DOUBLE_EQ(unweighted.get_mesh_setup().partition->work_imbalance, skewed);
+        EXPECT_GT(skewed, 1.25);
+        EXPECT_LT(balanced, 1.1);
+    }
     comm::barrier();
 }
 
@@ -1259,6 +1529,55 @@ TEST(MPITest, PointProbesAndReductionsDoNotDependOnTheRankCount) {
             EXPECT_FALSE(a.empty()) << file;
             EXPECT_EQ(without_run_metadata(read(dir + "/ranks/" + file)), a) << file;
         }
+    }
+    comm::barrier();
+}
+
+TEST(MPITest, MovingProbesDoNotDependOnTheRankCount) {
+    // Points and a line that move across the ranks' cells and out of the domain, located anew at each write: the
+    // samples (NaN outside), their cells' point values and the reductions match bitwise
+    const std::string dir = io_dir() + "_moving_probes";
+    if (comm::is_root()) std::filesystem::remove_all(dir);
+    comm::barrier();
+    auto probes = [&](const std::string & sub) {
+        const std::string at = "file = \"" + dir + "/" + sub;
+        return "[[probes]]\nname = \"points\"\n" + at + "/points.csv\"\nfields = [\"RHO\", \"P\"]\nsampling = \"point\"\n"
+               "type = \"points\"\npoints = [[0.13, 0.41], [0.52, 0.77], [0.86, 0.2]]\ntranslate = [\"5 * t\", \"-2 * t\"]\n"
+               "reductions = [\"mean\", \"min\"]\nreductions_" + at + "/points_red.csv\"\ninterval = 4\n"
+               "[[probes]]\nname = \"line\"\n" + at + "/line.csv\"\nfields = [\"RHO\", \"U\"]\nstart = [0.1, 0.4]\n"
+               "end = [0.9, 0.45]\nn_points = 23\nrotate = \"300 * t\"\npivot = [0.6, 0.4]\ntranslate = [\"3 * t\", 0]\n"
+               "reductions = [\"integral\", \"max\"]\nreductions_" + at + "/line_red.csv\"\ninterval = 4\n";
+    };
+    auto input = [&](const std::string & sub) {
+        return box_input("cartesian_tri", "type = \"TENO\"\norder = 3\n", EULER,
+                         bcs("type = \"outlet_extrapolation\"\n", "type = \"symmetry\"\n", "type = \"wall_adiabatic\"\n",
+                             "type = \"outlet_extrapolation\"\n"),
+                         20) +
+               probes(sub);
+    };
+    Solver reference;
+    reference.set_distributed(false);
+    reference.init(parse_toml(input(serial_name("serial"))));
+    reference.run();
+    Solver distributed;
+    distributed.init(parse_toml(input("ranks")));
+    distributed.run();
+    comm::barrier();
+    if (comm::is_root()) {
+        auto read = [](const std::string & path) {
+            std::ifstream in(path);
+            std::stringstream ss;
+            ss << in.rdbuf();
+            return ss.str();
+        };
+        for (const char * file : {"points.csv", "points_red.csv", "line.csv", "line_red.csv"}) {
+            const std::string a = without_run_metadata(read(dir + "/serial/" + file));
+            EXPECT_FALSE(a.empty()) << file;
+            EXPECT_EQ(without_run_metadata(read(dir + "/ranks/" + file)), a) << file;
+        }
+        // The samples moved, and some left the domain
+        const std::string line = read(dir + "/ranks/line.csv");
+        EXPECT_NE(line.find("nan"), std::string::npos);
     }
     comm::barrier();
 }

@@ -5,6 +5,7 @@ run block of any output file (named "provenance" before Mallard 0.10),
 snapshot_blocks() its snapshot blocks, units() and long_names() the units and
 descriptions of its fields, resolved_input() the input that made it."""
 import json
+import math
 import os
 import re
 import struct
@@ -121,16 +122,20 @@ def _read_pvtu(path):
 def series(directory, pattern="*"):
     """The snapshots of a series in a directory that match pattern, in the
     order of the step and time they record (files of Mallard before 0.10 by
-    time alone): the VTKHDF snapshots (each snapshot of a series file),
+    time alone): the VTKHDF snapshots (each snapshot of a series file, not
+    the files it indexes, nor the mesh file the snapshots link to),
     else the PVTU files of an MPI run (not their pieces), else the VTU, VTP
-    (or HDF5) files."""
+    (or HDF5) files; not high-order views (PREFIX_high_order...) unless
+    pattern names them."""
     import glob
-    files = sorted(glob.glob(os.path.join(directory, pattern)))
+    from .reader import is_high_order_view
+    files = sorted(f for f in glob.glob(os.path.join(directory, pattern)) if not is_high_order_view(f, pattern))
     vtkhdf = [f for f in files if f.endswith(".vtkhdf")]
     parallel = [f for f in files if f.endswith(".pvtu")]
     if vtkhdf:
-        from .vtkhdf import snapshots
-        chosen = [s for f in vtkhdf for s in snapshots(f)]
+        from .vtkhdf import indexed_files, snapshots
+        indexed = {os.path.abspath(i) for f in vtkhdf for i in indexed_files(f)}
+        chosen = [s for f in vtkhdf if os.path.abspath(f) not in indexed for s in snapshots(f)]
     elif parallel:
         chosen = parallel
     else:
@@ -271,20 +276,31 @@ def _read_ascii(text):
     return pts, conn, offs, types, out
 
 
-# Boundary of quadratic 2D cells (VTK Lagrange triangle, quadrilateral): corners and edge nodes in turn
-_OUTLINE = {69: [0, 3, 1, 4, 2, 5], 70: [0, 4, 1, 5, 2, 6, 3, 7]}
+def _outline(vtk_type, n):
+    """The boundary nodes in order of a 2D cell of VTK type vtk_type with n nodes: for VTK Lagrange
+    triangles (69) and quadrilaterals (70) of any order, the corners and edge nodes in turn."""
+    if vtk_type == 69:
+        m = (math.isqrt(8 * n + 1) - 3) // 2 - 1
+        edges = [list(range(3 + e * m, 3 + (e + 1) * m)) for e in range(3)]
+        return [0, *edges[0], 1, *edges[1], 2, *edges[2]]
+    if vtk_type == 70:
+        m = math.isqrt(n) - 2
+        edges = [list(range(4 + e * m, 4 + (e + 1) * m)) for e in range(4)]
+        # VTK runs the last two edges from 3 to 2 and from 0 to 3
+        return [0, *edges[0], 1, *edges[1], 2, *edges[2][::-1], 3, *edges[3][::-1]]
+    return list(range(n))
 
 
 def outlines(conn, offs, types):
     """{(cells, outline): node ids} of 2D cells grouped by shape: the cells
     (indices) and each one's boundary nodes in order, the edge nodes of
-    curved (quadratic) cells between their corners."""
+    curved (Lagrange) cells between their corners."""
     starts = np.concatenate([[0], offs[:-1]])
     sizes = offs - starts
     groups = []
     for t, n in sorted(set(zip(types.tolist(), sizes.tolist()))):
         sel = np.nonzero((types == t) & (sizes == n))[0]
-        local = _OUTLINE.get(t, list(range(n)))
+        local = _outline(t, n)
         groups.append((sel, conn[starts[sel, None] + np.array(local)]))
     return groups
 

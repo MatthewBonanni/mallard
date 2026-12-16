@@ -1,9 +1,11 @@
 {
  "default": "0.0",
+ "description": "Time of phase 0, with `period`",
  "dimension": "time (s)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#statisticsphase",
  "set_in": [
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ],

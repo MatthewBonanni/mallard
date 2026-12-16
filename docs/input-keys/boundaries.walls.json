@@ -1,7 +1,10 @@
 {
+ "description": "Zones `n` and `n_m` measure the distance from, of any type (a non-empty list)",
  "dims": [
   2,
   3
  ],
- "set_in": []
+ "docs": "docs/input.md#local-coordinates",
+ "set_in": [],
+ "when": "an expression of the entry reads n or n_m"
 }

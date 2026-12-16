@@ -42,8 +42,9 @@ integrated block).
 
 Removing and inserting never moves a live particle: free slots are found by a
 prefix sum over `id == EMPTY`, and the *k*-th incoming particle takes the
-*k*-th free slot. Slot order never enters a result: particles do not interact
-in this layer, and output sorts by id.
+*k*-th free slot. Only the periodic [sort by cell](#sorting-by-cell-540) moves
+them. Slot order never enters a result: particles do not interact in this
+layer, and output sorts by id.
 
 The default capacity is the global particle count, so that every rank can hold
 every particle and migration never runs out of slots: the seeds plus, for each
@@ -117,8 +118,10 @@ already builds:
   cell is smooth by TENO's measure and the value admissible.
 - Elsewhere (troubled cells, first-order and MUSCL schemes), the cell's linear
   least-squares fit (`LSQVertexGradientFunctor`, the gradient of the viscous
-  fluxes and probes), computed only in the cells that hold particles, with the
-  cell average where the linear value is not admissible.
+  fluxes and probes), with the cell average where the linear value is not
+  admissible. Viscous runs and the hybrid flux compute these gradients in
+  every stage, and the particles read them; elsewhere they are computed only
+  in the cells that hold particles.
 
 Both evaluate W = [rho, u, p], so the temperature, species and derived fields
 of later layers take the same path (#511).
@@ -148,8 +151,9 @@ scheme's order in space.
 ## Time integration within the step graph
 
 On the step path, per stage: the offsets from the start cells (one kernel),
-gradients of the marked cells (one kernel over the owned cells), the linear
-values, `point_values`, the velocity (one kernel each). After the step, `Particles::relocate` walks each
+gradients of the marked cells where the stage computes none (one kernel over
+the owned cells), the linear values, `point_values`, the velocity (one kernel
+each). After the step, `Particles::relocate` walks each
 particle to its new cell, applies reflections and removals, and writes the
 position in the new cell's frame. All are plain kernels over fixed sizes,
 captured in the step graph (`record_step`) and checked by `StepGraphGuard` in
@@ -189,6 +193,64 @@ owned, and the flow is bitwise independent of the rank count, so trajectories
 are too (tested on 2 and 3 ranks). Counters of removed particles are integer
 atomics.
 
+## Sorting by cell (#540)
+
+Particles enter the free slots wherever they are and then move through the
+mesh, so after a while consecutive slots hold particles of unrelated cells:
+the stage kernels gather the cell data, polynomials and TENO tables of
+scattered cells, deposition groups its slots by cell from scratch, and the
+empty slots are spread among the live ones. At setup, and every
+`[particles] sort_interval` steps (default 10; 0 never) after relocation,
+migration and injection,
+`Particles::sort` moves the live particles into the first slots ordered by
+local cell, and within a cell by id. Local cells follow the rank's locality
+numbering (#478: Hilbert curve or structured blocks), so the particle order
+inherits it, and particles of neighboring cells share cache lines of cell
+data.
+
+`particles::CellSort` is a counting sort: integer atomic counts per cell, an
+exclusive scan of the counts into each cell's range of new slots, a scatter of
+the slots into their cells' ranges by atomic decrements, and then a sort of
+each cell's range by id (insertion below 17 slots, heapsort above). The
+scatter's order within a cell depends on the schedule; the sort by id removes
+that, so the permutation is a function of the cells and ids alone, and the
+same on every backend and thread count. Each array a slot carries from one
+step to the next (`x`, `aux`, `props`, `id`, `cell`, the injected particles'
+`at_gas` flags, and the crossings' start positions and ids) is then gathered
+into one scratch buffer, of the widest array's bytes per slot, and copied
+back, so the Views keep their allocations and the step graph's pointers stay
+valid; empty slots get `EMPTY` ids and zeros. Arrays a step rewrites before
+reading (stage scratch, `step_start`, deposition values, droplet work memory)
+are left alone. Every kernel has a size fixed at setup and nothing is read
+back to the host, so the sort runs inside the step graph under a conditional
+node set from the device step counter, and in the host's step through
+`Particles::sort_due`.
+
+Results are bitwise the same with and without sorting, on any rank count and
+with step graphs or without (`ParticleSortTest`), because nothing depends on
+the slot order: each particle's update reads only its own slot and the flow,
+deposition and probe sums are exact, and output sorts by id (snapshot rows
+come in slot order, as they come in rank order). The sort costs about two
+passes over the particle arrays.
+
+**Measured (CPU, 2 threads, 2D build, 40 steps).** Particles released at once
+at random positions over the whole domain, the case that scatters slots most;
+milliseconds per step of time stepping, less the same run without particles:
+
+| Case | never | every step | every 20 steps |
+|---|---|---|---|
+| 1e6 tracers, 512^2 cells, TENO4, RK4 | 1,340-1,560 | 610-730 | 980-1,230 |
+| 5e5 two-way solid spheres, 256^2 cells, deposition width | 908 | 781 | 857 |
+
+Sorting every step costs nothing measurable: the particles' share of the step
+falls by 2.2x for tracers, whose polynomial evaluations gather cell data, and
+by 14% for solid spheres, whose drag and deposition are arithmetic. With an
+interval the gain comes after the first sort (step 20 of 40 above, which halves
+it); in the tracer case the particles crossed under a tenth of a cell per
+step, so order barely decayed between sorts. The default of 10 sorts early
+and costs little where particles move a cell per step; the step graph then
+holds the sort's dozen or so small kernels once per 10 steps.
+
 ## Injection (#759)
 
 `Injectors` (`particle_injection.h`) emits, after every step, the parcels each
@@ -225,10 +287,26 @@ enter; no generator state exists to save, distribute or advance. Every rank
 holds the global CDF of each injector's elements (zone faces by area, cells by
 volume times the region's fraction), sorted by global cell id and face
 centroid so it is the same on any partition; every rank draws every parcel's
-element and only the owner places it. Points use `locate_points`. Within an
+element and only the owner places it. An injector weighted by mass flux
+rewrites its part of the CDF before each injection: one kernel puts each
+face's $\max(0, \rho\mathbf{u}\cdot\mathbf{n}_{in}) A$ from its cell's
+conservative state, on the rank owning the face and 0 on the others, an
+`allreduce_device` sums them (NCCL on the step stream, MPI as the fallback;
+exact, since each entry has one nonzero term), and one thread per injector
+sums them in entry order, the same on every rank. All of it is capturable, so
+the weights follow the flow at every step of a graphed run. Points use `locate_points`. Within an
 element a parcel is uniform in a simplex (a face is a fan of triangles, a cell
 of tetrahedra) chosen by volume; an analytic region rejects points outside its
-signed distance. A cell's tries succeed at the rate of its fraction, so the
+signed distance. A curved face (`curved::Geometry`) is placed on the curve
+itself: setup fits a Chebyshev interpolant to the face's map from its
+reference box, doubling the degree from 4 until it reproduces the map to
+round-off between its nodes (at most 64 in 2D, 32 in 3D), and weighs the face
+by the interpolant's area; on the device a parcel draws reference
+coordinates uniformly and keeps them with probability of the area element
+over a bound of it (rejection, so uniform in the true area), and its
+direction along the normal is the interpolant's normal there. The device
+never evaluates the curve's own description (closed-form projections,
+closest-point iterations, Gmsh nodes), only these coefficients. A cell's tries succeed at the rate of its fraction, so the
 mean cost per particle is the cut cells' volume over the region's, bounded; a
 particle whose 1024 tries all miss (cells the region barely touches) takes a
 point of the cell in the region found at setup, and cells where none of many
@@ -294,10 +372,44 @@ and velocity. tau = m d^2 / (18 mu f) with m = rho_p (+ rho / 2 with added
 mass), the viscosity at the particle's temperature and the drag correlation f.
 The force per volume is rho_p g, then -rho g (buoyancy) or -grad p, then
 (rho g - grad p) / 2 for added mass, then Saffman lift, all divided by m.
-Pressure and velocity gradients come from the cell's LSQ gradient, which the
-gas evaluation copies per particle only when a force reads it. The Basset
-force needs the history of the slip, a convolution over the path, and is left
-out.
+Pressure and velocity gradients are those of the polynomial the particle reads
+W from, at its position: `point_gradients` differentiates the central polynomial
+it has just evaluated (no other pass, field or fit), and the linear fit gives
+its gradient, the stage's LSQ gradient. The gas evaluation writes them per
+particle only when a force reads them.
+
+**History force.** The Basset force is a convolution of the slip over the
+path. Its kernel 1 / sqrt(t) is a sum of 29 exponentials (trapezoidal rule on
+its integral representation, two rates per decade from 1e-7 to 1e7 / t_ref,
+t_ref the particle's Stokes time at its first step), so the history is 29
+vectors z_k per particle, kept in `aux` after the quantities' columns with
+the slip and time of the last step start and t_ref. Three choices shape it:
+
+- *Advanced once per step, not integrated by the stages.* As stage
+  components the z_k would put 29 N_DIM values into every stage buffer of
+  every integrator, and their fast rates (lambda dt up to 1e7) would need the
+  exponential path. Instead the slip is linear in time over a step, so the
+  first stage of the next step advances every z_k exactly from the slips at
+  the two step starts. That stage writes aux, like the extrema: a retried
+  step starts at the same time and advances nothing (the time it last
+  advanced to is kept), so rejection needs no restore.
+- *The pre-step history by its mean over the step.* Each stage sees
+  sum a_k phi1(lambda_k dt) z_k, a constant the integrators put into v
+  exactly. The value at the stage time would sample e^{-lambda_k tau_s}, of
+  order-one error for lambda_k dt >> 1, and is unbounded at an impulsive
+  start's first stage.
+- *The step's own slip change by the stage's slip*, sum a_k phi1(lambda_k
+  tau_s) (w - w_0): no derivative of the gas velocity along the path (which
+  Du/Dt ~ g - grad p / rho would get wrong in viscous flow, by a force
+  growing with the memory's length), and the force stays explicit with a gain
+  of (18 rho dt / (pi m tau c))^(1/2), small for particles in gas.
+
+The cost is 58 exponentials per stage and 31 N_DIM + 2 values per particle,
+only with the force. The history is a vector field carried by the particle:
+migration moves it as bits with aux, restart files carry it
+(`PARTICLE_HISTORY`), and across rotational periodic sides relocation walks
+the N_DIM axes with the particle and turns the history by them. An injector
+(#759) must clear the history of a reused slot (t_ref = 0 starts it anew).
 
 **Drag.** Stokes and Schiller-Naumann are functions of Re_p.
 Singh et al. (2022, Appendix C) also reads the slip Mach number, the Knudsen
@@ -440,8 +552,27 @@ the particle sat in its cell. Across rotational periodic faces the
 neighbor's mu turns into the cell's frame as in `Walker::cross`. With width 0
 neither moments nor spreading run.
 
+**Second moments** (#1478). First moments alone leave a particle at offset d
+from its cell's center with covariance -d d^T before the spread, so the spread
+kernel's is sigma^2 I - d d^T: an O(h^2) error whose constant depends on the
+offset (8 h^2 at a cell's center to 37 h^2 near a corner, sigma = 0.08), so a
+study at a fixed position converges unevenly (#1457). The cells also sum the
+second moments M = sum q (x_p - x_c)(x_p - x_c)^T (N_DIM (N_DIM + 1) / 2 more
+columns per value), and add -div Pi / 2 to mu before the move above, Pi = M /
+V and the divergence the same face average, so the move is q - div mu + div div
+Pi / 2: the next term of the Taylor series of a point source about the cell
+center, and a discrete Hessian built from the divergence the first moments
+already use, so it needs no new mesh data and works on any mesh. On a uniform
+Cartesian mesh the pre-spread deposit then has the particle's integral, first
+and second moments exactly, and since the face-flux Laplacian adds exactly 2
+per unit time per direction to the second moment there, the spread has
+covariance sigma^2 I wherever the particle sits; elsewhere the correction is
+consistent and the offset dependence drops to higher order. Pi turns as Q Pi
+Q^T across rotational periodic faces. It costs one more cell kernel and halo
+exchange per deposit; the exact sums need no buffers per column.
+
 **Cost.** Per stage, two kernels over the slots, a prefix sum over the cells and one kernel over the owned cells, then
-with a width one moment pass and about width^2 a_max steps (2 N_DIM width^2 / h^2 on a Cartesian mesh), each a kernel over
+with a width two moment passes and about width^2 a_max steps (2 N_DIM width^2 / h^2 on a Cartesian mesh), each a kernel over
 the owned cells and (distributed) a halo exchange. A width of two cells is
 16 steps in 2D and 24 in 3D.
 
@@ -513,6 +644,51 @@ is evaluated at `min(T_p, T_crit)`, and seeded temperatures must be below
 `T_crit`. Real-fluid surface equilibrium, multicomponent liquids, internal
 conduction and evaporation of droplets touching walls are left out.
 
+## Secondary breakup (#761)
+
+`particles::Breakup` (`particle_breakup.h`) breaks droplets up after the step,
+at the start of `remove_evaporated`. Three decisions shape it.
+
+**Whole breakup keeps the parcel; stripping sheds child parcels.** Breakup of
+a parcel's droplets into children of radius `r_c` (TAB, Rayleigh-Taylor)
+scales their `M`, `P` and `E` by `f = (r_c / r)^3` and the weight by `1 / f`,
+so the parcel keeps its mass, momentum and energy to round-off. Kelvin-Helmholtz
+stripping, which leaves the parent drop and makes a cloud of small ones, sheds
+child parcels instead (Reitz's picture): the stripped fraction accumulates in
+the parcel's state, without moving mass, until it reaches `shed_fraction` of
+the mass when stripping began; `shed_children()` then lists the shedding slots
+and the free slots by two scans (as injection does) and copies each parent's
+row into a free slot with its values scaled to the child's droplets, the
+parent keeping `1 - sigma` of its own. A parent whose child finds no slot is
+left as it was and counted, and `check_capacity()` stops the run, so mass is
+never held outside a parcel. Ids must not depend on ranks or slot order, and
+restart files store them as doubles: a child is
+`CHILD_ID + (parent << 16) + k` (`CHILD_ID = 2^52`, `k` its parent's count of
+children, kept in its state), and children strip in place rather than shed,
+which bounds the ids. The default capacity is `1 + 1 / shed_fraction` times
+the seeded parcels. Children leave at their parent's velocity (no TAB or KH
+normal velocity, which would change a parcel's momentum).
+
+**Per-droplet state in the properties.** TAB's distortion and its rate, and
+KH-RT's time of Rayleigh-Taylor growth, live in columns 2 and up of `props`
+(`n_props = 2 + n_state()`), relocated and migrated with the weight and written
+to restart files as `PARTICLE_BREAKUP`. TAB's child radius is drawn from
+counter-based random numbers keyed by the seed, the id and the droplet's mass
+bits, so the draw is the same on any rank count and in the step graph.
+
+**Accepted steps only.** The gas, deceleration and step size come from the
+last stage (`W_point`) and the step's starting slots (`U`, `V`, `TAU`, `DT`).
+A step that the controller rejects is retried within the recorded graph, so
+`remove_evaporated` takes the controller's device flag (`accepted_device()`)
+and breaks nothing up after a rejected step; the host path calls it only
+after the accepted retry.
+
+**Flash breakup (#523)** is a second, independent part of `Breakup`: its
+bubble radius takes the column after the model's state, it runs first in the
+same kernel (the gas pressure from `W_point`), and a burst resets the
+model's state and skips the model for that step, so either works alone and
+both compose without a second pass over the slots.
+
 ## Particle probes (#756)
 
 A probe samples on the host after a step it is due at: the gas at the
@@ -532,7 +708,7 @@ Restart files carry the particles as named arrays (version 6), written by rank
 0 sorted by id (every rank gathers them, since each lays out the header): `PARTICLE_ID`, `PARTICLE_CELL` (the global id of the cell
 holding each particle), `PARTICLE_X` (positions, exact in double precision),
 `PARTICLE_V` (velocities of solid particles), `PARTICLE_T` (their temperatures, with heat transfer), `PARTICLE_M`, `PARTICLE_P`
-and `PARTICLE_E` (the block values of droplets, restored exactly), `PARTICLE_Q_<name>` (quantities)
+and `PARTICLE_E` (the block values of droplets, restored exactly), `PARTICLE_Q_<name>` (quantities), `PARTICLE_HISTORY` (the Basset history, 31 N_DIM + 2 values per particle)
 and `PARTICLE_REMOVED` (the counts of particles that left the domain, that
 were lost, that stuck to walls, and of droplets that evaporated; files with
 the first two or three counts restart too). The device copies them into pinned host mirrors with the other restart
@@ -546,33 +722,92 @@ a file's particles onto another mesh is #541).
 
 ## Output
 
-This layer writes the final positions as CSV (`[particles] file`), sorted by
-id, gathered to rank 0. Trajectories, exit records, snapshots and their
-parallel I/O are #753; `Particles::gather` is the interface it replaces.
+Particle snapshots ride `[[write_data]]` (`particle_fields`), so every reason
+a snapshot is written (interval, start, end, stop, checkpoint, trigger,
+divergence) writes the particles too, through the writer's own async queue,
+run record and restart resumption. `Particles::stage_snapshot` (capturable, in
+the step graph's staged outputs) evaluates each slot's position and variables
+on the device, with the slot's id or `EMPTY` outside the region, into pinned
+mirrors; the writer then takes this rank's particles in slot order
+(`Particles::snapshot`).
+
+There is no gather: each rank writes its own particles with collective
+parallel HDF5 at the offset of an exclusive scan of the ranks' counts, with an
+`ID` array, and nothing sorts them. The order of the rows therefore depends on
+the rank count and on migration history, while the set of (id, values) pairs
+does not, bitwise; readers match particles by id. Sorting by id would need a
+global sort (or a gather) at every snapshot for an order that readers and
+ParaView do not need. A snapshot costs one kernel over the slots and a copy of
+the live particles, so it scales with the particles per rank.
+
+Each snapshot's particles are a file of their own, a non-temporal `PolyData`,
+following the write-once series of the mesh (`docs/design/output_objects.md`):
+a file is written once and never reopened, and the series file indexes the
+files through virtual datasets. With mesh fields too, the default series file
+is a VTKHDF 2.1 `PartitionedDataSetCollection` (`VTKHDF/mesh`,
+`VTKHDF/particles`, an `Assembly` of soft links), each block a temporal
+dataset of its own steps, which VTK reads from 9.5 (ParaView 6.0). Mesh-only
+series keep the plain `UnstructuredGrid` index (VTKHDF 2.0, ParaView 5.12),
+and particle-only series a plain temporal `PolyData` index:
+`particles = "separate"` produces exactly the two plain series, so ParaView
+5.12 remains supported by a key. The collection index is rewritten from the
+two blocks' step lists, as the plain index is (`vtkhdf_series::write_collection`).
+
+Crossings (`[[particles.crossings]]`) are events, not states, so they are
+appended on the device during the step and written by the host after it.
+`relocate` records them: before the walk, a kernel compares each particle's
+position at the step's start (kept per slot with its id, after relocation and
+migration) with its unrelocated end, which is continuous across periodic
+faces, against each surface piece's carrier (regula falsi along the straight
+path, then the clips); in the walk, a particle removed at a face of a recorded
+zone is recorded with the point where its path meets the face's plane. A
+second kernel evaluates the fields from the slot before migration can reuse
+it. The host reads the count after every step (a step graph launch per step),
+gathers the events to rank 0 and sorts them by entry, id and fraction of the
+step, which makes the files rank-count independent. Events are few next to the
+particles, so this gather does not contradict the snapshots' design.
+
+Trajectories (`[[particles.trajectories]]`) are snapshots of a subset, staged
+by the snapshots' kernel with a membership filter: a per-seed-id bit mask
+built at initialization from a hash of the id (`fraction`) and the region at
+the seed point. The mask is a function of the input alone, so restarts need no
+per-particle state for it and the subset is rank-count independent; injected
+particles (#759) will need their membership carried with them. Each output is
+gathered to rank 0, sorted by id and appended to one CSV file per entry, which
+suits the subsets the key exists for; whole clouds belong in snapshots. Time
+schedules use the writers' `OutputClock`, and the step graph's horizon stops at
+each output.
 
 ## Not in this layer
 
 - **Graphable migration** (above): distributed runs with particles are not
   graphed yet.
-- **Parallel particle I/O** (#753): restart files gather every particle on
-  every rank, which suits thousands of particles, not millions.
+- **Parallel particle restart I/O**: restart files still gather every particle on
+  every rank into header arrays sorted by id, which suits thousands of particles,
+  not millions; per-rank sections of the restart file need a restart format
+  version. Snapshots do not gather.
 - **Remapped restarts** (#541): `type = "remap"` seeds the particles from
   `[particles]` instead of relocating the file's.
 - **Of #759:** injection from data (a file of particles, or another run's
   exits), moving injection regions, rates as expressions of time, arrays of
   injectors (#501), per-injector dispersion, and the case view's glyphs.
-- **Compaction**: kernels run over every slot; dense packing of the live
-  particles (or sorting them by cell, for memory locality) matters at the
-  scale of #291, with parcel splitting and merging.
+- **Shorter kernels**: kernels run over every slot; with the live particles
+  first after a sort (#540) they could run over the live count instead, which
+  needs that count on the device for the launch sizes of the step graph.
+  Parcel splitting and merging (#291).
 - **Particle fields in the registry** (#502) and Lagrangian statistics (#764).
-- **Further models** (#757 follow-ups): thermophoresis, the Basset force,
-  splashing, drag and heat transfer of solid particles in mixtures,
+- **Further models** (#757 follow-ups): thermophoresis of droplets, the
+  compressible unsteady force and the history force at finite Re_p (#1462),
+  the history force on droplets, splashing, drag and heat transfer of solid
+  particles in mixtures,
   and validation against DNS of particle-laden flow.
 - **Of #758:** four-way coupling (collisions), statistics and probes of the
   dispersed-phase fields, and run-health warnings.
 - **Of #760:** multicomponent liquids, internal conduction, real-fluid
   (supercritical) droplets, the species composition reconstructed to the
   droplet's position, wall films, and a ledger term for the droplets.
+- **Of #761:** normal velocities of children (in opposite pairs, to conserve momentum), grandchildren, breakup of
+  wall films, and validation against measured spray penetration (#765).
 - **Of #756:** probes through surfaces (fluxes of particles), histograms, the
   residence time per visit and visit counts, crossings located within a stage,
   and probes staged in the step graph.

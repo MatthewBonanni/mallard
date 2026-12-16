@@ -1,7 +1,9 @@
 {
+ "description": "Cap of the efficiency: $E \\le$ `efficiency_max` (at least 1); default none",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#lescombustion",
  "set_in": []
 }

@@ -14,6 +14,7 @@
 
 #include <array>
 #include <deque>
+#include <exception>
 #include <fstream>
 #include <functional>
 #include <limits>
@@ -42,6 +43,7 @@
 #include "scalar_reconstruction.h"
 #include "data_writer.h"
 #include "gas_conversion.h"
+#include "high_order_output.h"
 #include "derived_fields.h"
 #include "probes.h"
 #include "statistics.h"
@@ -51,6 +53,7 @@
 #include "step_queue.h"
 #include "divergence_report.h"
 #include "synthetic_inflow.h"
+#include "precursor_inflow.h"
 #include "source_terms.h"
 #include "wall_exchange.h"
 #include "expression.h"
@@ -75,8 +78,12 @@
 #include "stencils.h"
 #include "particles.h"
 
+class SetupCache;
+class SetupStages;
+
 struct ForceMonitor {
     std::string zone;
+    std::size_t line = 0;  // of zone in the input
     std::string file;
     Kokkos::View<uint32_t *> faces;
     uint64_t interval = 1;
@@ -92,6 +99,7 @@ struct IntegralMonitor {
     std::string file;
     std::shared_ptr<std::ofstream> out;
     bool budget = false;  // also the kinetic-energy budget (Solver::kinetic_energy_budget)
+    bool entropy = false;  // also the entropy and its production (Solver::entropy_budget)
     MonitorValues last;
 };
 
@@ -106,6 +114,12 @@ struct KineticEnergyBudget {
     rtype pressure_work = 0.0;  // the convective rate of a scheme without numerical dissipation
 };
 
+/** @brief The integral of rho s and the rate at which the convective fluxes of interior faces produce it. */
+struct EntropyBudget {
+    rtype entropy = 0.0;
+    rtype production = 0.0;
+};
+
 /**
  * @brief Faces with a Dirichlet condition and the expressions of x, y, z, t
  *        for their exterior state W = [rho, u, p].
@@ -113,6 +127,41 @@ struct KineticEnergyBudget {
 struct DirichletBoundary {
     std::vector<uint32_t> faces;
     std::vector<std::shared_ptr<const kexpr::Program>> W;
+};
+
+class BoundaryProfiles;
+class CompositionExpressions;  // solver_mixture.cpp
+
+/** @brief The mdot and profile of an inlet_mass_flow entry (without mdot, a mass_flux is BoundaryFields'). */
+struct MassFlowInput {
+    bool given = false;  // mdot is given
+    double mdot = 0.0;   // at t = 0 if of t
+    std::shared_ptr<const kexpr::Program> mdot_of_t;  // null: constant
+    std::shared_ptr<const kexpr::Program> shape;      // the profile; null: uniform
+};
+
+/** @brief A [[boundaries]] entry as the input phase of the setup decides it, without the mesh. */
+struct BoundaryEntry {
+    std::string name;
+    std::string where_name;  // boundaries[name = "..."], for messages
+    BoundaryCondition bc;
+    WallModelSpec wall_model;
+    std::shared_ptr<const Expression> where;  // keeps the zone's faces where nonzero; null: every face
+    std::vector<std::shared_ptr<const kexpr::Program>> dirichlet;  // rho, u and p of a dirichlet condition
+    std::shared_ptr<BoundaryFields> fields;
+    std::shared_ptr<const BoundaryProfiles> profiles;
+    std::vector<uint16_t> coordinates;  // the local coordinates its expressions and data read
+    std::vector<std::string> walls;     // the zones n measures from; empty: every wall entry
+    MassFlowInput mass_flow;
+    // Mixture inlets: the temperature (unless of the face) and the composition (or its expressions)
+    bool T_varies = false;
+    double T = 0.0;
+    std::shared_ptr<CompositionExpressions> composition;
+    std::vector<double> Y;
+    // inlet_state with nscbc: the mean velocity and Reynolds stress, and synthetic turbulence
+    std::shared_ptr<const InletProfile> inlet;
+    std::optional<SyntheticInflow::Settings> turbulence;
+    std::optional<PrecursorInflow::Settings> precursor;
 };
 
 /** @brief Thrown inside the time loop when the state stops being valid; run() handles it. */
@@ -139,6 +188,7 @@ struct ViscousFluxFunctor;
 template <typename T_riemann_solver>
 struct ConvectiveFluxFunctor;
 struct CentralStates;
+struct MixtureEntropyCells;
 
 /** @brief Default [numerics.hybrid] dilatation_scale (docs/design/les.md, section 4.3). */
 inline constexpr double DEFAULT_DILATATION_SCALE = 1e-5;
@@ -274,9 +324,11 @@ class Solver {
         /**
          * @brief Applies "key=value" settings with apply_setting, each accepted one recorded as a set event of
          *        the run log with its source ("mallard ctl", "SET file", "--set"): whether all were accepted, and
-         *        a line per setting.
+         *        a line per setting; results, if given, gets each setting's key, value, applied and message as a
+         *        JSON array.
          */
-        std::pair<bool, std::string> apply_settings(const std::vector<std::string> & assignments, const std::string & source);
+        std::pair<bool, std::string> apply_settings(const std::vector<std::string> & assignments, const std::string & source,
+                                                    std::string * results = nullptr);
 
         /**
          * @brief Advance the solution by one time step. With chemistry, the
@@ -379,7 +431,13 @@ class Solver {
         void update_derived_fields();
 
         // Public because nvcc rejects device lambdas in non-public member functions
-        /** @brief Gravity and the source terms, added to the volume-integrated rhs. */
+        /**
+         * @brief Each [[boundaries]] entry's values at its faces at the current time, as the boundary evaluates them,
+         *        and for stagnation and mass-flow inlets the inflow its flux makes of the cells' state: one CSV file
+         *        per entry in dir and the summary (mallard-boundary-values). Collective.
+         */
+        std::string boundary_values(const std::string & dir) const;
+        /** @brief Gravity, the rotating frame's forces and the source terms, added to the volume-integrated rhs. */
         void add_sources(const State & solution, const State & rhs, rtype t_stage, rtype c);
         /** @brief Add the two-way coupled particles' sources of the stage to rhs, and to the conservation ledger. */
         void couple_particles(const State & solution, const State & rhs);
@@ -390,6 +448,8 @@ class Solver {
         void update_particle_fields();
         /** @brief Give injected particles without a velocity or temperature the gas's at their positions. */
         void settle_injected_particles();
+        /** @brief central_faces: with central = "reconstructed", the faces of cells next to open boundaries. */
+        void init_central_faces();
         /** @brief The dispersed-phase fields (cell, Particles::field_names()), as of the last output or update. */
         const Kokkos::View<rtype **, Kokkos::LayoutRight> & get_particle_fields() const { return particle_fields; }
         /** @brief W_cells (and for mixtures the cell scalars) of the given state, as the RHS computes them. */
@@ -398,6 +458,8 @@ class Solver {
         void flag_timed_boundaries();
         /** @brief The budget pass's rates of this rank, into budget_rates on the device (calc_rhs). */
         void budget_rates_of_fluxes(int stage);
+        /** @brief This rank's entropy production and entropy (entropy_budget) into out[0] and out[1] on the device. */
+        void entropy_rates(rtype * out) const;
         /** @brief Inside a captured step: stage_time = t_n + c dt from the step's device scalars. */
         void record_stage_time(rtype c);
         /** @brief Inside a captured step: the step's dt on the device. */
@@ -452,7 +514,7 @@ class Solver {
          *        step just taken (else the solution is back at U^n).
          */
         bool accept_controlled_step();
-        void init_error_control();
+        void read_error_control();
         /** @brief Throws once the same step has been rejected too many times. */
         void check_rejections(int tries) const;
         /** @brief The time the next step must not pass: t_stop or the next time-based output (unstaged: of the host's). */
@@ -509,6 +571,8 @@ class Solver {
          *         or, if it cannot stage it (Probes::can_stage), the probe is left to the host and the queue stops there. */
         bool triggers_read_probe(size_t k) const;
         bool triggers_read_probes() const;
+        /** @brief Whether a trigger reads the residuals of the progress rows, which the host computes at each row. */
+        bool triggers_read_residuals() const;
         /** @brief Whether the step graph's triggers read a convergence value: the step graph updates the convergence. */
         bool convergence_on_device() const;
         /** @brief Whether a convergence value the step graph's triggers read is of probe k, which it then reduces. */
@@ -547,7 +611,6 @@ class Solver {
         /** @brief Start of the [statistics] averages, -inf before they run. */
         double averages_start() const;
         void publish_status();
-        std::string stop_conditions() const;
 
         // Steps decided on the device, enqueued ahead of it, in CUDA builds as one CUDA graph each; see solver_graph.cpp
         /** @brief Why steps are not decided on the device ([run] step_queue, the host taking part), else empty. */
@@ -638,7 +701,7 @@ class Solver {
          * @brief Statistics, probes, outputs, triggers and checks after a step (the run loop's body after the step):
          *        the host's own, or a device step it stopped after (record), whose statistics the device sampled.
          */
-        void after_step(Kokkos::Timer & step_timer, const step_queue::Record * record);
+        void after_step(const Kokkos::Timer & step_timer, double capture_before, const step_queue::Record * record);
         void calc_rhs_mixture(State solution, State rhs, rtype t, rtype c);
         /**
          * @brief Axisymmetric runs: add geometric_source, made high order by the
@@ -646,6 +709,8 @@ class Solver {
          *        to the radial momentum of owned cells.
          */
         void add_geometric_source(StateView rhs, Kokkos::View<rtype *, Kokkos::LayoutStride> mu);
+        /** @brief Hybrid flux: the upwind fraction of every cell from the gradients of W_cells. */
+        void update_upwind_sensor();
         void update_primitives_mixture();
         void init_temperature_seed();
         rtype calc_dt_cfl1_mixture(const Kokkos::View<rtype> & on_device);
@@ -711,7 +776,7 @@ class Solver {
          */
         void update_reaction_sensor();
         /** @brief sensor = "reaction": the mixture fraction's streams and the sensor species of [les.combustion]. */
-        void init_reaction_sensor(const Input & combustion);
+        void read_reaction_sensor(const Input & combustion);
         /** @brief PaSR: the reacting fraction kappa of every owned cell (chem_time_scale), once per step in calc_dt. */
         void update_partially_stirred_reactor();
         /**
@@ -732,8 +797,12 @@ class Solver {
          */
         void init_chemistry();
 
-        /** @brief gas = "flamelet": refuse the models it does not combine with (yet): [chemistry], [radiation], [les.combustion]. */
-        void check_flamelet_input() const;
+        /**
+         * @brief gas = "flamelet": refuse the models it does not combine with (yet): [chemistry] other than enabled,
+         *        [radiation], [les.combustion] of an inert table.
+         * @return Whether the table's progress-variable source applies (chemistry.enabled, default true).
+         */
+        bool check_flamelet_input() const;
 
         /**
          * @brief gas = "flamelet" in LES: the subgrid variance of Z of every cell of state s, read by every lookup;
@@ -756,8 +825,8 @@ class Solver {
         void check_table_pressure() const;
 
         /**
-         * @brief gas = "flamelet": the table's source of rho C at each owned cell's state, and the sink of the
-         *        transported second moment rho Z2, added to rhoY's rates.
+         * @brief gas = "flamelet": the table's source of rho C at each owned cell's state (unless inert), and the
+         *        sink of the transported second moment rho Z2, added to rhoY's rates.
          */
         void add_progress_source(SpeciesView rhs);
         void allocate_chemistry();
@@ -812,6 +881,12 @@ class Solver {
          *        was (docs/design/les.md, section 4.2). Planar runs only.
          */
         KineticEnergyBudget kinetic_energy_budget();
+        /**
+         * @brief The entropy sum_c V rho s of the current state and its production by the convective
+         *        fluxes of interior faces, from the same evaluation as kinetic_energy_budget
+         *        (integrals.entropy, docs/input.md#integrals).
+         */
+        EntropyBudget entropy_budget();
         /** @brief LES: the model constant in use (the dynamic procedure's latest with les.dynamic). */
         rtype les_constant() const { return les_state.is_allocated() ? static_cast<rtype>(les_value(0)) : les.C; }
         /** @brief LES: <L:M> / <M:M> of the latest dynamic procedure, before clipping at zero. */
@@ -870,9 +945,11 @@ class Solver {
         /** @brief What breaks a step graph's capture inside the step's conditional body (tests). */
         enum class CaptureFault {
             NONE,
-            FENCE,             // fails while the stream captures
-            LEGACY_STREAM,     // an unchecked copy on the legacy stream: only cudaStreamEndCapture reports it
-            CONDITIONAL_NODES  // conditional nodes fail, as NCCL across a network makes them: step graphs gate their bodies
+            FENCE,               // fails while the stream captures
+            LEGACY_STREAM,       // an unchecked copy on the legacy stream: only cudaStreamEndCapture reports it
+            LEGACY_STREAM_ONCE,  // that copy in the first capture alone, as a unit's first kernel launch makes it
+            SLOW,                // the capture takes a second longer, as loading device code can make it
+            CONDITIONAL_NODES    // conditional nodes fail, as NCCL across a network makes them: step graphs gate their bodies
         };
         void set_capture_fault(CaptureFault fault) { capture_fault = fault; }
         /** @brief Tests only: keep the halo the setup searched, which drop_unread_halo would trim. */
@@ -915,7 +992,11 @@ class Solver {
         /** @brief Steps rejected by the error controller in this run. */
         uint64_t get_rejected_steps() const { return n_rejected; }
         const Euler & get_physics() const { return physics; }
+        /** @brief The initial state as the run log describes it. */
+        const std::string & get_initial_state() const { return initial_state; }
         std::shared_ptr<Mesh> get_mesh() const { return mesh; }
+        /** @brief What the run report's Mesh section shows. */
+        const MeshSetup & get_mesh_setup() const { return mesh_setup; }
         const FaceReconstruction & get_face_reconstruction() const { return *face_reconstruction; }
         /** @brief The input after its numerics preset, if any, filled the keys it leaves unset. */
         const Input & resolved_input() const { return input; }
@@ -926,6 +1007,8 @@ class Solver {
         void set_ledger_mutation(const LedgerMutation & m) { run_health.mutation = m; }
         /** @brief The run health of the latest report (empty without [output] health). */
         const health::Report & get_health() const { return run_health.last; }
+        /** @brief The phases of the setup and their wall times, in order. */
+        const std::vector<std::pair<std::string, double>> & get_setup_phases() const { return run_health.setup_phases; }
         /** @brief Collects the health report now, as a progress row does (collective). */
         void report_health();
 
@@ -952,6 +1035,14 @@ class Solver {
          */
         std::vector<std::string> init_fields(const Input & input);
 
+        /**
+         * @brief Instead of init, without the mesh: the input's upgrades and numerics preset and the
+         *        input phase of the setup (read_input), whose key reads resolved_input() records. Errors of the
+         *        reads that do not depend on each other are reported together, as check() reports them, located
+         *        in the input and named after input_file; setup_done: every read completed without an error.
+         */
+        CheckReport read_keys(const Input & input, const std::string & input_file = "");
+
         StateView conservatives;
         SpeciesView species;
         Kokkos::View<rtype *[N_PRIMITIVE]> primitives;
@@ -973,7 +1064,27 @@ class Solver {
         Kokkos::View<rtype **, Kokkos::LayoutRight, Kokkos::HostSpace> h_table_fields;
 
     protected:
+        /**
+         * @brief The input phase of the setup, before the mesh is read: reads [run], [physics] (and the
+         *        mechanism), [mesh], [parallel], [[periodic]], [[boundaries]], [numerics], [les],
+         *        [[sources]], [source] and [[sponges]] (and the regions they name), and decides from them.
+         *        The mesh phase that follows applies the decisions. With stages (a setup's), records them, and
+         *        replays the kept setup instead if the cache chose to reuse it. @return whether it replayed
+         */
+        bool read_input(SetupStages * stages = nullptr);
+        void read_mesh_keys();
+        /** @brief Reads [[boundaries]] into boundary_entries. */
+        void read_boundaries();
+        /** @brief Mixtures: the temperature and composition of an entry, or an error for an unsupported type. */
+        void read_mixture_boundary(const Input & bound, BoundaryEntry & entry) const;
         void init_mesh();
+        /**
+         * @brief The cells (global ids) of the particles the run starts with: a restart file's, those of a remap's
+         *        file or the seeds at the block cell with the nearest vertex average (collective).
+         */
+        std::vector<double> initial_particle_cells(const DistributedMesh & setup) const;
+        /** @brief Distributed runs: the run report's particles per rank and work imbalance at the start (collective). */
+        void describe_particle_balance();
         /**
          * @brief Curved meshes: halo cells take their owners' centroids, volumes and (axisymmetric) measures and
          *        covariances. A curved cell's rule sums over its faces as the local mesh orients them, which
@@ -984,18 +1095,25 @@ class Solver {
         void init_radiation();
         void add_radiation(StateView rhs, SpeciesView rhoY);
         void init_physics();
+        void read_numerics();
         void init_numerics();
         /** @brief [numerics] viscous_gradients, checked against the reconstruction (teno: null unless TENO). */
-        void init_viscous_gradients(const TENO * teno);
+        void read_viscous_gradients(const TENO * teno);
+        /** @brief [numerics] positivity_limiter, and the checks of an explicit request (needs the run's cfl). */
+        void read_positivity_limiter(const TENO * teno);
+        /** @brief Why the time step cannot give the positivity limiter's guarantee, or empty if it can. */
+        std::string positivity_unmet() const;
+        /** @brief viscous_gradients = "reconstruction" checked against the mesh. */
+        void init_viscous_gradients() const;
         /** @brief The functor's polynomial face gradients (viscous_gradients = "reconstruction"). */
         void set_polynomial_flux(ViscousFluxFunctor & functor) const;
-        /** @brief TENO::polynomials for cells [0, n_cells). */
-        void allocate_polynomials(uint32_t n_cells);
-        /** @brief The polynomials and their exchange for the halo sides of `faces` (the plan of `needed`). */
-        void init_polynomial_exchange(const FacePlan & faces, const std::vector<RemoteFaceSide> & needed);
+        /** @brief TENO::face_point_gradients for the state faces. */
+        void allocate_point_gradients();
         void init_boundaries();
         std::vector<CheckUnassigned> zones_without_condition(const std::vector<int32_t> & face_bc) const;
         std::vector<CheckUnassigned> unassigned_zones;  // set by init_boundaries, for the check
+        /** @brief The boundary zones no [[boundaries]] entry of case_input names (all if it has none). Collective. */
+        std::vector<CheckUnassigned> zones_not_named(const Input & case_input) const;
         void setup_from_input();
         void check_mesh_quality(CheckReport & report, const CheckOptions & options, const CheckFields & extra) const;
         /** @brief The rank owning each local cell. */
@@ -1004,6 +1122,8 @@ class Solver {
         stencils::Table stencil_table(const std::vector<uint32_t> & targets, bool weights) const;
         /** @brief Whether the setup writes STENCIL_* fields or the stencil file of [output] write_stencils. */
         bool writes_stencils() const;
+        /** @brief Whether output evaluates the polynomials at points: probes with sampling = "point" or a high-order view. */
+        bool samples_points() const;
         /**
          * @brief The mesh and stencil fields [[write_data]] asks for, once, and
          *        the stencil file of [output] write_stencils.
@@ -1014,6 +1134,8 @@ class Solver {
         CheckCellScales check_viscous_scales(CheckReport & report, CheckFields & fields,
                                              const std::vector<double> & delta, double delta_mean,
                                              const std::array<double, N_DIM> & coarsest);
+        /** @brief Reads and checks [check] without the mesh. */
+        void read_check_inputs(region::Regions & regions) const;
         /** @brief Reads [check]: its regions' fractions and the dissipation of check.statistics. Collective. */
         void init_check_inputs();
         void check_time_step(CheckReport & report);
@@ -1023,18 +1145,45 @@ class Solver {
         /** @brief The largest part of the whole mesh on n ranks, as the run's partitioner would make it (serial). */
         PartSize check_part(const DistributedMesh & whole, int n_ranks, int ranks_per_node = 0) const;
         void check_settings(CheckReport & report) const;
+        /** @brief What a start from a restart file does with each key the case changes (restart_changes.h). */
+        void check_restart(CheckReport & report, const Input & case_input, const std::string & resolved) const;
+        /** @brief The frame of each [[boundaries]] entry's local coordinates, for the case view. Collective. */
+        void check_frames(CheckReport & r) const;
+        /** @brief Each [[write_data]] entry's projected size per snapshot, with its high-order view's (collective). */
+        void check_outputs(CheckReport & report) const;
         /** @brief W-PARTICLE-SIZE and W-PARTICLE-VOLUME-FRACTION where the point-particle model is invalid. */
         void check_particles(CheckReport & report);
+        /** @brief The superheat of the droplets at the initial state, and whether they flash-boil (droplet_superheat). */
+        void check_superheat(CheckReport & r);
         void check_regions(CheckReport & report, const CheckOptions & options) const;
         /** @brief The initial state's primitive fields as a snapshot (check --initial). */
         void check_initial(CheckReport & report, const CheckOptions & options);
         /** @brief The parts of the check a run records at setup (check_summary), with the memory after setup. */
         std::string setup_check();
+        /**
+         * @brief [run]: sets only what the time loop and the check read, never what a later part of the setup reads
+         *        (that part reads its key itself), so mallard session runs it alone after an edit of [run].
+         */
         void init_run_parameters();
         void init_output(region::Regions & regions);
+        /** @brief Where a [[write_data]] entry writes: the whole mesh (value null without region), or each region. */
+        struct WriterTarget {
+            probe::RegionValue::Kind kind;
+            const Input * value = nullptr;  // the region
+            std::string key;                // of the region, for messages
+            std::string entry_key;          // write_data[prefix = "..."]
+            std::string prefix;             // of its files
+            bool vtkhdf = false;            // surfaces, curves and points: as VTKHDF, else VTP
+        };
+        /** @brief The targets of a [[write_data]] entry, checked without the mesh. */
+        std::vector<WriterTarget> write_data_targets(const Input & output, region::Regions & regions) const;
+        static Probes::Snapshot snapshot_of(const WriterTarget & target);
+        /** @brief Reads and checks [[write_data]] without the mesh; probe_reader takes its snapshots. */
+        void read_write_data(region::Regions & regions, Probes & probe_reader);
         /** @brief The writers of a [[write_data]] entry: one per region, or of the whole mesh. */
-        void add_data_writers(const Input & output, region::Regions & regions, bool async_output,
-                              uint32_t io_threads);
+        void add_data_writers(const Input & output, region::Regions & regions);
+        /** @brief Reads and checks [initialize] without the mesh or the files it names. */
+        void read_initialize() const;
         void init_solution();
         void init_solution_constant();
         void init_solution_restart();
@@ -1053,6 +1202,10 @@ class Solver {
         void init_inlets(const std::vector<Input> & input_boundaries,
                          const std::vector<std::pair<size_t, std::vector<uint32_t>>> & inlets);
         void update_inflow(rtype t_eval, rtype c = 0.0_r);
+        /** @brief Before the host's stage at t_eval of the step from t: what the inflows read, on the device. */
+        void prepare_inflows(rtype t_eval);
+        /** @brief Before steps the device decides: the same from t on, and the time after which the host must refill. */
+        double prepare_inflows_ahead();
         /** @brief The faces' own conditions and dirichlet states that depend on t, on the device at the stage time. */
         void update_boundary_fields(rtype t_eval, rtype c);
         /** @brief The faces' own conditions and dirichlet states that depend on t, at the time in stage_time. */
@@ -1063,17 +1216,38 @@ class Solver {
          *        else empty (an mdot without profile sets bc's uniform flux).
          *        A profile of t gives the fluxes at t = 0 and fills `timed`.
          */
-        std::vector<double> mass_flow_inlet_fluxes(const Input & bound, const std::vector<uint32_t> & faces,
+        std::vector<double> mass_flow_inlet_fluxes(const BoundaryEntry & entry, const std::vector<uint32_t> & faces,
                                                    BoundaryCondition & bc, MassFlowProfile & timed) const;
+        /** @brief The mdot and profile of an inlet_mass_flow entry. */
+        static MassFlowInput read_mass_flow(const Input & bound, const BoundaryCondition & bc, const std::string & where);
+        /** @brief Reads [[sources]], [source] (gravity, mass_flow) and [frame], without the mesh. */
+        void read_sources(region::Regions & regions);
+        /** @brief Reads [frame], the rotating reference frame. */
+        void read_frame();
+        /** @brief Throws if a rotational periodic pair turns about another axis than [frame]'s. */
+        void check_periodic_axis() const;
+        /** @brief With [frame] and TENO: TENO::first_moments and their geometry, read by frame_moments. */
+        void init_frame_moments();
         void init_sources(region::Regions & regions);
+        /** @brief Reads and checks [[sponges]] without the mesh; init_sponges reads them again. */
+        void read_sponges(region::Regions & regions) const;
         void init_sponges(region::Regions & regions);
+        /** @brief Reads [output], [[forces]] and [integrals] without the mesh. */
+        void read_output();
+        /** @brief Reads and checks a composition table (numbers or expressions), without the mesh. */
+        void read_composition(const Input & table, const std::string & where) const;
         /** @brief Mass fractions of a composition table (numbers or expressions) at the centroids of cells. */
         std::vector<std::vector<double>> composition_at_cells(const Input & table, const std::string & where,
                                                               const std::vector<uint32_t> & cells) const;
         void allocate_memory();
         void allocate_time_stepping();  // Stages and face buffers of the right-hand side
+        /** @brief Reads and checks [particles] without the mesh. */
+        void read_particles(region::Regions & regions) const;
         void init_particles(region::Regions & regions);  // [particles], before allocate_time_stepping
         void write_particle_probes();   // [[particles.probes]] due at this step
+        void write_particle_trajectories();  // [[particles.trajectories]] due at this step
+        /** @brief Enqueue the particle snapshot of data_writers[k] into its pinned mirrors (capturable). */
+        void stage_particle_snapshot(size_t k);
         std::unique_ptr<Particles> particles;
         /**
          * @brief stage_scratch: the reconstructions' work memory and face_thermo and face_mdot (from the
@@ -1098,7 +1272,6 @@ class Solver {
         void stage_mixture_fractions(bool Y, bool X);
         std::vector<std::string> restart_variables() const;  // Flow block, then RHOY_<species>
         RunEnd stop_reason() const;       // Empty while no stop condition holds
-        rtype t_stop_reached() const;     // The run has reached t_stop once t is at least this
         bool state_needed() const;        // Whether output, checks or the end of the run read the state now
         double progress() const;          // Fraction of the run done, by the first stop condition to hit
         void print_setup(const ResolvedInput & resolved) const;
@@ -1111,7 +1284,8 @@ class Solver {
         void write_end_record(const RunEnd & end);
         /** @brief The status at this step, throughput since the last progress row; no diagnostics or memory. */
         RunStatus run_status() const;
-        void record_mesh_provenance() const;
+        void record_mesh_provenance();
+        std::array<std::string, 3> mesh_provenance;  // type, file, hash, as record_mesh_provenance gave them
         /** @brief Provenance lines of the CSV files and the run log's start record. */
         void write_provenance();
         // Run health (solver_health.cpp)
@@ -1136,6 +1310,14 @@ class Solver {
         Dimension measure_dimension() const;
         template <typename F>
         void timed_phase(const std::string & name, F && f);
+        /**
+         * @brief Runs a part of the setup the next parts do not depend on. Within check() and read_keys(), an error
+         *        is recorded in setup_errors and the setup goes on; element ("boundaries[1]") completes its key.
+         */
+        template <typename F>
+        bool independently(const std::string & element, F && f);
+        /** @brief Ends the setup if a part run independently failed: what follows needs them all. */
+        void stop_if_failed() const;
         void write_data(bool force = false);
         void write_forces();
         void write_integrals();
@@ -1157,6 +1339,10 @@ class Solver {
         ProbeFields probe_fields(ProbeFluxes & fluxes);
         /** @brief Viscous gradients of every cell, and the wall model on them, for probes that read them. */
         void update_probe_gradients();
+        /** @brief TENO's face point gradients of the current state, for the polynomial fluxes of probes. */
+        void update_point_gradients();
+        /** @brief The single-gas viscous flux functor of outputs (probes, forces) on the current point data. */
+        ViscousFluxFunctor output_viscous_flux() const;
 
     private:
         /**
@@ -1228,7 +1414,8 @@ class Solver {
         bool staged_time_outputs = false;        // some of them by time
         Kokkos::View<OutputClock *> output_clocks;  // of the writers, on the device
         Kokkos::View<uint32_t *> output_due;     // the launch stages writer k's output (n: any, n + 1: a region of the solution)
-        Kokkos::View<uint32_t *> output_follows;  // writer k follows the solution
+        Kokkos::View<uint32_t> particle_sort_due;  // the current launch sorts the particles
+        Kokkos::View<uint32_t *> output_follows;  // writer k follows the solution (bit 0), projects it (bit 1)
         Kokkos::View<uint32_t *, Kokkos::SharedHostPinnedSpace> output_staged;  // writer k's output is staged, until the host wrote it
         uint64_t n_staged_outputs = 0;           // records whose outputs the host wrote
         PinnedMirrors pinned_mirrors;            // the host mirrors output_arrays_to_host fills
@@ -1251,6 +1438,8 @@ class Solver {
         bool wall_time_reached = false;          // on some rank, so on every rank at the same step
         bool end_recorded = false;
         std::string stop_file_note;
+        bool checkpoint_file_seen = false;
+        std::string endpoint_run_log;  // the run log's path, for the endpoint record
         std::vector<run_control::Command> checkpoint_replies, stop_replies;
         std::unique_ptr<DataWriter> checkpoint_writer;  // restarts on request if no [[write_data]] writes them
         bool publishing = false;
@@ -1271,6 +1460,9 @@ class Solver {
         double last_good_pending = 0.0;
         bool stepped_past_divergence = false;    // a step graph went on from the invalid state
         std::string divergence_prefix = "divergence_report";  // [output] divergence_report
+        std::string run_log_file, report_file;                 // [output] run_log and report
+        bool async_output = true;                              // [output] async
+        uint32_t io_threads = 1;                               // [output] io_threads
         std::deque<divergence::Sample> progress_history;       // the last progress rows, for the report
 
         bool distribute = true;
@@ -1280,17 +1472,31 @@ class Solver {
         std::optional<TENO::Carried> carried_tables;    // for the next init_numerics (drop_unread_halo)
         bool keep_unread_halo = false;                  // set_keep_unread_halo
         std::string partitioner;
+        /** @brief The cost of a particle's step in cells' steps, measured on CPUs. */
+        static constexpr double DEFAULT_PARTICLE_WEIGHT = 0.1;
+        double particle_weight = DEFAULT_PARTICLE_WEIGHT;  // [parallel]: partition weight of a starting particle
+        bool partition_weighted = false;  // by the particles the run starts with
+        bool nccl_exchange = false;  // [parallel] halo_exchange = "nccl"
         Distribution distribution;
         HaloExchange halo;
 
         int base_halo_layers() const;
-        bool halo_too_shallow();
+        /** @brief A TENO with only the gather_depth of the stencil searches on this mesh (null without TENO, or serial). */
+        std::unique_ptr<TENO> stencil_reach();
+        /** @brief Whether the halo misses layers that teno's stencil searches (if any), image neighbors or the wall model need; deepens halo_layers to them. */
+        bool halo_too_shallow(const TENO * teno);
+        /** @brief Mesh, boundaries and options of a TENO before its init(), as this run sets it up. */
+        void configure_teno(TENO & teno) const;
         void trim_halo();
         /**
          * @brief Rebuild the local mesh with the owned and received cells only, and set the boundaries and
          *        numerics up on it again, carrying the TENO tables over.
          */
         void drop_unread_halo();
+        /** @brief Global ids of the cells whose TENO stencil searches visited the outermost halo layer. */
+        std::vector<uint64_t> cut_off_stencils() const;
+        /** @brief Rebuilds the mesh on the deeper halo_layers, keeping the TENO tables but those of refit_ids. */
+        void deepen_halo_keeping_tables(const std::vector<uint64_t> & refit_ids);
         /**
          * @brief Curved meshes, in drop_unread_halo: the kept cells take the geometry exchange_halo_geometry gave
          *        them, as the trim reorients the faces of the halo's new edge, which curved cell rules sum over.
@@ -1302,11 +1508,10 @@ class Solver {
         void init_axisymmetric_weights();
         /** @brief Axisymmetric runs: the r-weighted flux points of the curved faces (flux_normals, h_weights). */
         void revolve_curved_flux_points(const Kokkos::View<rtype **, Kokkos::HostSpace> & h_weights);
+        void read_les();
         void init_les();
         /** @brief Exchange points of the modeled walls (after the boundary data). */
         void init_wall_model(const std::vector<int32_t> & face_bc, const std::vector<BoundaryCondition> & bcs);
-        /** @brief Hybrid flux: the upwind fraction of every cell from the gradients of W_cells. */
-        void update_upwind_sensor();
         /** @brief W of the owned cells, and the reconstruction of the cells independent of the halo on overlap_space. */
         void start_reconstruction(StateView solution);
         /**
@@ -1333,7 +1538,9 @@ class Solver {
 
         template <typename T_riemann_solver>
         ConvectiveFluxFunctor<T_riemann_solver> flux_functor() const;
-        CentralStates central_states() const;  // the hybrid flux's cell values, empty unless central = "cell_averages"
+        CentralStates central_states() const;  // the hybrid flux's cell values where its central part takes them
+        MixtureEntropyCells entropy_cells() const;  // two_point = "gouasmi": the cells' thermodynamics, else empty
+        Kokkos::View<uint8_t *> central_faces;  // empty: no face takes the cells' values (with "reconstructed")
         template <typename T_riemann_solver>
         void launch_flux_functor(const IndexSet & faces);
         /** @brief The single gas's convective fluxes of faces into face_flux, by the chosen Riemann solver. */
@@ -1352,8 +1559,7 @@ class Solver {
         void launch_mixture_flux_functor();
         template <typename T_riemann_solver>
         void launch_double_flux_functor();
-        void init_mixture_boundaries(const std::vector<Input> & input_boundaries,
-                                     const std::vector<std::array<uint32_t, 2>> & profiled_faces,
+        void init_mixture_boundaries(const std::vector<std::array<uint32_t, 2>> & profiled_faces,
                                      std::vector<BoundaryCondition> & bcs);
         /** @brief Write the conditions' bc_Y, bc_thermo and bc_transport_values to the device. */
         void copy_boundary_gas();
@@ -1367,8 +1573,8 @@ class Solver {
         // With exchanges_partition_faces(): the faces of owned cells whose fluxes read no face state of
         // another rank, and those that do (partition faces, transmissive faces with a remote image)
         FaceExchange face_exchange;
-        // viscous_gradients = "reconstruction": the polynomials of halo cells next to those faces, from their owners
-        FaceExchange polynomial_exchange;
+        // viscous_gradients = "reconstruction": the halo sides' polynomial gradients at those faces' points
+        FaceExchange point_gradient_exchange;
         IndexSet local_faces, partition_faces;
         Kokkos::DefaultExecutionSpace overlap_space;  // runs the early cells while the halo is exchanged
         bool halo_current = false;                     // halo of conservatives filled since its last update
@@ -1376,7 +1582,45 @@ class Solver {
         Kokkos::DefaultExecutionSpace comm_space;      // high priority: exchanges and the work around them
 
         Input input;
-        bool check_only = false;  // within check()
+        bool check_only = false;       // within check()
+        bool collect_errors = false;   // within check() and read_keys(): see independently
+        bool restart_reached = false;  // check(): the setup got to the restart file, so restart_variables() holds
+        SetupCache * setup_cache = nullptr;  // mallard session's stages of earlier setups (setup_cache.h), if any
+        // With a setup cache, what the checks of the same setup share: the mesh's quality, its view without outlines
+        mutable std::optional<MeshQuality> kept_quality;
+        mutable std::optional<MeshView> kept_view;
+        friend class SetupCache;
+        friend class SetupStages;
+        struct SetupError {
+            std::exception_ptr error;
+            std::string element;  // of an array of tables ("write_data[2]"), or empty
+        };
+        std::vector<SetupError> setup_errors;  // with collect_errors: of the parts run independently
+        /** @brief Adds an error of the setup to the report, with the key it is about, completed by its element. */
+        void report_setup_error(CheckReport & r, const SetupError & e, const std::string & input_file) const;
+        /**
+         * @brief Reports the errors of a setup run with collect_errors, which stopped at stopped (or null), and those
+         *        of its independent parts, and sets setup_done.
+         */
+        void report_setup_errors(CheckReport & r, const std::exception_ptr & stopped, const std::string & input_file);
+        /** @brief Ends the report of a setup: clears setup_errors, reports the unused keys and the deprecated ones. */
+        void report_keys(CheckReport & r, const std::vector<Diagnostic> & unused);
+        /** @brief Gives each diagnostic of the report its key (from its text if it has none), line and column. */
+        void locate_diagnostics(CheckReport & r, const std::string & input_file) const;
+        /**
+         * @brief After a setup stopped on errors of independent entries ([[boundaries]], [[write_data]], or zones none
+         *        covers), sets up again from original without them (a failed boundary entry, or an uncovered zone, as
+         *        a symmetry plane) until a setup ends or stops on another error. Adds the errors and warnings of each
+         *        setup to report at their keys in original; returns the keys to report as unused: those the last
+         *        setup did not read if it ended, else those unknown to Mallard (unknown_keys), as in the failed entries.
+         */
+        std::vector<Diagnostic> check_past_errors(CheckReport & report, const Input & original,
+                                                  const std::string & input_file);
+        bool mesh_read = false;  // the mesh phase of the setup completed
+        /** @brief Thrown by stop_if_failed: the errors are in setup_errors. */
+        struct SetupStopped : std::runtime_error {
+            SetupStopped() : std::runtime_error("the setup stopped at the errors of independent parts") {}
+        };
         bool geometry_only = false;  // within check(): set up what the case view draws, no numerics or initial state
         std::function<RestartData(const Mesh &)> state_reader;  // post-processing: the state of output files
         std::function<bool(const gas_conversion::Summary &)> conversion_approval;  // restart convert, else accept
@@ -1386,9 +1630,6 @@ class Solver {
         std::vector<input_upgrade::Finding> deprecated_keys;  // read under their new names
 
         // Run parameters
-        std::optional<uint64_t> n_steps;  // empty: no limit, as t_stop and t_wall_stop
-        std::optional<rtype> t_stop;
-        std::optional<rtype> t_wall_stop;
         bool use_cfl;
         rtype dt = 0.0;
         rtype dt_cfl1 = 0.0;  // stable time step at CFL 1
@@ -1402,12 +1643,14 @@ class Solver {
         // Run log
         MeshSetup mesh_setup;
         std::vector<CheckBoundary> boundary_summary;
+        std::vector<std::vector<uint32_t>> boundary_entry_faces;  // this rank's faces of each, as boundary_summary
         report::Summary source_summary;
         std::string initial_state;
         double t_wall_setup = 0.0;
         double t_wall_stepping = 0.0;
         double t_wall_checks = 0.0;
         double t_wall_output = 0.0;
+        double t_wall_capture = 0.0;  // step graphs' captures, out of t_wall_stepping
         double t_wall_run_start = 0.0;
         double t_stepping_last_check = 0.0;
         double progress_run_start = 0.0;
@@ -1443,6 +1686,7 @@ class Solver {
         std::vector<AveragePressureOutlet> average_pressure_outlets;
         // The numbers of each input boundary, per face where they vary; for mixtures, the composition per input
         // boundary where it depends on t; the faces' own conditions that depend on t, evaluated on the device
+        std::vector<BoundaryEntry> boundary_entries;  // by [[boundaries]] entry
         std::vector<std::shared_ptr<BoundaryFields>> boundary_fields;
         std::vector<std::shared_ptr<CompositionPrograms>> boundary_composition;
         std::vector<std::array<uint32_t, 3>> field_faces;  // (input boundary, face, its own condition)
@@ -1451,6 +1695,7 @@ class Solver {
         /** @brief Face f's point for boundary expressions: its center and, where computed, its local coordinates. */
         FacePoint boundary_point(uint32_t f) const;
         TimedBoundaryFields timed_fields;
+        FaceReconstructionType face_reconstruction_type = FaceReconstructionType::FIRST_ORDER;
         std::unique_ptr<FaceReconstruction> face_reconstruction;
         RiemannSolverType riemann_solver_type;
         rtype low_mach_cutoff = 0.1_r;
@@ -1460,9 +1705,15 @@ class Solver {
         rtype hybrid_floor = 0.0;
         rtype hybrid_dilatation_scale = static_cast<rtype>(DEFAULT_DILATATION_SCALE);
         CentralFlux hybrid_central = CentralFlux::RECONSTRUCTED;  // [numerics.hybrid] central
+        TwoPointFlux hybrid_two_point = TwoPointFlux::KEEP;       // [numerics.hybrid] two_point
+        HybridDissipation hybrid_dissipation = HybridDissipation::RIEMANN;  // [numerics.hybrid] dissipation
         Kokkos::View<rtype *> cell_upwind;  // hybrid flux: upwind fraction of each cell, else empty
+        Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> sensor_gradients;  // hybrid flux with TENO: (owned cell)
+        State sensor_halo;  // its cell_upwind's halo exchange, with a distributed mesh
         bool positivity_limiter = false;         // bound-preserving TENO, planar single gas: limit_flux_positivity
         Kokkos::View<rtype *> positivity_kappa;  // (cell): dt sum_f A_f alpha_f / V
+        bool positivity_requested = false;  // [numerics] positivity_limiter = true; unset, bound_preserving decides
+        static constexpr rtype POSITIVITY_CFL = 0.5_r;  // kappa_i <= 1 at the step's start (PositivityGeometry)
         std::unique_ptr<TimeIntegrator> time_integrator;
         StepController step_controller;  // [numerics.error_control], else not enabled
         uint64_t n_rejected = 0;         // steps rejected by step_controller in this run
@@ -1513,7 +1764,8 @@ class Solver {
         Kokkos::View<rtype *> flamelet_variance;       // gas = "flamelet": (cell) Zvar, mixture.flamelet.variance
         Kokkos::View<rtype *>::host_mirror_type h_flamelet_variance;
         State flamelet_halo;                           // its halo exchange, with a distributed mesh
-        bool budget_pass = false;                      // calc_rhs evaluates kinetic_energy_budget
+        bool progress_source = false;                  // gas = "flamelet" with chemistry enabled: the table's OMEGA_C
+        bool budget_pass = false;                      // calc_rhs evaluates kinetic_energy_budget (and entropy_budget)
         bool tfles_on = false;                         // [les.combustion]: thickened flame
         ThickenedFlame thickened_flame;
         Kokkos::View<rtype *[3]> tfles_fields;         // (cell, [F, E, Omega])
@@ -1538,8 +1790,10 @@ class Solver {
         Kokkos::View<double *> les_state;  // device: [C, <L:M> / <M:M>, TFLES beta] of the dynamic procedures
         /** @brief les_state(k), 0 without LES. */
         double les_value(int k) const;
-        Kokkos::View<rtype *> budget_rates;  // device: [convective, viscous, sgs, pressure work]
+        // device: [convective, viscous, sgs, pressure work, entropy production, entropy]
+        Kokkos::View<rtype *> budget_rates;
         static constexpr size_t N_BUDGET = 5;  // integrals' budget columns
+        static constexpr size_t N_ENTROPY = 2;  // integrals' entropy columns
         State budget_rhs;
         Kokkos::View<rtype *> budget_T_seed;
 
@@ -1551,6 +1805,9 @@ class Solver {
 
         // Gas mixtures
         ScalarView cell_scalars;                              // (cell, [Y_1 .. Y_Ns, gamma, e0])
+        Kokkos::View<rtype **, Kokkos::LayoutRight> cell_epsilon;  // APEC: (cell, k) e_k - R_k T / (gamma - 1)
+        Kokkos::View<rtype **, Kokkos::LayoutRight> cell_entropy;  // two_point = "gouasmi": MixtureEntropyCells::data
+        Kokkos::View<rtype *[2]> face_central;                     // two_point = "gouasmi": GouasmiSpeciesFunctor's
         Kokkos::View<rtype *> cell_molar_mass;                // TENO: troubled-cell indicator
         bool double_flux = false;
         bool cells_frozen = false;                            // within a double-flux step
@@ -1628,6 +1885,8 @@ class Solver {
         // Source terms
         bool has_gravity = false;
         rtype gravity[N_DIM] = {};
+        RotatingFrame frame;  // [frame]: the equations of the velocity relative to it
+        FrameMoments frame_moments;  // off unless TENO reconstructs the conservative variables
         std::unique_ptr<sources::SourceTerms> source_terms;
         Kokkos::View<rtype> stage_time;  // device: the time of the stage being evaluated
         bool recording_step = false;     // inside the capture of a step graph
@@ -1648,7 +1907,7 @@ class Solver {
         Kokkos::View<rtype **, Kokkos::LayoutRight> sponge_target;
         rtype sponge_dt_max = std::numeric_limits<rtype>::infinity();  // 1 / max strength
         struct MovingSponge {
-            std::shared_ptr<region::MovingFractions> fractions;
+            std::shared_ptr<const region::MovingFractions> fractions;
             Kokkos::View<rtype *> strength;                        // per owned cell, inside the region
             Kokkos::View<rtype **, Kokkos::LayoutRight> target;    // strength times the target state
         };
@@ -1659,8 +1918,8 @@ class Solver {
         Kokkos::View<rtype> characteristic_time;  // device: t + dt, the time of the inlet targets at the step end
         bool characteristic_state_set = false;   // char_state holds the faces' state (from a step or a restart)
         Kokkos::View<rtype *[2]> characteristic_start;  // error control: char_state at the step's start
-        // Synthetic turbulence of inlets, and the time of the targets in char_target
-        std::vector<std::unique_ptr<SyntheticInflow>> inflows;
+        // Synthetic turbulence and precursor planes of inlets, and the time of the targets in char_target
+        std::vector<std::unique_ptr<InflowGenerator>> inflows;
         // Velocities of inlet_state with nscbc depending on t
         TimedInletTargets timed_inlets;
         rtype t_inflow = -1.0;
@@ -1673,6 +1932,11 @@ class Solver {
         // Outputs
         std::vector<Data> data;
         std::vector<std::unique_ptr<DataWriter>> data_writers;
+        std::vector<int32_t> writer_particles;  // (writer): its particle snapshot, or -1
+        LagrangeView lagrange_view;  // the snapshots' high-order view, filled by high_order_output
+        HighOrderOutput high_order_output;
+        ScalarPointValues species_points;  // mixtures: mass fractions at the C0 output's points
+        NodeValues node_values;  // the snapshots' C0 projection (continuity = "C0"), filled by probes
         std::vector<ForceMonitor> force_monitors;
         IntegralMonitor integral_monitor;
         Statistics statistics;

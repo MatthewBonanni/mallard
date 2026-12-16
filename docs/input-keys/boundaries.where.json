@@ -1,8 +1,18 @@
 {
+ "description": "An expression of `x`, `y`, `z`: the entry takes the faces of the zone whose centers satisfy it, so that several entries share a zone. Not of `t`, the local coordinates or the data",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#boundaries",
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t"
+  ]
+ },
  "set_in": [
   "examples/double_mach/input.toml",
   "examples/pulsed_jet/input.toml",

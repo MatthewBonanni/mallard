@@ -1,1 +1,0 @@
-- Flamelet tables computed with a transport model other than unity Lewis number warn `W-TABLE-TRANSPORT`: the solver diffuses `Z`, `C` and enthalpy at unity Lewis number whatever the table says (#1582, [guide](docs/guide/flamelet.md#transport-of-the-flamelets)).

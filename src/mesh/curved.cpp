@@ -42,6 +42,8 @@ Vec3 matvec(const double * J, const Vec3 & a) {
             J[6] * a[0] + J[7] * a[1] + J[8] * a[2]};
 }
 
+}  // namespace
+
 void gauss_legendre(size_t n, std::vector<double> & x, std::vector<double> & w) {
     x.resize(n);
     w.resize(n);
@@ -67,6 +69,8 @@ void gauss_legendre(size_t n, std::vector<double> & x, std::vector<double> & w) 
         w[n - 1 - i] = 2.0 / ((1.0 - z * z) * dp * dp);
     }
 }
+
+namespace {
 
 /** @brief Gauss-Legendre rule on [0, 1]. */
 void gauss_unit(size_t n, std::vector<double> & x, std::vector<double> & w) {
@@ -1188,6 +1192,7 @@ double Geometry::max_shape_offset() const {
 void Mesh::apply_curved(const curved::Surfaces & surfaces) {
     curved_geometry = nullptr;
     if (surfaces.empty()) return;
+    require_no_polyhedra("[[mesh.curved]]");
     auto geometry = std::make_shared<curved::Geometry>(*this, surfaces);
     const double offset = comm::allreduce(geometry->max_shape_offset(), comm::Op::MAX);
     if (offset > 0.05) {

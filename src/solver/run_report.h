@@ -56,6 +56,9 @@ struct MeshSetup {
         uint64_t owned_min = 0, owned_max = 0, halo_max = 0;
         uint64_t cut_faces = 0;  // faces between ranks
         uint64_t layer1_max = 0, layer1_all = 0, received_max = 0, received_all = 0;
+        uint64_t particles = 0, particles_min = 0, particles_max = 0;  // at the start, by the rank they start on
+        double particle_weight = 0.0;  // cells' worth per particle of the work below
+        double work_imbalance = 0.0;   // largest over mean of owned cells plus particle_weight per particle
     };
     std::optional<Partition> partition{};
 };
@@ -118,7 +121,7 @@ struct RunSummary {
     uint64_t step = 0, steps = 0;  // the last step, and those taken in this run
     double t = 0.0;
     uint64_t n_cells = 0;
-    double total = 0.0, setup = 0.0, stepping = 0.0, diagnostics = 0.0, output = 0.0;  // wall seconds
+    double total = 0.0, setup = 0.0, stepping = 0.0, capture = 0.0, diagnostics = 0.0, output = 0.0;  // wall seconds
     bool reacting = false;
     double chemistry = 0.0;
     double chemistry_slowest = 0.0, chemistry_mean = 0.0;  // per rank, 0 if not measured

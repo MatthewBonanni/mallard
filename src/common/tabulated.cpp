@@ -24,6 +24,7 @@
 #include "input.h"
 #include "json.h"
 #include "log.h"
+#include "probe_geometry.h"
 #include "provenance.h"
 #include "units.h"
 
@@ -153,6 +154,112 @@ std::string scale_names() {
     return names;
 }
 
+/**
+ * @brief Turn the vector and tensor columns of an entry by R: a column whose
+ *        name has one token x, y or z (between _) is a vector's component, one
+ *        with two a rank-2 tensor's; the other tokens name the vector or tensor.
+ *        A tensor's component missing in one order is read in the other.
+ *        Every component a column's rotated value combines must be read.
+ * @return The vectors and tensors turned, e.g. "U_*, COV_U_*_U_*".
+ */
+std::string rotate_columns(const Input & e, const std::string & where, const std::string & docs,
+                           const std::vector<std::string> & names, const std::array<std::array<double, 3>, 3> & R,
+                           std::vector<std::vector<double>> & fields) {
+    struct Group {
+        std::string name;
+        uint32_t rank = 0;
+        char x = 'X';                                   // the case of its components' names
+        std::array<std::array<int32_t, 3>, 3> field{};  // vectors: field[i][0]
+    };
+    std::vector<Group> groups;
+    std::vector<std::array<uint32_t, 2>> component(names.size(), {0, 0});
+    std::vector<size_t> group_of(names.size(), SIZE_MAX);
+    for (size_t f = 0; f < names.size(); f++) {
+        std::string name;
+        uint32_t rank = 0;
+        char x = 'X';
+        size_t a = 0;
+        while (a <= names[f].size()) {
+            const size_t b = std::min(names[f].find('_', a), names[f].size());
+            const std::string token = names[f].substr(a, b - a);
+            const bool axis = token.size() == 1 && std::string("xyzXYZ").find(token[0]) != std::string::npos;
+            if (axis && rank < 2) component[f][rank] = uint32_t(std::tolower(token[0]) - 'x');
+            if (axis && std::islower(static_cast<unsigned char>(token[0]))) x = 'x';
+            rank += axis ? 1 : 0;
+            name += (a ? "_" : "") + (axis ? std::string("*") : token);
+            a = b + 1;
+        }
+        if (rank == 0) continue;
+        if (rank > 2) {
+            throw invalid(e, where + ".rotate", "rotate",
+                          "turns vectors and rank-2 tensors, and column " + names[f] + " has " +
+                              std::to_string(rank) + " components x, y or z",
+                          "Leave the column out with columns = [...]", docs);
+        }
+        auto g = std::find_if(groups.begin(), groups.end(), [&](const Group & h) { return h.name == name; });
+        if (g == groups.end()) {
+            Group h{.name = name, .rank = rank, .x = x};
+            for (auto & row : h.field) row.fill(-1);
+            groups.push_back(h);
+            g = groups.end() - 1;
+        }
+        int32_t & slot = g->field[component[f][0]][rank == 2 ? component[f][1] : 0];
+        if (slot >= 0) {
+            throw invalid(e, where + ".rotate", "rotate",
+                          "reads component " + names[f] + " of " + name + " twice (" + names[size_t(slot)] + ")",
+                          "Read one column per component with columns = [...]", docs);
+        }
+        slot = int32_t(f);
+        group_of[f] = size_t(g - groups.begin());
+    }
+    if (groups.empty()) {
+        throw invalid(e, where + ".rotate", "rotate",
+                      "turns vectors and tensors, and no column read is one (" + one_of(names) + ")",
+                      "Name vector components like U_X, U_Y, U_Z and tensor components like COV_U_X_U_Y", docs);
+    }
+    const auto component_name = [](const Group & g, const uint32_t i, const uint32_t j) {
+        std::string s = g.name;
+        for (const uint32_t c : {i, j}) {
+            const size_t star = s.find('*');
+            if (star == std::string::npos) break;
+            s[star] = static_cast<char>(g.x + static_cast<char>(c));
+        }
+        return s;
+    };
+    const auto missing = [&](const Group & g, const uint32_t i, const uint32_t j) {
+        return invalid(e, where + ".rotate", "rotate",
+                       "turns " + g.name + ", and its component " + component_name(g, i, j) + " is not read",
+                       "Read every component of " + g.name + " (columns = [...]), or leave " + g.name + " out", docs);
+    };
+    const std::vector<std::vector<double>> in = fields;
+    for (size_t f = 0; f < names.size(); f++) {
+        if (group_of[f] == SIZE_MAX) continue;
+        const Group & g = groups[group_of[f]];
+        const uint32_t i = component[f][0], j = component[f][1];
+        for (size_t r = 0; r < fields[f].size(); r++) {
+            double v = 0.0;
+            for (uint32_t k = 0; k < 3; k++) {
+                if (R[i][k] == 0.0) continue;
+                if (g.rank == 1) {
+                    if (g.field[k][0] < 0) throw missing(g, k, 0);
+                    v += R[i][k] * in[size_t(g.field[k][0])][r];
+                    continue;
+                }
+                for (uint32_t l = 0; l < 3; l++) {
+                    if (R[j][l] == 0.0) continue;
+                    const int32_t c = g.field[k][l] >= 0 ? g.field[k][l] : g.field[l][k];
+                    if (c < 0) throw missing(g, k, l);
+                    v += R[i][k] * R[j][l] * in[size_t(c)][r];
+                }
+            }
+            fields[f][r] = v;
+        }
+    }
+    std::string text;
+    for (const Group & g : groups) text += (text.empty() ? "" : ", ") + g.name;
+    return text;
+}
+
 } // namespace
 
 int32_t Csv::column(const std::string & name) const {
@@ -174,7 +281,9 @@ Csv read_columns(const std::string & file, const std::string & docs) {
     while (std::getline(in, line)) {
         line_number++;
         const std::string t = trim(line);
-        if (!t.empty() && t[0] == '#' && csv.names.empty() && csv.metadata.empty()) csv.metadata = metadata_of(line);
+        if (!t.empty() && t[0] == '#' && (csv.names.empty() || csv.columns[0].empty()) && csv.metadata.empty()) {
+            csv.metadata = metadata_of(line);
+        }
         if (t.empty() || t[0] == '#') continue;
         const std::vector<std::string> items = split(line);
         if (csv.names.empty()) {
@@ -223,12 +332,19 @@ Csv read_csv(const std::string & file, const std::string & docs) {
 std::vector<std::string> read_header(const std::string & file, std::string * metadata) {
     std::ifstream in(file);
     std::string line;
+    std::vector<std::string> header;
     while (std::getline(in, line)) {
         const std::string t = trim(line);
-        if (metadata && metadata->empty() && !t.empty() && t[0] == '#') *metadata = metadata_of(line);
-        if (!t.empty() && t[0] != '#') return split(line);
+        if (t.empty()) continue;
+        if (t[0] != '#') {
+            if (!header.empty()) break;
+            header = split(line);
+            if (!metadata) break;
+            continue;
+        }
+        if (metadata && metadata->empty()) *metadata = metadata_of(line);
     }
-    return {};
+    return header;
 }
 
 Metadata parse_metadata(const std::string & text, const std::string & file, const std::string & docs) {
@@ -236,8 +352,8 @@ Metadata parse_metadata(const std::string & text, const std::string & file, cons
     if (text.empty()) return m;
     const auto error = [&](const std::string & what) {
         return InputError(Diagnostic{.message = file + ": its " + METADATA + " comment " + what,
-                                     .fix = "Correct the comment line \"# " + METADATA + " {...}\" before the "
-                                            "file's header, or remove it",
+                                     .fix = "Correct the comment line \"# " + METADATA + " {...}\" above or "
+                                            "under the file's header, or remove it",
                                      .docs = docs});
     };
     json::Value v;
@@ -429,7 +545,7 @@ Entry read_entry(const Input & e, const std::string & where, const std::string &
     }
     // Rescaling: each scale over the reference's, the entry's or else the metadata's
     std::vector<double> scale(csv.names.size(), 1.0);
-    std::string scaled_text;
+    std::string transformed;
     const bool scaled = contains_optional(e, "scale");
     if (contains_optional(e, "reference") && !scaled) {
         throw invalid(e, where + ".reference", "reference", "is given without scale",
@@ -490,7 +606,7 @@ Entry read_entry(const Input & e, const std::string & where, const std::string &
             scale[i] = std::pow(f_mass, x[Dimension::MASS] + x[Dimension::AMOUNT]) * std::pow(f[0], x[Dimension::LENGTH]) *
                        std::pow(f_time, x[Dimension::TIME]) * std::pow(f[3], x[Dimension::TEMPERATURE]);
         }
-        scaled_text = ", scaled:" + text.substr(1);
+        transformed = ", scaled:" + text.substr(1);
     }
     auto column = [&](const size_t i) {
         std::vector<double> c = csv.columns[i];
@@ -502,10 +618,17 @@ Entry read_entry(const Input & e, const std::string & where, const std::string &
     };
     std::vector<std::vector<double>> coords, fields;
     for (const int32_t i : coordinate_columns) coords.push_back(column(size_t(i)));
+    std::vector<std::string> value_names;
     for (const int32_t i : value_columns) {
         fields.push_back(column(size_t(i)));
+        value_names.push_back(csv.names[size_t(i)]);
         entry.variables.push_back(name + "_" + identifier(csv.names[size_t(i)]));
     }
+    if (contains_optional(e, "rotate")) {
+        const auto R = probe::read_rotation(e.at("rotate"), where + ".rotate");
+        transformed += ", rotated: " + rotate_columns(e, where, docs, value_names, R, fields);
+    }
+    record_case_variables(entry.variables);
     if (points) {
         if (e.contains("interpolation")) {
             throw invalid(e, where + ".interpolation", "interpolation", "is for tables (type = \"table\")",
@@ -514,7 +637,7 @@ Entry read_entry(const Input & e, const std::string & where, const std::string &
         const uint32_t neighbors = find_value_or<uint32_t>(e, "neighbors", 1);
         entry.set = data.add_points(coords, fields, neighbors, where);
         entry.kind = logging::count(coords[0].size(), "point") + ", " +
-                     (neighbors == 1 ? "nearest" : std::to_string(neighbors) + " nearest by inverse distance") + scaled_text;
+                     (neighbors == 1 ? "nearest" : std::to_string(neighbors) + " nearest by inverse distance") + transformed;
     } else {
         if (e.contains("neighbors")) {
             throw invalid(e, where + ".neighbors", "neighbors", "is for point clouds (type = \"points\")",
@@ -529,7 +652,7 @@ Entry read_entry(const Input & e, const std::string & where, const std::string &
         const Set & s = data.set(entry.set);
         std::string shape;
         for (uint32_t d = 0; d < s.dims; d++) shape += (d ? " x " : "") + std::to_string(s.n_axis[d]);
-        entry.kind = "table " + shape + ", " + interpolation + scaled_text;
+        entry.kind = "table " + shape + ", " + interpolation + transformed;
     }
     return entry;
 }
@@ -551,6 +674,7 @@ std::vector<std::string> entry_variables(const Input & e) {
     } catch (const std::exception &) {
         return {};
     }
+    record_case_variables(variables);
     return variables;
 }
 

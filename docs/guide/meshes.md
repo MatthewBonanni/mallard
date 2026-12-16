@@ -31,7 +31,7 @@ Ly = 1.0
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 49 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 ![The three generated 2D meshes: quadrilaterals, triangles split along the bottom-left to top-right diagonal, and the 8 degree compression ramp](../images/guide/mesh_types_2d-light.svg#gh-light-mode-only)
 ![The three generated 2D meshes: quadrilaterals, triangles split along the bottom-left to top-right diagonal, and the 8 degree compression ramp](../images/guide/mesh_types_2d-dark.svg#gh-dark-mode-only)
@@ -124,7 +124,7 @@ zones = ["left", "right"]     # joined; the mesh gives the translation, [Lx, 0]
 [`poiseuille_pipe`](https://matthewbonanni.github.io/mallard/docs/examples/#poiseuille-pipe),
 [`moving_heaters`](https://matthewbonanni.github.io/mallard/docs/examples/#moving-heaters),
 [`vortex_ring_3d`](https://matthewbonanni.github.io/mallard/docs/examples/#vortex-ring-3d)
-and 17 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 Periodic boundaries join two zones into interior faces: every scheme sees the
 seam as the inside of the domain, and the zones disappear from
@@ -226,7 +226,7 @@ filename = "cylinder.msh"
 [`mallard`](https://matthewbonanni.github.io/mallard/docs/examples/#mallard),
 [`nozzle`](https://matthewbonanni.github.io/mallard/docs/examples/#nozzle),
 [`mallard_logo`](https://matthewbonanni.github.io/mallard/docs/examples/#mallard-logo)
-and 8 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 Mallard reads ASCII Gmsh meshes, format 2.2 or 4.1, of linear triangles and
 quadrilaterals (2D) or tetrahedra, pyramids, prisms and hexahedra (3D).
@@ -292,11 +292,36 @@ Pitfalls:
   zones: pair them with `[[periodic]]`.
 - OpenFOAM: the 2D build reads a mesh one cell thick in z between `empty`
   patches (OpenFOAM's 2D convention); compressed (`.gz`) and decomposed
-  (`processor*`) meshes must be decompressed or reconstructed first. Cells
-  must be of Mallard's types, as for Fluent.
+  (`processor*`) meshes must be decompressed or reconstructed first. The 3D
+  build reads [polyhedral cells](#polyhedral-cells); 2D cells must be
+  triangles or quadrilaterals.
 - `mallard` runs the solver of the mesh's dimension, which must be installed
   (built with the matching `-DMallard_DIM`); `mallard2d` and `mallard3d` run
   directly reject a mesh of the other dimension.
+
+### Polyhedral cells
+
+OpenFOAM meshes may hold polyhedra of any shape (3D): the hexahedra that
+snappyHexMesh splits at refinement interfaces, the cells of polyDualMesh, or
+any cell that is not a tetrahedron, pyramid, prism or hexahedron. Each is
+read with its own faces, of any number of nodes, warped or not, and need not
+be convex. Cells of the four standard types stay those types.
+
+So far, polyhedral meshes run:
+
+- on one rank (a distributed run stops with an error);
+- with `type = "FO"` or `"MUSCL"` face reconstruction, Euler or Navier-Stokes,
+  any boundary condition and `[[periodic]]` seams;
+- writing VTU snapshots, the default for them (`format = "vtkhdf"` and
+  `"xdmf"` are errors); ParaView shows the polyhedra as they are.
+
+TENO, `[[mesh.curved]]`, regions of cells, particles, remap and values at
+mesh nodes (high-order and continuous output) stop with an error naming
+polyhedral cells, as do Fluent, CGNS and HDF5 meshes with polyhedra. MUSCL
+keeps its second order on them: on a warped snappyHexMesh-like mesh its
+errors match those on hexahedra and tetrahedra of the same size
+([theory](../theory/finite_volume.md#polyhedral-cells)).
+[Design notes](../design/polyhedra.md)
 
 ## Transform on read
 
@@ -370,7 +395,8 @@ filled = false
 ```
 
 *Used in:*
-[`ellipsoid`](https://matthewbonanni.github.io/mallard/docs/examples/#ellipsoid).
+[`ellipsoid`](https://matthewbonanni.github.io/mallard/docs/examples/#ellipsoid),
+[`taylor_couette_rotating`](https://matthewbonanni.github.io/mallard/docs/examples/#taylor-couette-rotating).
 
 Boundary faces can follow the true geometry instead of straight edges or flat
 facets. Curved faces get quadrature points on the curve with their own normals,
@@ -450,9 +476,12 @@ Pitfalls:
   there.
 - `edge` (smooth region edges) is an error here: the surface is sharp.
 - Not with `[physics] axisymmetric = true` yet.
-- At curved walls TENO-E uses one-sided stencils of limited degree
-  (`curved_wall_degree`, default 3), so orders 5 and 6 are fourth order there;
-  see [Numerics](numerics.md#teno-e-options).
+- At curved walls TENO-E uses one-sided stencils whose central fits impose
+  no flow through the wall (`curved_wall_constraints`), so orders 5 and 6
+  keep their order there. Moving curved walls are not constrained, and fits
+  reaching them stay at degree `curved_wall_degree` (default 3): fourth
+  order there. So do stencils that span a gap between two curved walls
+  (a gap only a few cells across); see [Numerics](numerics.md#teno-e-options).
 - Before 0.9.0 the key `type` was `shape`, and `"sphere"` and `"cylinder"`
   meant their surfaces. `shape` was removed in 0.10.0, and `mallard input
   upgrade` rewrites it (adding `filled = false` to spheres and cylinders) ([inputs from older releases](input_files.md#inputs-from-older-releases)).

@@ -17,7 +17,6 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <vector>
 
 
@@ -66,6 +65,9 @@ void start_run();
 /** @brief The run's id (rank 0's once shared). */
 const std::string & run_id();
 
+/** @brief A new version 4 UUID (run and request IDs). */
+std::string new_uuid();
+
 /**
  * @brief The run this one restarted from: that run's id (empty where its
  *        file records none: written before Mallard 0.10), the restart file
@@ -106,22 +108,28 @@ void read_start_file(const std::string & kind, const std::string & path, const s
 /** @brief A large file read that carries no identity (a remap source mesh): its size and modification time. */
 void read_large_file(const std::string & kind, const std::string & path);
 
+/** @brief The paths of the files this rank recorded as read (read_file and the like) since start_run, in order. */
+std::vector<std::string> read_paths();
+
 /**
  * @brief The block's files: each file every rank read, once, with its path as given and resolved, its size,
  *        and its SHA-256 or identity (collective; rank 0 hashes).
  */
 void set_read_files();
 
+/** @brief A file this rank's setup read: its kind (mesh, mechanism, profile, ...) and its path as given. */
+struct FileRead {
+    std::string kind, path;
+};
+
+/** @brief The files this rank's setup read since start_run: the mesh file, then the others, each once. */
+std::vector<FileRead> files_read();
+
 /** @brief The input with every key explicit, as setup used it (ResolvedInput::toml). */
 void set_resolved(const std::string & toml);
 
-/**
- * @brief The numerics preset (empty name: none), whether it applies as the
- *        default (the input names none), and each key it covers: value, and
- *        whether the preset set it.
- */
-void set_preset(const std::string & name, bool is_default,
-                const std::vector<std::tuple<std::string, std::string, bool>> & settings);
+/** @brief The numerics preset, as numerics_preset::Resolution::json writes it. */
+void set_preset(const std::string & json);
 
 /** @brief Every rank takes rank 0's block and run id (collective). */
 void share();

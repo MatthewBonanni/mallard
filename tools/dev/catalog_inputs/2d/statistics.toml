@@ -50,6 +50,7 @@ sensor_threshold = 0.65
 upwind_floor = 0.05
 dilatation_scale = 1.0e-5
 central = "cell_averages"
+two_point = "ranocha"
 
 [numerics.error_control]
 tolerance = 1.0e-4
@@ -59,6 +60,7 @@ beta = [0.64, -0.31, 0.04]
 
 [integrals]
 interval = 10
+entropy = true
 
 [statistics]
 fields = ["U_X", "U_Y"]

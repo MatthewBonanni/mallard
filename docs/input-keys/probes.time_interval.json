@@ -1,7 +1,16 @@
 {
+ "description": "Every this many steps (default 1) / this much simulation time; with `time_interval` the time step is shortened to land on each output time, as for `[[write_data]]`",
+ "dimension": "time (s)",
  "dims": [
   2,
   3
  ],
- "set_in": []
+ "docs": "docs/input.md#probes",
+ "set_in": [
+  "examples/precursor_channel/input.toml",
+  "examples/precursor_channel/precursor.toml",
+  "examples/taylor_couette_rotating/inertial.toml",
+  "examples/taylor_couette_rotating/input.toml"
+ ],
+ "type": "number"
 }

@@ -9,7 +9,8 @@ file. The line is the first paragraph starting with "*Used in:*" in that section
 lists up to five examples in the order of examples/README.md, linked to their cards
 on the website's Examples page, or the rule's fallback text when no example uses the
 feature. Each example is on a line of its own, so that changes to different examples
-of a line touch different lines.
+of a line touch different lines, and a longer list ends in a link to the Examples page
+rather than a count, which every new example would change.
 """
 import re
 import sys
@@ -32,6 +33,13 @@ def num(t):
 
 def boundaries(t):
     return t.get("boundaries", [])
+
+
+def surface_file(v):
+    """Whether a value holds a region from an STL or OBJ file."""
+    if isinstance(v, dict):
+        return v.get("type") in ("stl", "obj") or any(surface_file(e) for e in v.values())
+    return isinstance(v, list) and any(surface_file(e) for e in v)
 
 
 def bc_type(name):
@@ -58,6 +66,9 @@ RULES = {
         (lambda t: any("nscbc" in b for b in boundaries(t)), None),
     ("boundary_conditions.md", "### Synthetic turbulence (`turbulence`)"):
         (lambda t: any("turbulence" in b for b in boundaries(t)), None),
+    ("boundary_conditions.md", "### Precursor inflow (`precursor`)"):
+        (lambda t: any("precursor" in b for b in boundaries(t)), None),
+    ("geometry.md", "### Regions from CAD surfaces"): (surface_file, None),
     ("initialization.md", "## Uniform state"): (lambda t: t.get("initialize", {}).get("type") == "constant", None),
     ("initialization.md", "## Expressions"): (lambda t: t.get("initialize", {}).get("type") == "analytical", None),
     ("initialization.md", "## Regions"): (lambda t: "regions" in t.get("initialize", {}), None),
@@ -90,7 +101,7 @@ RULES = {
     ("meshes.md", "## Curved boundaries"):
         (lambda t: "curved" in mesh(t), "the curved-boundary validation (`tools/dev/curved_convergence.py`)"),
     ("numerics.md", "## Presets"): (lambda t: "preset" in num(t), None),
-    ("numerics.md", "## Time step and stopping"): (lambda t: "cfl" in t.get("run", {}), None),
+    ("numerics.md", "## Time step"): (lambda t: "cfl" in t.get("run", {}), None),
     ("numerics.md", "## Reconstruction"): (lambda t: "type" in recon(t), None),
     ("numerics.md", "### TENO-E options"): (lambda t: recon(t).get("bound_preserving", False), None),
     ("numerics.md", "## Riemann solvers"): (lambda t: "riemann_solver" in num(t), None),
@@ -112,6 +123,8 @@ RULES = {
     ("particles.md", "## Per-particle quantities"): (lambda t: "quantities" in t.get("particles", {}), None),
     ("particles.md", "## Particle probes"): (lambda t: "probes" in t.get("particles", {}), None),
     ("probes.md", "## Probes: `[[probes]]`"): (lambda t: "probes" in t, None),
+    ("probes.md", "### Planes for precursor inflows"):
+        (lambda t: any(p.get("type") == "plane" for p in t.get("probes", [])), None),
     ("probes.md", "### Region probes"): (lambda t: any("region" in p for p in t.get("probes", [])), None),
     ("physics.md", "## Euler and Navier–Stokes"): (lambda t: "type" in t.get("physics", {}), None),
     ("physics.md", "### Viscosity laws"): (lambda t: "viscosity_model" in t.get("physics", {}), None),
@@ -120,6 +133,7 @@ RULES = {
     ("sources.md", "## `[source]`"): (lambda t: "source" in t, None),
     ("sources.md", "### Constant mass flow"): (lambda t: "mass_flow" in t.get("source", {}), None),
     ("sources.md", "### Gravity"): (lambda t: "gravity" in t.get("source", {}), None),
+    ("sources.md", "## Rotating frame"): (lambda t: "frame" in t, None),
     ("sources.md", "## Sponge layers"): (lambda t: "sponges" in t, None),
     ("thermochemistry.md", "## Gas mixtures"): (lambda t: t.get("physics", {}).get("gas") == "mixture", None),
     ("thermochemistry.md", "### Contacts between different gases"):
@@ -153,7 +167,7 @@ def line(test, fallback, cases):
     if not names:
         return f"*Used in:* {fallback or 'no example yet'}."
     links = [f"[`{n}`]({CARDS}#{n.replace('_', '-')})" for n in names[:MAX]]
-    more = f"\nand {len(names) - MAX} more" if len(names) > MAX else ""
+    more = f"\nand [more]({CARDS})" if len(names) > MAX else ""
     return "*Used in:*\n" + ",\n".join(links) + more + "."
 
 

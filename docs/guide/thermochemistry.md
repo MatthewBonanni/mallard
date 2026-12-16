@@ -5,6 +5,25 @@ thermally perfect thermodynamics, mixture-averaged (or simpler) transport,
 finite-rate chemistry and optically thin radiation. All of it is in double
 precision in every build, on CPUs and GPUs.
 
+## Gas models
+
+A case chooses one of five gas models with the keys below; `mallard list models` lists them (with
+`--format json`, schema `mallard-gas-models`, for front ends that offer the choice), and
+`mallard list models input.toml` marks the one a case chooses.
+
+| Model | Sets | Requires | Removes |
+|---|---|---|---|
+| `perfect`: perfect gas | `physics.gas = "perfect"` | | `physics.mechanism`, `physics.table`, `[chemistry]`, `[radiation]` |
+| `frozen`: frozen mixture | `physics.gas = "mixture"` | `physics.mechanism` | `physics.table`, `physics.units`, `[chemistry]` |
+| `finite_rate`: finite-rate chemistry | `physics.gas = "mixture"`, `chemistry.enabled = true` | `physics.mechanism` | `physics.table`, `physics.units` |
+| `flamelet`: flamelet table (FPV or FPI) | `physics.gas = "flamelet"` | `physics.table` | `physics.mechanism`, `physics.units`, `[chemistry]`, `[radiation]` |
+| `frozen_flamelet`: frozen flamelet table | `physics.gas = "flamelet"`, `chemistry.enabled = false` | `physics.table` | `physics.mechanism`, `physics.units`, `[chemistry]` (before setting `enabled`), `[radiation]` |
+
+A mixture with `chemistry.enabled = false` is frozen too, and a flamelet table with it is inert: its source of `C`
+is dropped ([inert flamelet runs](flamelet.md#inert-runs)). Switching a case's model this way leaves the rest of its
+input as it is: keys only the old model reads (a perfect gas's `gamma`, a mixture's compositions) are then unused,
+and `mallard check` lists them.
+
 ## Gas mixtures
 
 ```toml
@@ -24,12 +43,12 @@ X = { H2 = 2.0, O2 = 1.0, N2 = 3.76 }   # mole fractions, normalized
 ```
 
 *Used in:*
-[`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body),
-[`flame_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#flame-turbulence),
-[`h2_ignition`](https://matthewbonanni.github.io/mallard/docs/examples/#h2-ignition),
-[`reactive_shock_tube`](https://matthewbonanni.github.io/mallard/docs/examples/#reactive-shock-tube),
-[`detonation_1d`](https://matthewbonanni.github.io/mallard/docs/examples/#detonation-1d)
-and 12 more.
+[`droplet_breakup`](https://matthewbonanni.github.io/mallard/docs/examples/#droplet-breakup),
+[`droplet_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#droplet-turbulence),
+[`flash_boiling`](https://matthewbonanni.github.io/mallard/docs/examples/#flash-boiling),
+[`methane_spray`](https://matthewbonanni.github.io/mallard/docs/examples/#methane-spray),
+[`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body)
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -41,9 +60,13 @@ and 12 more.
 | `soret` | `false` | `mixture_averaged`: thermal diffusion (the Soret effect) |
 
 **Mechanisms.** `mechanisms/` holds H2/O2 (`h2o2.yaml`, 10 species), GRI-Mech
-3.0 (`gri30.yaml`, 53), two-step propane and methane mechanisms for LES,
+3.0 (`gri30.yaml`, 53), FFCM-2 (`ffcm2.yaml`, 96, C0-C4; `ffcm2_9999K.yaml` has
+its thermo refitted to 9999 K for high temperatures), two-step propane and methane mechanisms for LES,
 helium-air for shock-bubble runs, air to 20,000 K (NASA-9, thermo only) and a
-100-species n-dodecane mechanism; its README lists them. Chemkin files convert
+100-species n-dodecane mechanism; its README lists them. FFCM-2
+([Zhang et al. 2023](../references.md#ffcm2-2023)) is the recommended mechanism
+for methane and the other C0-C4 fuels; GRI-Mech 3.0 is kept as the standard
+reference that earlier results are pinned to. Chemkin files convert
 with Cantera's `ck2yaml`. Species thermodynamics may be NASA-7, NASA-9 or
 constant-cp; reactions may be elementary, three-body, falloff (Lindemann,
 Troe, SRI), pressure-dependent Arrhenius (PLOG) and Chebyshev, with
@@ -66,7 +89,10 @@ balance = "N2"
 **Transport.** With `navier_stokes`, species diffuse along mole-fraction
 gradients with a correction velocity (the diffusive mass fluxes sum to zero)
 and carry their enthalpy; viscosity and conductivity follow the mixture rules
-(Wilke, Mathur), as Cantera's mixture-averaged model.
+(Wilke, Mathur), as Cantera's mixture-averaged model. The face gradients
+are least-squares ones, second order; with TENO of order 4 or more,
+`viscous_gradients = "reconstruction"` takes them from the TENO polynomials
+instead (see [Numerics: viscous gradients](numerics.md#viscous-gradients)).
 
 | `transport` | Diffusion coefficients | When |
 |---|---|---|
@@ -95,6 +121,14 @@ and velocity stay exactly uniform across such contacts, at the price of exact
 energy conservation (about 0.2% over a multicomponent shock tube). Use it for
 interfaces of very different gases (the `shock_bubble_3d` example), not for
 flames.
+
+With `convective_flux = "hybrid"`, `[numerics.hybrid] two_point = "pep"`
+makes the central part pressure-equilibrium preserving: conservative, it keeps
+the pressure 7-70 times closer to uniform than the default at such contacts
+(the `hydrogen_slab` example: 0.3% against 44%); with `double_flux` it keeps
+it uniform to round-off, which the default central part does not. It is
+an input error with `[chemistry]`: it overshoots the temperature at flame fronts
+([theory](../theory/fluxes.md#pressure-equilibrium-preserving-central-flux)).
 
 ### Converting between species sets
 
@@ -163,19 +197,21 @@ atol = 1.0e-10
 ```
 
 *Used in:*
+[`droplet_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#droplet-turbulence),
+[`methane_spray`](https://matthewbonanni.github.io/mallard/docs/examples/#methane-spray),
 [`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body),
 [`flame_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#flame-turbulence),
-[`h2_ignition`](https://matthewbonanni.github.io/mallard/docs/examples/#h2-ignition),
-[`reactive_shock_tube`](https://matthewbonanni.github.io/mallard/docs/examples/#reactive-shock-tube),
-[`detonation_1d`](https://matthewbonanni.github.io/mallard/docs/examples/#detonation-1d)
-and 11 more.
+[`h2_ignition`](https://matthewbonanni.github.io/mallard/docs/examples/#h2-ignition)
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 A mixture whose mechanism has reactions reacts when the input has a
 `[chemistry]` table.
 
 Each owned cell is advanced as an adiabatic, constant-volume reactor by RODAS,
-an adaptive Rosenbrock method with the analytical Jacobian (or by a BDF method,
-`integrator = "bdf"`); cells whose
+an adaptive Rosenbrock method with the analytical Jacobian
+([theory](../theory/time_integration.md#stiff-integration-rodas)), or by a
+variable-order BDF method, `integrator = "bdf"`
+([theory](../theory/time_integration.md#stiff-integration-bdf)); cells whose
 composition would change by less than `atol / 100` over the step are skipped.
 Chemistry and flow are split:
 
@@ -206,7 +242,7 @@ Chemistry and flow are split:
 | `load_balance` | `false` | MPI: move chemistry work from loaded to idle ranks, bitwise the same results ([performance](performance.md#chemistry-load-balancing)) |
 | `sparse` | automatic | Sparse LU (`true`) or dense (`false`); automatic picks sparse from 30 species when it pays (GRI-3.0 and larger) |
 | `lanes` | 0 (automatic) | GPU lanes per cell; automatic: a warp per cell from 16 species |
-| `integrator` | `"rosenbrock"` | `rosenbrock` (RODAS) or `bdf`: variable-order BDF reusing its Jacobian over many sub-steps; 1.0-1.7 times RODAS's throughput on large mechanisms, most at small time steps. Less accurate than RODAS at the same `atol` where trace species matter: lower `atol` (e.g. `1e-14`) for ignition with it |
+| `integrator` | `"rosenbrock"` | `rosenbrock` (RODAS) or `bdf`: variable-order BDF reusing its Jacobian over many sub-steps; 1.0-1.7 times RODAS's throughput on large mechanisms, most at small time steps. Less accurate than RODAS at the same `atol` where trace species matter: lower `atol` (e.g. `1e-14`) for ignition with it ([theory](../theory/time_integration.md#stiff-integration-bdf)) |
 
 `explicit_step` pays where the reacting cells are not stiff over a step, as
 in H2/air flames, and costs little where they are, as in CH4/air with

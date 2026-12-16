@@ -33,6 +33,28 @@ bool Solver::writes_stencils() const {
     return find_optional<std::string>(input, "output", "write_stencils", "no stencil file") && output_files_enabled();
 }
 
+bool Solver::samples_points() const {
+    if (contains_optional(input, "probes")) {
+        for (const auto & entry : find_value<std::vector<Input>>(input, "probes")) {
+            if (entry.contains("sampling") && entry.at("sampling").is_string() &&
+                entry.at("sampling").as_string() == "point") {
+                return true;
+            }
+        }
+    }
+    if (contains_optional(input, "write_data")) {
+        // Every entry that can write a high-order view and does not turn it off
+        for (const auto & entry : find_value<std::vector<Input>>(input, "write_data")) {
+            const bool off = entry.contains("high_order") && entry.at("high_order").is_boolean() &&
+                             !entry.at("high_order").as_boolean();
+            const std::string format =
+                entry.contains("format") && entry.at("format").is_string() ? entry.at("format").as_string() : "";
+            if (!off && format != "restart" && format != "xdmf") return true;
+        }
+    }
+    return false;
+}
+
 void Solver::init_mesh_fields() {
     const std::optional<std::string> stencil_file =
         find_optional<std::string>(input, "output", "write_stencils", "no stencil file");

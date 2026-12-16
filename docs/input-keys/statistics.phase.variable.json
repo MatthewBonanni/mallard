@@ -1,7 +1,9 @@
 {
+ "description": "Variable at `probe` whose upward crossings of `level` start each cycle",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#statisticsphase",
  "required": true,
  "set_in": [
   "tools/dev/catalog_inputs/2d/mesh_file.toml"

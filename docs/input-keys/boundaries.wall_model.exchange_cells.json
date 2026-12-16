@@ -1,6 +1,8 @@
 {
+ "description": "`h`, absolute or in heights of the wall cell (twice its centroid's distance to the face); typically `h >= 3` cells and `h <= 0.1-0.3` of the boundary-layer thickness",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#wall-models-wall_model",
  "set_in": []
 }

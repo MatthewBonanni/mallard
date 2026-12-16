@@ -68,6 +68,25 @@ constexpr uint32_t MAX_PLANES = 255;
  */
 constexpr uint32_t LATTICE_ZERO = 512u | (512u << 10) | (512u << 20);
 
+// The search adds layers while it has gathered at most the largest central stencil, up to
+// LARGE_SEARCH_LAYERS, then while at most wide_search_cells(nss) for the sector stencils, up to
+// WIDE_SEARCH_LAYERS; search_depths follows it
+constexpr int LARGE_SEARCH_LAYERS = 64;
+constexpr int WIDE_SEARCH_LAYERS = 6;
+
+KOKKOS_INLINE_FUNCTION
+constexpr uint32_t wide_search_cells(const uint16_t nss) { return 8u * nss; }
+
+/** @brief Largest central stencil of nk monomials (Setup3D). */
+inline uint16_t largest_central_3d(const uint8_t nk, const double stencil_factor) {
+    return static_cast<uint16_t>(central_cap(nk, stencil_factor) + 64);
+}
+
+/** @brief Largest central stencil of nk monomials (Setup2D). */
+inline uint16_t largest_central_2d(const uint8_t nk, const double stencil_factor) {
+    return central_cap(nk, stencil_factor);
+}
+
 /** @brief Most turns about a periodic rotation's axis a search can make (one per layer). */
 constexpr int MAX_TURNS = 64;
 
@@ -401,10 +420,12 @@ struct Geometry {
     V<uint8_t *> face_shift;
     R<uint8_t *> mirror_face;      // (face): mirrors stencil entries
     R<uint8_t *> has_mirror_face;  // (cell)
-    R<uint8_t *> wall_cell;        // (cell): has a curved wall face without mirror images (empty if none)
+    R<uint8_t *> wall_cell;        // (cell): its curved wall faces without mirror images (WallCell; empty if none)
+    R<double *[3]> wall_normal;    // (cell): outward unit normal of its WALL_CONSTRAINED faces
     R<double *[6]> boxes;          // (cell): bounds of the points inside its face planes
     R<double **> moments;          // (cell, moment)
     R<double *[9]> metric;         // (reconstructed cell)
+    R<double *[9]> axes;           // (reconstructed cell): RankingMetric::axes
     V<rtype ***> quad_points;      // (face, q, d)
     FaceWeights<Space> quad_weights;  // (face, q)
     R<double *[4]> tet_rule;       // (q, [x, y, z, w]) for the moments
@@ -630,6 +651,20 @@ KOKKOS_INLINE_FUNCTION OutLanes out_lanes(const TableBatchT<Space> & b, const si
     return OutLanes{b.scale.lane(slot),       b.basis_mean.lane(slot),  b.large_pinv.lane(slot),
                     b.small_pinv.lane(slot),  b.large_cells.lane(slot), b.large_faces.lane(slot),
                     b.small_cells.lane(slot), b.small_faces.lane(slot)};
+}
+
+/**
+ * @brief Multiplies each row s < m of the m x n matrix M (row-major) by the fit_weight of
+ *        entry s, whose means are row s of means (nk per row): the system before the fit,
+ *        then its pseudo-inverse (P(l, s) = M(s * n + l)), weighted alike.
+ */
+template <class Rows, class Means>
+KOKKOS_INLINE_FUNCTION void weigh_rows(const Rows & M, const Means & means, const int m, const int n, const int nk,
+                                       const double * mean0) {
+    for (int s = 0; s < m; s++) {
+        const double ws = fit_weight(means, size_t(s) * size_t(nk), mean0);
+        for (int j = 0; j < n; j++) M[s * n + j] *= ws;
+    }
 }
 
 /**
@@ -903,6 +938,54 @@ KOKKOS_INLINE_FUNCTION int reach_layers(const G & g, const W & w, const uint32_t
     return depth;
 }
 
+/** @brief Squared length of offset d in the spacing metric of cell i, from its axes (RankingMetric). */
+template <class Axes>
+KOKKOS_INLINE_FUNCTION double axes_distance2(const Axes & axes, const uint32_t i, const double dx, const double dy,
+                                             const double dz) {
+    double s = 0.0;
+    for (int k = 0; k < N_DIM; k++) {
+        const double t = axes(i, 3 * k) * dx + axes(i, 3 * k + 1) * dy + axes(i, 3 * k + 2) * dz;
+        s += t * t;
+    }
+    return s;
+}
+
+/**
+ * @brief The least distance, in spacings, that the first n entries of a
+ *        stencil reach from cell i along either direction of either axis of
+ *        its spacing (REACH_DEGREE); offset(s, d) is the s-th entry's offset.
+ */
+template <class Axes, class Offset>
+KOKKOS_INLINE_FUNCTION double reach_on_axes(const Axes & axes, const uint32_t i, const uint32_t n, Offset && offset) {
+    double lo[3] = {0.0, 0.0, 0.0}, hi[3] = {0.0, 0.0, 0.0};
+    for (uint32_t s = 0; s < n; s++) {
+        double d[3];
+        offset(s, d);
+        for (int k = 0; k < N_DIM; k++) {
+            const double t = axes(i, 3 * k) * d[0] + axes(i, 3 * k + 1) * d[1] + axes(i, 3 * k + 2) * d[2];
+            lo[k] = t < lo[k] ? t : lo[k];
+            hi[k] = t > hi[k] ? t : hi[k];
+        }
+    }
+    double least = Kokkos::Experimental::finite_max_v<double>;
+    for (int k = 0; k < N_DIM; k++) {
+        least = -lo[k] < least ? -lo[k] : least;
+        least = hi[k] < least ? hi[k] : least;
+    }
+    return least;
+}
+
+/** @brief Whether cell i ranks its candidates by physical distance (its ranking metric is the identity). */
+template <class Metric>
+KOKKOS_INLINE_FUNCTION bool ranked_physically(const Metric & metric, const uint32_t i) {
+    for (int a = 0; a < 3; a++) {
+        for (int b = 0; b < 3; b++) {
+            if (metric(i, 3 * a + b) != (a == b ? 1.0 : 0.0)) return false;
+        }
+    }
+    return true;
+}
+
 /** @brief Whether entry a sorts before entry b: by key, ties in position order. */
 template <class W>
 KOKKOS_INLINE_FUNCTION bool sorts_before(const W & w, const uint32_t a, const uint32_t b) {
@@ -963,22 +1046,23 @@ struct CellSetup {
     bool sector_stencils = true;
     // Central stencil size up to which a cell with no full-rank size up to ns_max searches on (WIDE_FACTOR)
     uint16_t ns_wide = 0;
+    // The cells returned WIDE: their central stencil sizes up to ns_max are known not to be full rank
+    bool from_wide = false;
+    // (cell): known to return WIDE (Options::wide_cells); empty: none known
+    Kokkos::View<const uint8_t *, Space> known_wide{};
 
-    /** @brief Whether one of the first n sorted entries is a cell at a curved wall without mirror images. */
+    /** @brief The first of the first n sorted entries that reaches a curved wall (wall_reach), or n. */
     KOKKOS_INLINE_FUNCTION
-    bool reaches_wall(const Lanes & w, const uint32_t n) const {
-        if (g.wall_cell.extent(0) == 0) return false;
-        for (uint32_t s = 0; s < n; s++) {
-            if (g.wall_cell(w.visit_cell[w.entry_ref[w.entry_order[s]] & 0xFFFFFFu])) return true;
-        }
-        return false;
+    uint32_t first_wall(const Lanes & w, const uint32_t n) const {
+        if (g.wall_cell.extent(0) == 0) return n;
+        return wall_reach(n, g.wall_cell, g.wall_normal,
+                          [&](const uint32_t s) { return w.visit_cell[w.entry_ref[w.entry_order[s]] & 0xFFFFFFu]; });
     }
 
-    /** @brief The position of the first sorted entry from s on that is a cell at a curved wall (one must follow). */
+    /** @brief Whether one of the first n sorted entries reaches a curved wall (wall_reach). */
     KOKKOS_INLINE_FUNCTION
-    uint32_t first_wall(const Lanes & w, uint32_t s) const {
-        while (!g.wall_cell(w.visit_cell[w.entry_ref[w.entry_order[s]] & 0xFFFFFFu])) s++;
-        return s;
+    bool reaches_wall(const Lanes & w, const uint32_t n) const {
+        return first_wall(w, n) < n;
     }
 
     KOKKOS_INLINE_FUNCTION
@@ -1269,14 +1353,31 @@ struct CellSetup {
                 w.entry_ref[n_entries++] = v | ((p + 1) << 24);
             }
         }
-        for (uint32_t e = 0; e < n_entries; e++) {
+        rank(w, i, n_entries, x0, false);
+        return int(n_entries);
+    }
+
+    /** @brief Sorts the n entries by distance from x0: in the ranking metric, or in the spacing's axes. */
+    KOKKOS_INLINE_FUNCTION
+    void rank(const Lanes & w, const uint32_t i, const uint32_t n, const double * x0, const bool by_axes) const {
+        for (uint32_t e = 0; e < n; e++) {
             double x[3], xc[3];
             entry_position(w, e, x, xc);
-            w.entry_key[e] = distance2(x, x0, i);
+            w.entry_key[e] = by_axes ? axes_distance2(g.axes, i, x[0] - x0[0], x[1] - x0[1], x[2] - x0[2])
+                                     : distance2(x, x0, i);
             w.entry_order[e] = e;
         }
-        sort_entries(w, n_entries);
-        return int(n_entries);
+        sort_entries(w, n);
+    }
+
+    /** @brief The reach of the first n sorted entries (reach_on_axes, REACH_DEGREE). */
+    KOKKOS_INLINE_FUNCTION
+    double reach(const Lanes & w, const uint32_t i, const uint32_t n, const double * x0) const {
+        return reach_on_axes(g.axes, i, n, [&](const uint32_t s, double * d) {
+            double x[3], xc[3];
+            entry_position(w, w.entry_order[s], x, xc);
+            for (int a = 0; a < 3; a++) d[a] = x[a] - x0[a];
+        });
     }
 
     KOKKOS_INLINE_FUNCTION
@@ -1585,6 +1686,7 @@ struct CellSetup {
     KOKKOS_INLINE_FUNCTION
     uint8_t cell(const uint32_t i, const Lanes & w, const OutLanes & o, uint8_t & gather_depth, uint8_t & failed,
                  uint8_t & invalid, uint16_t & n_large, uint16_t * small_size, uint16_t & n_small) const {
+        if (known_wide.extent(0) > 0 && known_wide(i)) return WIDE;
         double x0[3];
         for (uint32_t d = 0; d < 3; d++) x0[d] = double(g.cell_coords(i, d));
         const double h = g.cell_h(i);
@@ -1625,7 +1727,7 @@ struct CellSetup {
 
         // Large central stencil: the smallest within MAX_LEBESGUE_3D, else the
         // smallest within LEBESGUE_SLACK of the best conditioned one
-        const int depth_large = reach_layers(g, w, scratch.caps.hash, scratch.caps.visits, ns_max, 64, end, n_end, exhausted, n_hash, truncated, ok);
+        const int depth_large = reach_layers(g, w, scratch.caps.hash, scratch.caps.visits, ns_max, LARGE_SEARCH_LAYERS, end, n_end, exhausted, n_hash, truncated, ok);
         if (!ok) return OUT_OF_SCRATCH;
         layers_used = depth_large > layers_used ? depth_large : layers_used;
         int entries_depth = 0;
@@ -1655,6 +1757,7 @@ struct CellSetup {
         bool at_wall = wall_nk < nk && reaches_wall(w, uint32_t(n_entries) < n_full ? uint32_t(n_entries) : n_full);
         FitColumns fit;
         int nf = 0;
+        const bool weighted = r == WEIGHTED_FIT_DEGREE;
         auto build = [&](const int m) {
             for (; n_means < uint32_t(m); n_means++) {
                 double means[teno::MAX_NK];
@@ -1664,7 +1767,9 @@ struct CellSetup {
             for (int s = 0; s < m; s++) {
                 for (int j = 0; j < nf; j++) w.A[s * nf + j] = w.means[s * nk + fit.col[j]] - mean0[fit.col[j]];
             }
+            if (weighted) weigh_rows(w.A, w.means, m, nf, nk, mean0);
             const bool ok_fit = pseudo_inverse(w.A, w.X, m, nf, max_condition);
+            if (ok_fit && weighted) weigh_rows(w.X, w.means, m, nf, nk, mean0);
             if (ok_fit) widen(w.X, m, fit, nk);
             return ok_fit;
         };
@@ -1708,13 +1813,18 @@ struct CellSetup {
             }
             return found;
         };
-        bool found = select(try_max);
+        bool found = !from_wide && select(try_max);
         if (!full_rank && !truncated && ns_wide > ns_max) {
             // Only the host's batches have rows for ns_wide entries
-            if (out.max_large < ns_wide) return OUT_OF_SCRATCH;
+            if (out.max_large < ns_wide) return WIDE;
             const int depth = reach_layers(g, w, scratch.caps.hash, scratch.caps.visits, ns_wide, 64, end, n_end, exhausted, n_hash, truncated, ok);
             if (!ok) return OUT_OF_SCRATCH;
             layers_used = depth > layers_used ? depth : layers_used;
+            // Cut off by the halo: the cell is set up again on a deeper one, which its depth asks for
+            if (truncated) {
+                gather_depth = uint8_t(layers_used);
+                return OK;
+            }
             // The same list holds no full-rank size up to try_max; a deeper one is sorted anew
             uint32_t n_from = try_max + 1;
             if (depth != entries_depth) {
@@ -1730,11 +1840,25 @@ struct CellSetup {
         }
         // The search grows stencils past their first n_full entries, possibly to a curved-wall
         // cell: they stop short of it, or else fit the wall degree
-        if (found && !at_wall && wall_nk < nk && reaches_wall(w, n_used)) {
-            found = select(first_wall(w, n_full));
-            if (!found) {
-                at_wall = true;
+        auto stop_at_wall = [&]() {
+            if (found && !at_wall && wall_nk < nk && reaches_wall(w, n_used)) {
+                found = select(first_wall(w, n_used));
+                if (!found) {
+                    at_wall = true;
+                    found = select(try_max);
+                }
+            }
+        };
+        stop_at_wall();
+        if (found && r == REACH_DEGREE && ranked_physically(g.metric, i)) {
+            const double physical = reach(w, i, n_used, x0);
+            if (physical < balanced_reach(r) * h) {
+                rank(w, i, uint32_t(n_entries), x0, true);
+                if (!(reach(w, i, n_used, x0) > physical)) rank(w, i, uint32_t(n_entries), x0, false);
+                n_means = 0;
+                at_wall = wall_nk < nk && reaches_wall(w, uint32_t(n_entries) < n_full ? uint32_t(n_entries) : n_full);
                 found = select(try_max);
+                stop_at_wall();
             }
         }
         if (!found) {
@@ -1757,7 +1881,7 @@ struct CellSetup {
 
         // Small sector stencils, one per face: entries whose direction from the
         // centroid lies in the cone spanned by the face's vertices
-        const int depth_wide = reach_layers(g, w, scratch.caps.hash, scratch.caps.visits, 8 * uint32_t(nss), 6, end, n_end, exhausted, n_hash, truncated, ok);
+        const int depth_wide = reach_layers(g, w, scratch.caps.hash, scratch.caps.visits, wide_search_cells(nss), WIDE_SEARCH_LAYERS, end, n_end, exhausted, n_hash, truncated, ok);
         if (!ok) return OUT_OF_SCRATCH;
         layers_used = depth_wide > layers_used ? depth_wide : layers_used;
         gather_depth = uint8_t(layers_used);
@@ -1926,6 +2050,18 @@ KOKKOS_FORCEINLINE_FUNCTION int pick_item(const Kokkos::Array<int, NB> count, in
     });
     item = e;
     return b;
+}
+
+/** @brief weigh_rows() over a team, on a matrix in memory the team shares. */
+template <class Member, class Means>
+KOKKOS_INLINE_FUNCTION void weigh_team_rows(const Member & tm, double * M, const Means & means, const int m, const int n,
+                                            const int nk, const double * mean0) {
+    tm.team_barrier();
+    Kokkos::parallel_for(Kokkos::TeamThreadRange(tm, m), [&](const int s) {
+        const double ws = fit_weight(means, size_t(s) * size_t(nk), mean0);
+        for (int j = 0; j < n; j++) M[s * n + j] *= ws;
+    });
+    tm.team_barrier();
 }
 
 /**
@@ -2618,6 +2754,17 @@ struct CellTeam {
                 }
             });
         if (n_entries > caps.entries) return -int(OUT_OF_SCRATCH);
+        rank(tm, w, sort_space, i, n_entries, x0, false);
+        return int(n_entries);
+    }
+
+    /**
+     * @brief CellSetup::rank over the team: sorts the n_entries entries by distance from x0,
+     *        in the ranking metric or in the spacing's axes, in level-0 scratch sort_space.
+     */
+    KOKKOS_INLINE_FUNCTION
+    void rank(const Member & tm, const Lanes & w, char * sort_space, const uint32_t i, const uint32_t n_entries,
+              const double * x0, const bool by_axes) const {
         // Sort in level-0 scratch: a bitonic network over (key, position), a total order
         uint32_t n_sort = 1;
         while (n_sort < n_entries) n_sort <<= 1;
@@ -2627,7 +2774,8 @@ struct CellTeam {
             if (e < n_entries) {
                 double x[3], xc[3];
                 c.entry_position(w, e, x, xc);
-                const double k = c.distance2(x, x0, i);
+                const double k = by_axes ? axes_distance2(c.g.axes, i, x[0] - x0[0], x[1] - x0[1], x[2] - x0[2])
+                                         : c.distance2(x, x0, i);
                 w.entry_key[e] = k;
                 keys[e] = k;
                 order[e] = e;
@@ -2658,7 +2806,6 @@ struct CellTeam {
         }
         Kokkos::parallel_for(Kokkos::TeamThreadRange(tm, n_entries), [&](const uint32_t e) { w.entry_order[e] = order[e]; });
         tm.team_barrier();
-        return int(n_entries);
     }
 
     /**
@@ -2766,6 +2913,7 @@ struct CellTeam {
     uint8_t cell(const Member & tm, const uint32_t i, const Lanes & w, char * base, char * shared, const OutLanes & o,
                  uint8_t & gather_depth, uint8_t & failed, uint8_t & invalid, uint16_t & n_large,
                  uint16_t * small_size, uint16_t & n_small) const {
+        if (c.known_wide.extent(0) > 0 && c.known_wide(i)) return WIDE;
         const int nk = c.nk;
         const int r = c.r;
         // Level 0: control words and layer ends, mean0, QR vectors, then the sort keys or A and X
@@ -2831,7 +2979,7 @@ struct CellTeam {
         tm.team_barrier();
         fill_hash(tm, ws, hash_pos, ctl, 1);
 
-        const int depth_large = reach(tm, ws, base, hash_pos, ctl, end, c.ns_max, 64);
+        const int depth_large = reach(tm, ws, base, hash_pos, ctl, end, c.ns_max, LARGE_SEARCH_LAYERS);
         if (!ctl[SEARCH_OK]) return OUT_OF_SCRATCH;
         int layers_used = depth_large;
         int entries_depth = 0, n_entries = 0;
@@ -2872,6 +3020,7 @@ struct CellTeam {
         }
         FitColumns fit;
         int nf = 0;
+        const bool weighted = c.r == WEIGHTED_FIT_DEGREE;
         auto build = [&](const int m) {
             ensure_means(tm, w, base, ctl, uint32_t(m) > means_floor ? uint32_t(m) : means_floor, x0, h);
             const size_t bytes = sizeof(double) * size_t(m) * size_t(nk);
@@ -2883,11 +3032,13 @@ struct CellTeam {
                                      A_used[e] = w.means[(e / nf) * nk + l] - mean0[l];
                                  });
             tm.team_barrier();
+            if (weighted) weigh_team_rows(tm, A_used, w.means, m, nf, nk, mean0);
             Kokkos::Array<double *, 1> As = {A_used};
             Kokkos::Array<double *, 1> Xs = {X_used};
             Kokkos::Array<int, 1> ms = {m};
             Kokkos::Array<bool, 1> okq;
             okq = team_pseudo_inverse<1>(tm, As, Xs, ms, nf, c.max_condition, qr);
+            if (okq[0] && weighted) weigh_team_rows(tm, X_used, w.means, m, nf, nk, mean0);
             if (nf < nk) {
                 Kokkos::single(Kokkos::PerTeam(tm), [&]() { if (okq[0]) widen(X_used, m, fit, nk); });
                 tm.team_barrier();
@@ -2938,20 +3089,45 @@ struct CellTeam {
         };
         bool found = select(try_max);
         // The host searches on to ns_wide
-        if (!full_rank && !ctl[TRUNCATED] && c.ns_wide > c.ns_max) return OUT_OF_SCRATCH;
+        if (!full_rank && !ctl[TRUNCATED] && c.ns_wide > c.ns_max) return WIDE;
         // The search grows stencils past their first n_full entries, possibly to a curved-wall
         // cell: they stop short of it, or else fit the wall degree
-        if (found && !at_wall && c.wall_nk < nk && c.g.wall_cell.extent(0) > 0) {
-            uint32_t n_wall = 0;
-            Kokkos::single(Kokkos::PerTeam(tm), [&](uint32_t & first) {
-                first = c.reaches_wall(w, n_used) ? c.first_wall(w, n_full) : 0;
-            }, n_wall);
-            if (n_wall > 0) {
-                found = select(n_wall);
-                if (!found) {
-                    at_wall = true;
-                    found = select(try_max);
+        auto stop_at_wall = [&]() {
+            if (found && !at_wall && c.wall_nk < nk && c.g.wall_cell.extent(0) > 0) {
+                uint32_t n_wall = 0;
+                Kokkos::single(Kokkos::PerTeam(tm), [&](uint32_t & first) {
+                    first = c.reaches_wall(w, n_used) ? c.first_wall(w, n_used) : 0;
+                }, n_wall);
+                if (n_wall > 0) {
+                    found = select(n_wall);
+                    if (!found) {
+                        at_wall = true;
+                        found = select(try_max);
+                    }
                 }
+            }
+        };
+        stop_at_wall();
+        if (found && c.r == REACH_DEGREE && ranked_physically(c.g.metric, i)) {
+            auto reach = [&]() {
+                double least = 0.0;
+                Kokkos::single(Kokkos::PerTeam(tm), [&](double & value) { value = c.reach(w, i, n_used, x0); }, least);
+                return least;
+            };
+            const double physical = reach();
+            if (physical < balanced_reach(c.r) * h) {
+                rank(tm, w, big, i, uint32_t(n_entries), x0, true);
+                if (!(reach() > physical)) rank(tm, w, big, i, uint32_t(n_entries), x0, false);
+                if (tm.team_rank() == 0) ctl[N_MEANS] = 0;
+                tm.team_barrier();
+                at_wall = false;
+                if (c.wall_nk < nk && c.g.wall_cell.extent(0) > 0) {
+                    Kokkos::single(Kokkos::PerTeam(tm), [&](bool & reached) {
+                        reached = c.reaches_wall(w, uint32_t(n_entries) < n_full ? uint32_t(n_entries) : n_full);
+                    }, at_wall);
+                }
+                found = select(try_max);
+                stop_at_wall();
             }
         }
         if (!found) {
@@ -2974,8 +3150,8 @@ struct CellTeam {
         }
 
         // Sector stencils
-        if (reach_grows(ctl, end, 8 * uint32_t(c.nss), 6)) fill_hash(tm, ws, hash_pos, ctl, end[ctl[N_END] - 1]);
-        const int depth_wide = reach(tm, ws, base, hash_pos, ctl, end, 8 * uint32_t(c.nss), 6);
+        if (reach_grows(ctl, end, wide_search_cells(c.nss), WIDE_SEARCH_LAYERS)) fill_hash(tm, ws, hash_pos, ctl, end[ctl[N_END] - 1]);
+        const int depth_wide = reach(tm, ws, base, hash_pos, ctl, end, wide_search_cells(c.nss), WIDE_SEARCH_LAYERS);
         if (!ctl[SEARCH_OK]) return OUT_OF_SCRATCH;
         layers_used = depth_wide > layers_used ? depth_wide : layers_used;
         gather_depth = uint8_t(layers_used);
@@ -3614,8 +3790,8 @@ class Setup3D {
             wall_nk = opt.curved_wall_degree < opt.degree ? teno::n_dof(opt.curved_wall_degree) : nk;
             wall_ns = opt.wall_ns;
             nss = opt.nss;
-            ns_max = static_cast<uint16_t>(std::ceil(3.5 * nk)) + 64;
-            ns_wide = widest_large(nk);
+            ns_max = largest_central_3d(nk, opt.stencil_factor);
+            ns_wide = widest_large(nk, opt.stencil_factor);
             nss_max = 2 * nss;
             pyramid_ns = pyramid_start(opt.degree, ns);
             pyramid_wall_ns = pyramid_start(opt.curved_wall_degree, wall_ns);
@@ -3680,9 +3856,10 @@ class Setup3D {
             });
             if (mesh.curved_geometry && !opt.curved_mirrors && opt.curved_wall_degree < opt.degree) {
                 h.wall_cell = Geometry<HostMem>::R<uint8_t *>("teno_setup_wall_cell", n_cells);
-                for (uint32_t f = 0; f < mesh.n_faces; f++) {
-                    if (mesh.h_cells_of_face(f, 1) >= 0 || h_face_bc(f) < 0) continue;
-                    if (one_sided_face(mesh, h_bcs(h_face_bc(f)), f, false)) h.wall_cell(mesh.h_cells_of_face(f, 0)) = 1;
+                h.wall_normal = Geometry<HostMem>::R<double *[3]>("teno_setup_wall_normal", n_cells);
+                if (!mark_wall_cells(mesh, h_face_bc, h_bcs, opt.wall_constraints, h.wall_cell, h.wall_normal)) {
+                    h.wall_cell = {};
+                    h.wall_normal = {};
                 }
             }
             h.has_mirror_face = Geometry<HostMem>::R<uint8_t *>("teno_setup_has_mirror_face", n_cells);
@@ -3694,6 +3871,7 @@ class Setup3D {
             const uint32_t n_rec = mesh.n_reconstructed();
             n_target = opt.cells ? uint32_t(opt.cells->size()) : n_rec;
             h.metric = Geometry<HostMem>::R<double *[9]>("teno_setup_metric", n_rec);
+            h.axes = Geometry<HostMem>::R<double *[9]>("teno_setup_axes", n_rec);
             // Only the cells to set up need theirs
             const uint32_t n_metric = opt.cells ? uint32_t(opt.cells->size()) : n_rec;
             gated::parallel_for("teno_setup_metric",
@@ -3701,8 +3879,11 @@ class Setup3D {
                                      0, n_metric),
                                  [&](const uint32_t k) {
                 const uint32_t i = opt.cells ? (*opt.cells)[k] : k;
-                const std::array<double, 9> m = ranking_metric(mesh, h_face_bc, h_bcs, i);
-                for (size_t a = 0; a < 9; a++) h.metric(i, a) = m[a];
+                const RankingMetric m = ranking_metric(mesh, h_face_bc, h_bcs, i);
+                for (size_t a = 0; a < 9; a++) {
+                    h.metric(i, a) = m.metric[a];
+                    h.axes(i, a) = m.axes[a];
+                }
             });
             // Collapsed Gauss with n points per direction is exact to degree 2n - 3 on a tet
             {
@@ -3755,8 +3936,12 @@ class Setup3D {
             d.cell_h = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.cell_h);
             d.mirror_face = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.mirror_face);
             d.has_mirror_face = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.has_mirror_face);
-            if (h.wall_cell.extent(0)) d.wall_cell = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.wall_cell);
+            if (h.wall_cell.extent(0)) {
+                d.wall_cell = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.wall_cell);
+                d.wall_normal = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.wall_normal);
+            }
             d.metric = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.metric);
+            d.axes = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.axes);
             d.tet_rule = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.tet_rule);
             d.quad_points = quad_points;
             d.quad_weights = quad_weights;
@@ -3773,6 +3958,11 @@ class Setup3D {
             // On host backends the host setup reads the very same geometry
             assign_if_same(host, device);
             caps.rows = std::max<uint32_t>(ns_wide, nss_max);
+            if (opt.wide_cells != nullptr && !opt.wide_cells->empty()) {
+                auto h_wide = Kokkos::View<uint8_t *, HostMem>("teno_setup_known_wide", n_cells);
+                for (const uint32_t c : *opt.wide_cells) h_wide(c) = 1;
+                known_wide = Kokkos::create_mirror_view_and_copy(DefaultMem(), h_wide);
+            }
             d_tables = Kokkos::View<Tables, DefaultMem>(Kokkos::view_alloc(Kokkos::WithoutInitializing, "teno_setup_tables"));
             Kokkos::deep_copy(d_tables, Kokkos::View<const Tables, HostMem, Kokkos::MemoryTraits<Kokkos::Unmanaged>>(&tables));
             caps.sector = nss_max + 1;
@@ -3887,7 +4077,7 @@ class Setup3D {
                 std::vector<uint32_t> all(n);
                 auto h_cells = Kokkos::create_mirror_view_and_copy(HostMem(), Kokkos::subview(cells, std::make_pair(0u, n)));
                 for (uint32_t t = 0; t < n; t++) all[t] = t;
-                on_host(h_cells, all, out);
+                on_host(h_cells, all, out, false);
                 timing.tables += timer.seconds();
                 return;
             }
@@ -3900,6 +4090,7 @@ class Setup3D {
                 CellSetup<Kokkos::DefaultExecutionSpace> task{device, d_tables.data(), scratch, out, cells, {}, r, nk, ns, nss,
                                                               ns_max, nss_max, double(options.max_condition), wall_nk, wall_ns,
                                                               double(options.stencil_factor), pyramid_ns, pyramid_wall_ns, options.sector_stencils, ns_wide};
+                task.known_wide = known_wide;
                 gated::parallel_for("teno_setup_cells", HeavyRange<Kokkos::Schedule<Kokkos::Dynamic>>(0, n), task);
             } else {
                 using Exec = Kokkos::DefaultExecutionSpace;
@@ -3914,28 +4105,33 @@ class Setup3D {
                                                     ns_max, nss_max, double(options.max_condition), wall_nk, wall_ns,
                                                     double(options.stencil_factor), pyramid_ns, pyramid_wall_ns, options.sector_stencils, ns_wide},
                                     out, cells, layout, caps, pool, pool_locks};
+                task.c.known_wide = known_wide;
                 Kokkos::TeamPolicy<Exec, Kokkos::LaunchBounds<TEAM_SIZE, 3>> policy(static_cast<int>(n), TEAM_SIZE);
                 policy.set_scratch_size(0, Kokkos::PerTeam(layout.shared_bytes));
                 gated::parallel_for("teno_setup_cells", policy, task);
             }
             Kokkos::fence();
-            // Cells whose search outgrew the scratch: again on the host, with more room
+            // Cells whose search outgrew the scratch, or that search past the cap: again on the host, with
+            // more room and rows
             auto status = Kokkos::create_mirror_view_and_copy(HostMem(), Kokkos::subview(out.status, std::make_pair(0u, n)));
-            std::vector<uint32_t> redo;
+            std::vector<uint32_t> redo, wide;
             for (uint32_t t = 0; t < n; t++) {
-                if (status(t) != OK) redo.push_back(t);
+                if (status(t) != OK) (status(t) == WIDE ? wide : redo).push_back(t);
             }
-            if (!redo.empty()) {
+            if (!redo.empty() || !wide.empty()) {
                 Kokkos::Timer host_timer;
                 auto h_cells = Kokkos::create_mirror_view_and_copy(HostMem(), Kokkos::subview(cells, std::make_pair(0u, n)));
-                on_host(h_cells, redo, out);
+                on_host(h_cells, redo, out, false);
+                on_host(h_cells, wide, out, true);
+                for (const uint32_t t : wide) found_wide.push_back(h_cells(t));
                 timing.host_cells += host_timer.seconds();
-                timing.n_host_cells += redo.size();
+                timing.n_host_cells += redo.size() + wide.size();
             }
             timing.tables += timer.seconds();
         }
 
         const Timings & timings() const { return timing; }
+        const std::vector<uint32_t> & wide_cells() const { return found_wide; }
 
         void compute_moments(const std::vector<uint32_t> & cells) {
             if (cells.empty()) return;
@@ -4002,7 +4198,8 @@ class Setup3D {
         }
 
         /** @brief Tables of the batch slots in which (cells[t]) on the host, growing the scratch until they fit. */
-        void on_host(const Kokkos::View<uint32_t *, HostMem> & cells, std::vector<uint32_t> which, TableBatch & out) {
+        void on_host(const Kokkos::View<uint32_t *, HostMem> & cells, std::vector<uint32_t> which, TableBatch & out,
+                     const bool from_wide) {
             ensure_host();
             const uint32_t n_threads = static_cast<uint32_t>(Kokkos::DefaultHostExecutionSpace().concurrency());
             constexpr uint32_t MAX_SCALE = 1024;
@@ -4022,7 +4219,8 @@ class Setup3D {
                 Scratch<HostMem> h_scratch(caps.scaled(scale), n_threads, nk, false, tables.n_low);
                 CellSetup<Kokkos::DefaultHostExecutionSpace> task{host, &tables, h_scratch, h_out, h_cells, {}, r, nk, ns,
                                                                   nss, ns_max, nss_max, double(options.max_condition), wall_nk, wall_ns,
-                                                                  double(options.stencil_factor), pyramid_ns, pyramid_wall_ns, options.sector_stencils, ns_wide};
+                                                                  double(options.stencil_factor), pyramid_ns, pyramid_wall_ns, options.sector_stencils, ns_wide,
+                                                                  from_wide};
                 gated::parallel_for("teno_setup_cells_host",
                                     Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace, Kokkos::Schedule<Kokkos::Dynamic>>(0, m),
                                     task);
@@ -4082,6 +4280,8 @@ class Setup3D {
         Geometry<HostMem> host;
         Geometry<DefaultMem> device;
         bool host_ready = DEVICE_IS_HOST;
+        Kokkos::View<uint8_t *, DefaultMem> known_wide;
+        std::vector<uint32_t> found_wide;
         Scratch<DefaultMem> scratch;
         uint32_t n_target = 0;  // cells to set up
         // Level-1 scratch of the device kernel, one slot per team that can be
@@ -4125,8 +4325,10 @@ struct Geometry2D {
     R<uint8_t *> mirror_face;       // (face): mirrors stencil entries
     R<uint32_t *> far_start;        // (face + 1): its rows of far_pieces
     R<double *[4]> far_pieces;      // the boundary behind a mirror face (boundary_behind_faces)
-    R<uint8_t *> wall_cell;         // (cell): has a curved wall face without mirror images (empty if none)
+    R<uint8_t *> wall_cell;         // (cell): its curved wall faces without mirror images (WallCell; empty if none)
+    R<double *[2]> wall_normal;     // (cell): outward unit normal of its WALL_CONSTRAINED faces
     R<double *[9]> metric;          // (reconstructed cell)
+    R<double *[9]> axes;            // (reconstructed cell): RankingMetric::axes
     R<double *[3]> triangle_rule;   // (q, [xi, eta, w]) on the reference triangle
     R<uint32_t *> rule_start;       // (cell + 1): curved cells' rules in rule_points (empty if none)
     R<double *[3]> rule_points;     // (q, [x, y, w])
@@ -4527,12 +4729,30 @@ struct CellSetup2D {
                 n_entries++;
             }
         }
-        for (uint32_t e = 0; e < n_entries; e++) {
-            w.entry_key[e] = distance2(i, w.entry_x[e] - x0, w.entry_y[e] - y0);
+        rank(w, i, n_entries, x0, y0, false);
+        return int(n_entries);
+    }
+
+    /** @brief Sorts the n entries by distance from (x0, y0): in the ranking metric, or in the spacing's axes. */
+    KOKKOS_INLINE_FUNCTION
+    void rank(const Lanes2D & w, const uint32_t i, const uint32_t n, const double x0, const double y0, const bool by_axes) const {
+        for (uint32_t e = 0; e < n; e++) {
+            const double dx = w.entry_x[e] - x0, dy = w.entry_y[e] - y0;
+            w.entry_key[e] = by_axes ? axes_distance2(g.axes, i, dx, dy, 0.0) : distance2(i, dx, dy);
             w.entry_order[e] = e;
         }
-        sort_entries(w, n_entries);
-        return int(n_entries);
+        sort_entries(w, n);
+    }
+
+    /** @brief The reach of the first n sorted entries (reach_on_axes, REACH_DEGREE). */
+    KOKKOS_INLINE_FUNCTION
+    double reach(const Lanes2D & w, const uint32_t i, const uint32_t n, const double x0, const double y0) const {
+        return reach_on_axes(g.axes, i, n, [&](const uint32_t s, double * d) {
+            const uint32_t e = w.entry_order[s];
+            d[0] = w.entry_x[e] - x0;
+            d[1] = w.entry_y[e] - y0;
+            d[2] = 0.0;
+        });
     }
 
     KOKKOS_INLINE_FUNCTION
@@ -4779,7 +4999,7 @@ struct CellSetup2D {
         // Large central stencil, grown until the least-squares system has full
         // rank and is well conditioned: the smallest within MAX_LEBESGUE_2D,
         // else the one of the smallest Lebesgue constant
-        const int depth_large = reach_layers(g, w, scratch.caps.hash, scratch.caps.visits, ns_max, 64, end, n_end, exhausted, n_hash, truncated, ok);
+        const int depth_large = reach_layers(g, w, scratch.caps.hash, scratch.caps.visits, ns_max, LARGE_SEARCH_LAYERS, end, n_end, exhausted, n_hash, truncated, ok);
         if (!ok) return OUT_OF_SCRATCH;
         layers_used = depth_large > layers_used ? depth_large : layers_used;
         int entries_depth = 0;
@@ -4806,17 +5026,18 @@ struct CellSetup2D {
         // Stencils reaching a curved wall without mirror images (one-sided there)
         // fit at most the lower degree, from that degree's stencil size
         const bool capped = g.wall_cell.extent(0) > 0 && wall_r < r;
+        // The cell itself, then its sorted entries
         auto reaches_wall = [&](const uint32_t n) {
-            bool near = g.wall_cell(i) != 0;
-            for (uint32_t k = 0; k < uint32_t(n_entries) && k < n && !near; k++) {
-                near = g.wall_cell(w.visit_cell[w.entry_visit[w.entry_order[k]]]) != 0;
-            }
-            return near;
+            const uint32_t m = 1 + (n < uint32_t(n_entries) ? n : uint32_t(n_entries));
+            return wall_reach(m, g.wall_cell, g.wall_normal, [&](const uint32_t k) {
+                return k == 0 ? i : w.visit_cell[w.entry_visit[w.entry_order[k - 1]]];
+            }) < m;
         };
         bool at_wall = capped && reaches_wall(ns);
         FitColumns fit;
         int nf = 0;
         uint32_t n_means = 0;
+        const bool weighted = r == WEIGHTED_FIT_DEGREE;
         auto build = [&](const int m) {
             for (; n_means < uint32_t(m); n_means++) {
                 double means[teno::MAX_NK];
@@ -4826,7 +5047,9 @@ struct CellSetup2D {
             for (int s = 0; s < m; s++) {
                 for (int j = 0; j < nf; j++) w.A[s * nf + j] = w.means[s * nk + fit.col[j]] - mean0[fit.col[j]];
             }
+            if (weighted) weigh_rows(w.A, w.means, m, nf, nk, mean0);
             const bool ok_fit = pseudo_inverse(w.A, w.X, m, nf, max_condition, false);
+            if (ok_fit && weighted) weigh_rows(w.X, w.means, m, nf, nk, mean0);
             // Coefficients above the fit's degree are zero
             if (ok_fit) widen(w.X, m, fit, nk);
             return ok_fit;
@@ -4859,13 +5082,26 @@ struct CellSetup2D {
                 if (lebesgue <= MAX_LEBESGUE_2D) break;
             }
         };
-        select();
         // The search grows stencils past their first ns entries, possibly to a curved-wall cell
-        if (found && capped && !at_wall && reaches_wall(n_used)) {
-            at_wall = true;
+        auto choose = [&]() {
+            at_wall = capped && reaches_wall(ns);
+            n_means = 0;
             select();
+            if (found && capped && !at_wall && reaches_wall(n_used)) {
+                at_wall = true;
+                select();
+            }
+            if (found && n_built != n_used) build(n_used);
+        };
+        choose();
+        if (found && r == REACH_DEGREE && ranked_physically(g.metric, i)) {
+            const double physical = reach(w, i, n_used, x0, y0);
+            if (physical < balanced_reach(r) * h) {
+                rank(w, i, uint32_t(n_entries), x0, y0, true);
+                if (!(reach(w, i, n_used, x0, y0) > physical)) rank(w, i, uint32_t(n_entries), x0, y0, false);
+                choose();
+            }
         }
-        if (found && n_built != n_used) build(n_used);
         if (!found) {
             // A stencil cut off by the halo is retried once the halo is deep enough
             if (!truncated) failed = 1;
@@ -4896,7 +5132,7 @@ struct CellSetup2D {
 
         // Small sector stencils, one per face: entries whose offset from the
         // centroid lies in the cone spanned by the face's vertices
-        const int depth_wide = reach_layers(g, w, scratch.caps.hash, scratch.caps.visits, 8 * uint32_t(nss), 6, end, n_end, exhausted, n_hash, truncated, ok);
+        const int depth_wide = reach_layers(g, w, scratch.caps.hash, scratch.caps.visits, wide_search_cells(nss), WIDE_SEARCH_LAYERS, end, n_end, exhausted, n_hash, truncated, ok);
         if (!ok) return OUT_OF_SCRATCH;
         layers_used = depth_wide > layers_used ? depth_wide : layers_used;
         gather_depth = uint8_t(layers_used);
@@ -5085,7 +5321,7 @@ class Setup2D {
             wall_r = opt.curved_wall_degree < opt.degree ? opt.curved_wall_degree : opt.degree;
             wall_ns = opt.wall_ns;
             nss = opt.nss;
-            ns_max = static_cast<uint16_t>(std::ceil(3.5 * nk));
+            ns_max = largest_central_2d(nk, opt.stencil_factor);
             nss_max = 2 * nss;
             const uint32_t n_cells = mesh.n_cells;
             using HostRange = Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace>;
@@ -5164,21 +5400,26 @@ class Setup2D {
             }
             if (mesh.curved_geometry && !opt.curved_mirrors && opt.curved_wall_degree < opt.degree) {
                 h.wall_cell = Geometry2D<HostMem>::R<uint8_t *>("teno_setup_wall_cell", n_cells);
-                for (uint32_t f = 0; f < mesh.n_faces; f++) {
-                    if (mesh.h_cells_of_face(f, 1) >= 0 || h_face_bc(f) < 0) continue;
-                    if (one_sided_face(mesh, h_bcs(h_face_bc(f)), f, false)) h.wall_cell(mesh.h_cells_of_face(f, 0)) = 1;
+                h.wall_normal = Geometry2D<HostMem>::R<double *[2]>("teno_setup_wall_normal", n_cells);
+                if (!mark_wall_cells(mesh, h_face_bc, h_bcs, opt.wall_constraints, h.wall_cell, h.wall_normal)) {
+                    h.wall_cell = {};
+                    h.wall_normal = {};
                 }
             }
             const uint32_t n_rec = mesh.n_reconstructed();
             n_target = opt.cells ? uint32_t(opt.cells->size()) : n_rec;
             h.metric = Geometry2D<HostMem>::R<double *[9]>("teno_setup_metric", n_rec);
+            h.axes = Geometry2D<HostMem>::R<double *[9]>("teno_setup_axes", n_rec);
             gated::parallel_for("teno_setup_metric",
                                  Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace, Kokkos::Schedule<Kokkos::Dynamic>>(
                                      0, n_target),
                                  [&](const uint32_t k) {
                 const uint32_t i = opt.cells ? (*opt.cells)[k] : k;
-                const std::array<double, 9> m = ranking_metric(mesh, h_face_bc, h_bcs, i);
-                for (size_t a = 0; a < 9; a++) h.metric(i, a) = m[a];
+                const RankingMetric m = ranking_metric(mesh, h_face_bc, h_bcs, i);
+                for (size_t a = 0; a < 9; a++) {
+                    h.metric(i, a) = m.metric[a];
+                    h.axes(i, a) = m.axes[a];
+                }
             });
             // Collapsed Gauss with r + 2 points per direction, exact to degree 2r + 2
             {
@@ -5256,8 +5497,12 @@ class Setup2D {
             d.mirror_face = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.mirror_face);
             d.far_start = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.far_start);
             d.far_pieces = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.far_pieces);
-            if (h.wall_cell.extent(0)) d.wall_cell = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.wall_cell);
+            if (h.wall_cell.extent(0)) {
+                d.wall_cell = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.wall_cell);
+                d.wall_normal = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.wall_normal);
+            }
             d.metric = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.metric);
+            d.axes = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.axes);
             d.triangle_rule = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.triangle_rule);
             if (h.curved) {
                 d.rule_start = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.rule_start);
@@ -5466,6 +5711,15 @@ uint16_t SetupHandle::max_large() const { return impl->max_large(); }
 uint16_t SetupHandle::max_small() const { return impl->max_small(); }
 const Timings & SetupHandle::timings() const { return impl->timings(); }
 
+#if N_DIM == 3
+const std::vector<uint32_t> & SetupHandle::wide_cells() const { return impl->wide_cells(); }
+#else
+const std::vector<uint32_t> & SetupHandle::wide_cells() const {
+    static const std::vector<uint32_t> none;
+    return none;
+}
+#endif
+
 teno::Moments SetupHandle::moments(const uint32_t n_direct, const Kokkos::View<uint32_t *> & extra) const {
     return impl->moments(n_direct, extra);
 }
@@ -5563,35 +5817,45 @@ constexpr double SPACING_ANISOTROPY = 2.5;
 /**
  * @brief Metric of unit determinant whose unit length is the mesh spacing in
  *        every direction, from the second moment m of the offsets of a cell's
- *        neighbors; the identity unless its spacing ratio exceeds
- *        SPACING_ANISOTROPY.
+ *        neighbors (the identity unless its spacing ratio exceeds
+ *        SPACING_ANISOTROPY), and the principal axes of that spacing.
  */
-std::array<double, 9> spacing_metric(const double m[9]) {
-    const std::array<double, 9> identity = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+RankingMetric spacing_metric(const double m[9]) {
+    RankingMetric out = {{1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0}, {}};
     double w[3], v[9];
     symmetric_eigen({m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8]}, w, v);
-    if (!(std::min({w[0], w[1], w[2]}) > 0.0)) return identity;
+    if (!(std::min({w[0], w[1], w[2]}) > 0.0)) return out;
     // Log spacings relative to their mean, and the largest log spacing ratio
     double l[3];
     for (size_t k = 0; k < 3; k++) l[k] = 0.5 * std::log(w[k]);
     const double mean = (l[0] + l[1] + l[2]) / 3.0;
     for (size_t k = 0; k < 3; k++) l[k] -= mean;
+    // In 2D the third axis is z, last
+    size_t rows[3] = {0, 1, 2};
+    if constexpr (N_DIM == 2) {
+        size_t z = 0;
+        for (size_t k = 1; k < 3; k++) z = std::abs(v[6 + k]) > std::abs(v[6 + z]) ? k : z;
+        std::swap(rows[z], rows[2]);
+    }
+    for (size_t k = 0; k < 3; k++) {
+        for (size_t a = 0; a < 3; a++) out.axes[3 * k + a] = std::exp(-l[rows[k]]) * v[3 * a + rows[k]];
+    }
     const double spread = std::max({l[0], l[1], l[2]}) - std::min({l[0], l[1], l[2]});
-    if (!(spread > std::log(SPACING_ANISOTROPY))) return identity;
-    std::array<double, 9> metric = {};
+    if (!(spread > std::log(SPACING_ANISOTROPY))) return out;
+    out.metric = {};
     for (size_t k = 0; k < 3; k++) {
         const double e = std::exp(-2.0 * l[k]);
         for (size_t a = 0; a < 3; a++) {
-            for (size_t b = 0; b < 3; b++) metric[3 * a + b] += v[3 * a + k] * e * v[3 * b + k];
+            for (size_t b = 0; b < 3; b++) out.metric[3 * a + b] += v[3 * a + k] * e * v[3 * b + k];
         }
     }
-    return metric;
+    return out;
 }
 
 }  // namespace
 
-std::array<double, 9> ranking_metric(const Mesh & mesh, const Kokkos::View<int32_t *>::host_mirror_type & face_bc,
-                                     const Kokkos::View<BoundaryCondition *>::host_mirror_type & bcs, const uint32_t i) {
+RankingMetric ranking_metric(const Mesh & mesh, const Kokkos::View<int32_t *>::host_mirror_type & face_bc,
+                             const Kokkos::View<BoundaryCondition *>::host_mirror_type & bcs, const uint32_t i) {
     using Point = std::array<double, 3>;
     double spread[9] = {};
     Point x0 = {0.0, 0.0, 0.0};
@@ -5647,6 +5911,68 @@ std::array<double, 9> ranking_metric(const Mesh & mesh, const Kokkos::View<int32
     // 2D: a third spacing at the geometric mean of the other two changes neither their ratio nor the metric
     if constexpr (N_DIM == 2) spread[8] = std::sqrt(std::max(0.0, spread[0] * spread[4] - spread[1] * spread[3]));
     return spacing_metric(spread);
+}
+
+bool least_squares_inverse(std::vector<double> A, const int m, const int n, const double max_condition,
+                           std::vector<double> & X) {
+    if (m < n || n > teno::MAX_NK) return false;
+    X.assign(size_t(m) * size_t(std::max(m, n)), 0.0);
+    return pseudo_inverse(Lane<double>{A.data(), 1}, Lane<double>{X.data(), 1}, m, n, max_condition);
+}
+
+std::vector<uint8_t> search_depths(const Mesh & mesh, const Options & options, const std::vector<uint32_t> & cells) {
+    const VertexNeighbors & neighbors = mesh.vertex_neighbors();
+#if N_DIM == 2
+    Geometry2D<HostMem> g;
+#else
+    Geometry<HostMem> g;
+#endif
+    g.offsets_cells_of_cell = neighbors.h_offsets;
+    g.cells_of_cell = neighbors.h_cells;
+    g.cells_of_cell_shift.rows = neighbors.h_shift.rows;
+    g.n_complete = mesh.n_complete();
+    g.shift_lattice = decltype(g.shift_lattice)("teno_search_shift_lattice", mesh.shift_lattice.size());
+    for (size_t s = 0; s < mesh.shift_lattice.size(); s++) {
+        for (size_t a = 0; a < 3; a++) g.shift_lattice(s, a) = mesh.shift_lattice[s][a];
+    }
+    const uint32_t n_large = N_DIM == 3 ? largest_central_3d(options.nk, options.stencil_factor)
+                                         : largest_central_2d(options.nk, options.stencil_factor);
+    const uint32_t n_wide = wide_search_cells(options.nss);
+    struct Visits {
+        uint32_t * visit_cell;
+        uint32_t * visit_lattice;
+        uint64_t * hash;
+    };
+    std::vector<uint8_t> depths(cells.size());
+    using HostRange = Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace>;
+    gated::parallel_for("teno_search_depths", HostRange(0, cells.size()), [&](const size_t t) {
+        // Unlike the setup's fixed scratch, grown until the search fits
+        for (uint32_t visit_cap = 1024;; visit_cap *= 2) {
+            const uint32_t hash_cap = 4 * visit_cap;
+            std::vector<uint32_t> visit_cell(visit_cap), visit_lattice(visit_cap);
+            std::vector<uint64_t> hash(hash_cap, ~uint64_t(0));
+            const Visits w{visit_cell.data(), visit_lattice.data(), hash.data()};
+            uint32_t end[66];
+            int n_end = 1;
+            end[0] = 1;
+            bool exhausted = false, truncated = false, ok = true;
+            uint32_t n_hash = 0;
+            w.visit_cell[0] = cells[t];
+            w.visit_lattice[0] = LATTICE_ZERO;
+            insert_visit(w, hash_cap, n_hash, cells[t], LATTICE_ZERO);
+            int depth = reach_layers(g, w, hash_cap, visit_cap, n_large, LARGE_SEARCH_LAYERS, end, n_end, exhausted, n_hash,
+                                     truncated, ok);
+            if (ok && options.sector_stencils) {
+                depth = std::max(depth, reach_layers(g, w, hash_cap, visit_cap, n_wide, WIDE_SEARCH_LAYERS, end, n_end,
+                                                     exhausted, n_hash, truncated, ok));
+            }
+            if (ok) {
+                depths[t] = static_cast<uint8_t>(depth);
+                return;
+            }
+        }
+    });
+    return depths;
 }
 
 }  // namespace teno_setup

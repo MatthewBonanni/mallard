@@ -6,6 +6,7 @@ set(MALLARD_TEST_SOURCES
     derived_fields_test.cpp
     scratch.cpp
     common_math_test.cpp
+    surface_decimate_test.cpp
     json_test.cpp
     view_entries_test.cpp
     kexpr_test.cpp
@@ -15,10 +16,15 @@ set(MALLARD_TEST_SOURCES
     region_sampler_test.cpp
     region_surface_test.cpp
     initial_state_test.cpp
+    point_cloud_test.cpp
     source_terms_test.cpp
+    rotating_frame_test.cpp
     case_template_test.cpp
     front_end_test.cpp
     cli_test.cpp
+    session_test.cpp
+    run_ctl_test.cpp
+    json_schema.cpp
     cpp_api_test.cpp
     time_integrator_test.cpp
     binding_test.cpp
@@ -50,16 +56,22 @@ set(MALLARD_TEST_SOURCES
     insitu_statistics_test.cpp
     remap_test.cpp
     les_test.cpp
+    entropy_flux_test.cpp
+    mixture_entropy_flux_test.cpp
     numerics_preset_test.cpp
     tfles_test.cpp
     check_test.cpp
+    gas_models_test.cpp
+    restart_changes_test.cpp
     stencils_test.cpp
+    lebesgue_test.cpp
     run_report_test.cpp
     run_page_test.cpp
     error_messages_test.cpp
     boundary_coordinates_test.cpp
     boundary_profiles_test.cpp
     synthetic_inflow_test.cpp
+    precursor_inflow_test.cpp
     provenance_test.cpp
     health_test.cpp
     input_upgrade_test.cpp
@@ -71,6 +83,7 @@ set(MALLARD_TEST_SOURCES
     post_average_test.cpp
     post_flame_test.cpp
     post_convergence_test.cpp
+    post_signal_test.cpp
     wall_model_test.cpp
     units_test.cpp
     periodic_pairs_test.cpp
@@ -80,11 +93,20 @@ set(MALLARD_TEST_SOURCES
     step_queue_test.cpp
     gated_test.cpp
     statistical_convergence_test.cpp
+    particle_output_test.cpp
+    particle_crossings_test.cpp
+    particle_trajectories_test.cpp
+    particle_sort_test.cpp
+    particles_breakup_test.cpp
     particles_coupling_test.cpp
+    particles_dispersion_test.cpp
     particles_evaporation_test.cpp
     particles_injection_test.cpp
+    liquid_library_test.cpp
     particles_test.cpp
     viscous_order_test.cpp
+    high_order_output_test.cpp
+    surface_high_order_test.cpp
 )
 if(Mallard_DIM EQUAL 2)
     list(APPEND MALLARD_TEST_SOURCES
@@ -110,6 +132,7 @@ if(Mallard_DIM EQUAL 2)
     mpi_test.cpp
     periodic_test.cpp
     preset_validation_test.cpp
+    positivity_test.cpp
     )
 else()
     list(APPEND MALLARD_TEST_SOURCES
@@ -125,6 +148,7 @@ else()
     io3d_test.cpp
     mpi3d_test.cpp
     periodic3d_test.cpp
+    polyhedra_test.cpp
     )
 endif()
 add_executable(mallard-test ${MALLARD_TEST_SOURCES})
@@ -133,7 +157,12 @@ set_target_properties(mallard-test PROPERTIES OUTPUT_NAME mallard-test${Mallard_
 # The compiled expressions round every operation on its own, and so must their hand-written references
 mallard_no_contraction(kexpr_test.cpp)
 # They inline the Riemann solvers, which src/CMakeLists.txt compiles without contraction
-mallard_no_contraction(riemann_solver_test.cpp riemann3d_test.cpp mixture_test.cpp teno3d_test.cpp)
+mallard_no_contraction(riemann_solver_test.cpp riemann3d_test.cpp mixture_test.cpp teno3d_test.cpp entropy_flux_test.cpp
+                       mixture_entropy_flux_test.cpp)
+# The point-cloud search must keep its ties where GPU kernels fuse multiplies and adds
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT mallard_nvcc)
+    set_source_files_properties(point_cloud_test.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=fast)
+endif()
 target_include_directories(mallard-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(mallard-test PRIVATE MALLARD_EXECUTABLE="$<TARGET_FILE:mallard>")
 add_dependencies(mallard-test mallard)
@@ -146,18 +175,11 @@ if(Mallard_ENABLE_MPI AND MPIEXEC_EXECUTABLE)
     endif()
 endif()
 
-include(FetchContent)
-FetchContent_Declare(
-  googletest
-  GIT_REPOSITORY https://github.com/google/googletest.git
-  GIT_TAG v1.18.0
-  SYSTEM
-)
 # Test-only: `cmake --install` leaves GoogleTest out
 set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 
-target_link_libraries(mallard-test PRIVATE gtest)
+target_link_libraries(mallard-test PRIVATE GTest::gtest)
 
 target_link_libraries(mallard-test PRIVATE MallardCommands MallardApi)
 # Malformed CGNS files written by the tests

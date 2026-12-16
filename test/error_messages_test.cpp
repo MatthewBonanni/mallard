@@ -24,10 +24,12 @@
 #include <vector>
 
 #include "check.h"
+#include "comm.h"
 #include "data_paths.h"
 #include "gmsh_fixtures.h"
 #include "input.h"
 #include "input_upgrade.h"
+#include "json.h"
 #include "mixture.h"
 #include "scratch.h"
 #include "solver.h"
@@ -401,10 +403,10 @@ TEST(ErrorMessages, BoundaryKeysOfAnotherTypeNameTheTypeThatTakesThem) {
     const std::string missing = replaced(box(), "type = \"symmetry\"", "type = \"wall_isothermal\"\n");
     expect_parts(run_error(missing), {"boundaries[name = \"left\"].T: missing; `wall_isothermal` needs `T`"});
     const std::string nscbc =
-        replaced(box(), "type = \"symmetry\"", "type = \"inlet_stagnation\"\np0 = 2.0\nT0 = 1.2\nnscbc = { L = 1.0 }\n");
-    expect_parts(run_error(nscbc), {"`nscbc` doesn't apply to `inlet_stagnation` (not supported yet: planned in "
+        replaced(box(), "type = \"symmetry\"", "type = \"wall_adiabatic\"\nnscbc = { L = 1.0 }\n");
+    expect_parts(run_error(nscbc), {"`nscbc` doesn't apply to `wall_adiabatic` (not supported yet: planned in "
                                     "https://github.com/MatthewBonanni/mallard/issues/565)",
-                                    "Use `inlet_state` or `outlet_pressure`"});
+                                    "Use `inlet_state`, `inlet_stagnation`, `inlet_mass_flow` or `outlet_pressure`"});
 }
 
 // Options that do not compose (yet) are errors naming both, and a vector is
@@ -468,13 +470,14 @@ TEST(ErrorMessages, ExpressionsThatDoNotCompileNameTheKeyLineAndGuide) {
         replaced(box(), "name = \"left\"\ntype = \"symmetry\"\n",
                  std::string("name = \"left\"\ntype = \"dirichlet\"\nrho = \"(1 + y\"\np = 1.0\nu = [1.0, 0.0") +
                      (N_DIM == 3 ? ", 0.0" : "") + "]\n");
-    expect_parts(run_error(dirichlet), {line_prefix(dirichlet, "rho = \"") + "left.rho: \"(1 + y\": expected ')'"});
+    expect_parts(run_error(dirichlet), {line_prefix(dirichlet, "rho = \"") + "boundaries[name = \"left\"].rho: \"(1 + y\": expected ')'"});
 }
 
 TEST(ErrorMessages, DataFileErrorsLinkTheDocsOfTheKeyThatReadsThem) {
     const std::filesystem::path previous = std::filesystem::current_path();
     std::filesystem::current_path(scratch_dir());
-    std::ofstream("inflow.csv") << "r,T\n0,2\n1\n";
+    if (comm::is_root()) std::ofstream("inflow.csv") << "r,T\n0,2\n1\n";
+    comm::barrier();
     const std::string error = run_error(box() + "[[initialize.data]]\nname = \"flame\"\nfile = \"inflow.csv\"\n");
     std::filesystem::current_path(previous);
     EXPECT_EQ(error, "inflow.csv:3: 1 value for 2 columns. See docs/guide/initialization.md#tabulated-data-and-point-clouds.");
@@ -560,4 +563,201 @@ TEST(ErrorMessages, CheckReportsInputErrorsAsARunDoes) {
     const CheckReport report = solver.check(parse_input_string(input), options);
     ASSERT_EQ(report.errors().size(), 1u);
     EXPECT_EQ(report.errors()[0], "case.toml: " + run_error(input));
+}
+
+namespace {
+
+/** @brief The diagnostics of a check of the input, as check_json writes them. */
+json::Value check_diagnostics(const std::string & input) {
+    Solver solver;
+    return json::parse(check_json(solver.check(parse_input_string(input), {})))["diagnostics"];
+}
+
+/** @brief The diagnostics of severity "error", but for the possibly misspelled keys an incomplete setup lists. */
+std::vector<json::Value> errors_of(const json::Value & diagnostics) {
+    std::vector<json::Value> out;
+    for (const json::Value & d : diagnostics.array) {
+        if (d["severity"].string == "error" && d["code"].string != "E-KEY-UNUSED") out.push_back(d);
+    }
+    return out;
+}
+
+std::string messages(const std::vector<json::Value> & diagnostics) {
+    std::string out;
+    for (const json::Value & d : diagnostics) out += d["code"].string + " " + d["message"].string + "\n";
+    return out;
+}
+
+} // namespace
+
+TEST(ErrorMessages, KeyPathsAreFoundInTheTextOfErrors) {
+    EXPECT_EQ(key_in_text("line 3: boundaries[0].T: missing"), "boundaries[0].T");
+    EXPECT_EQ(key_in_text("write_data[prefix = \"out/a\"].region contains no cell"), "write_data[prefix = \"out/a\"].region");
+    EXPECT_EQ(key_in_text("mesh.transform must be a table."), "mesh.transform");
+    EXPECT_EQ(key_in_text("[mesh] angle must be nonzero"), "mesh");
+    EXPECT_EQ(key_in_text("run: nothing stops the run"), "run");
+    EXPECT_EQ(key_in_text("nothing stops the run"), "");
+    EXPECT_EQ(key_in_text("Setup. Then"), "");
+}
+
+TEST(ErrorMessages, CheckDiagnosticsNameTheirKeyLineAndColumn) {
+    const std::string input = replaced(box(), "Nx = 16", "Nx = 16.0");
+    const std::vector<json::Value> errors = errors_of(check_diagnostics(input));
+    ASSERT_EQ(errors.size(), 1u) << messages(errors);
+    EXPECT_EQ(errors[0]["key"].string, "mesh.Nx");
+    EXPECT_EQ(errors[0]["line"].number, double(line_number(input, "Nx = 16.0")));
+    EXPECT_EQ(errors[0]["column"].number, 6.0);
+    EXPECT_FALSE(errors[0]["missing"].boolean);
+    // A warning of the setup is in the report, with the key its text starts with (rank 0's, which prints it)
+    const std::string source = box() + "[source]\nrhoE = \"0.0\"\ntime_dependent = true\n";
+    const json::Value diagnostics = check_diagnostics(source);
+    if (!comm::is_root()) return;
+    const auto ignored = std::find_if(diagnostics.array.begin(), diagnostics.array.end(),
+                                      [](const json::Value & d) { return d["code"].string == "W-KEY-IGNORED"; });
+    ASSERT_NE(ignored, diagnostics.array.end());
+    EXPECT_EQ((*ignored)["severity"].string, "warning");
+    EXPECT_EQ((*ignored)["key"].string, "source.time_dependent");
+    EXPECT_EQ((*ignored)["line"].number, double(line_number(source, "time_dependent")));
+    EXPECT_EQ((*ignored)["column"].number, 18.0);
+}
+
+TEST(ErrorMessages, CheckReportsErrorsOfIndependentPartsTogether) {
+    const std::string input = replaced(replaced(box("cfl = 0.8\n"), "Nx = 16", "Nx = 16.0"), "gamma = 1.4\n", "");
+    const std::vector<json::Value> setup = errors_of(check_diagnostics(input));
+    ASSERT_EQ(setup.size(), 3u) << messages(setup);
+    EXPECT_EQ(setup[0]["key"].string, "run");
+    EXPECT_TRUE(setup[0]["missing"].boolean);
+    EXPECT_EQ(setup[1]["key"].string, "physics.gamma");
+    EXPECT_TRUE(setup[1]["missing"].boolean);
+    EXPECT_EQ(setup[2]["key"].string, "mesh.Nx");
+    EXPECT_EQ(setup[2]["element"].type, json::Value::Type::NUL);
+    EXPECT_FALSE(setup[2]["missing"].boolean);
+    // The input phase, without the mesh, finds the same
+    Solver keys;
+    const CheckReport read = keys.read_keys(parse_input_string(input));
+    EXPECT_FALSE(read.setup_done);
+    std::vector<std::string> found;
+    for (const CheckDiagnostic & d : read.diagnostics) {
+        if (d.code == diagnostic_code::INPUT) found.push_back(d.key);
+    }
+    EXPECT_EQ(found, (std::vector<std::string>{"run", "physics.gamma", "mesh.Nx"}));
+
+    // Entries the input phase reads: each one's errors
+    std::vector<std::string> zones = {"left", "right", "bottom"};
+    if (N_DIM == 3) zones.insert(zones.end(), {"back", "front"});
+    const std::string boundaries = box("t_stop = 0.5\ncfl = 0.8\n", "", zones) + "[[boundaries]]\nname = \"top\"\n" +
+                                   "[[boundaries]]\ntype = \"symmetry\"\n";
+    const std::vector<json::Value> entries = errors_of(check_diagnostics(boundaries));
+    ASSERT_EQ(entries.size(), 2u) << messages(entries);
+    EXPECT_EQ(entries[0]["key"].string, "boundaries[name = \"top\"].type");
+    EXPECT_EQ(entries[0]["element"].string, "boundaries[name = \"top\"]");
+    EXPECT_TRUE(entries[0]["missing"].boolean);
+    const std::string last = "boundaries[" + std::to_string(zones.size() + 1) + "]";
+    EXPECT_EQ(entries[1]["key"].string, last + ".name");
+    EXPECT_TRUE(entries[1]["missing"].boolean);
+
+    // Entries whose zone only the mesh shows: each one's errors, once the keys are read
+    std::vector<std::string> misspelled = {"lefft", "rigth", "bottom", "top"};
+    if (N_DIM == 3) misspelled.insert(misspelled.end(), {"back", "front"});
+    const std::string zones_input = box("t_stop = 0.5\ncfl = 0.8\n", "", misspelled);
+    Solver zone_keys;
+    EXPECT_TRUE(zone_keys.read_keys(parse_input_string(zones_input)).setup_done);
+    const std::vector<json::Value> unknown = errors_of(check_diagnostics(zones_input));
+    ASSERT_EQ(unknown.size(), 2u) << messages(unknown);
+    EXPECT_EQ(unknown[0]["key"].string, "boundaries[name = \"lefft\"].name");
+    EXPECT_EQ(unknown[0]["element"].string, "boundaries[name = \"lefft\"]");
+    EXPECT_EQ(unknown[0]["line"].number, double(line_number(zones_input, "\"lefft\"")));
+    EXPECT_FALSE(unknown[0]["missing"].boolean);
+    EXPECT_EQ(unknown[1]["key"].string, "boundaries[name = \"rigth\"].name");
+
+    const std::string writers = box() + "[[write_data]]\nprefix = \"a\"\nformat = \"bogus\"\ninterval = 5\n" +
+                                "[[write_data]]\nprefix = \"b\"\ninterval = 0\n";
+    const std::vector<json::Value> outputs = errors_of(check_diagnostics(writers));
+    ASSERT_EQ(outputs.size(), 2u) << messages(outputs);
+    EXPECT_EQ(outputs[0]["key"].string, "write_data[0].format");
+    EXPECT_EQ(outputs[0]["element"].string, "write_data[0]");
+    EXPECT_EQ(outputs[0]["line"].number, double(line_number(writers, "bogus")));
+    EXPECT_EQ(outputs[1]["key"].string, "write_data[1].interval");
+    EXPECT_EQ(outputs[1]["line"].number, double(line_number(writers, "interval = 0")));
+}
+
+TEST(ErrorMessages, MissingPiecesAreTheOnlyErrorsOfAnInputStillBeingWritten) {
+    const std::string mesh = "[mesh]\ntype = \"cartesian\"\nNx = 16\nNy = 8\nLx = 2.0\nLy = 1.0\n" +
+                             std::string(N_DIM == 3 ? "Nz = 2\nLz = 0.25\n" : "");
+    Solver solver;
+    const CheckReport report = solver.check(parse_input_string(mesh), {});
+    EXPECT_FALSE(report.ok());
+    EXPECT_TRUE(report.only_missing());
+    std::vector<std::string> keys;
+    for (const CheckDiagnostic & d : report.diagnostics) keys.push_back(d.key);
+    EXPECT_EQ(keys, (std::vector<std::string>{"run", "physics"}));
+    Solver wrong;
+    EXPECT_FALSE(wrong.check(parse_input_string(replaced(mesh, "Nx = 16", "Nx = 16.0")), {}).only_missing());
+}
+
+namespace {
+
+/** @brief The keys of the diagnostics of a check of the input with the code, in order. */
+std::vector<std::string> keys_of(const CheckReport & report, const std::string & code) {
+    std::vector<std::string> keys;
+    for (const CheckDiagnostic & d : report.diagnostics) {
+        if (d.code == code) keys.push_back(d.key);
+    }
+    return keys;
+}
+
+CheckReport check_of(const std::string & input) {
+    Solver solver;
+    return solver.check(parse_input_string(input), {});
+}
+
+std::string listed(const CheckReport & report) {
+    std::string out;
+    for (const CheckDiagnostic & d : report.diagnostics) out += d.code + " " + d.key + ": " + d.message + "\n";
+    return out;
+}
+
+} // namespace
+
+TEST(ErrorMessages, CheckThatStopsEarlyReportsOnlyKeysUnknownToMallardAsUnused) {
+    // [physics] stops the setup before it reads the initial state, the boundaries and the writers
+    std::string input = replaced(box("t_stop = 0.5\ncfl = 0.8\ncfll = 0.9\n"), "type = \"euler\"", "type = \"eulerr\"");
+    input = replaced(input, "T = 1.0\n", "T = 1.0\nrhoo = 1.0\n[initialize.Y]\nC3H8 = 1.0\n");
+    input += "[[write_data]]\nprefix = \"a\"\nfields = [\"P\"]\ninterval = 5\n";
+    const CheckReport report = check_of(input);
+    ASSERT_FALSE(report.setup_done);
+    EXPECT_EQ(keys_of(report, diagnostic_code::INPUT), std::vector<std::string>{"physics.type"}) << listed(report);
+    EXPECT_EQ(keys_of(report, diagnostic_code::KEY_UNUSED), (std::vector<std::string>{"run.cfll", "initialize.rhoo"}))
+        << listed(report);
+}
+
+TEST(ErrorMessages, CheckReportsTheErrorsOfSectionsPastTheIndependentEntriesThatStopTheSetup) {
+    std::string input = replaced(box("t_stop = 0.5\ncfl = 0.8\ncfll = 0.9\ngamma = 1.4\n"),
+                                 "name = \"left\"\ntype = \"symmetry\"", "name = \"left\"\ntype = \"wal\"");
+    input += "[[write_data]]\nprefix = \"a\"\nfields = [\"P\"]\ninterval = 5\n"
+             "[[write_data]]\nprefix = \"b\"\nfields = [\"P\"]\ninterval = 0\nprefixx = \"c\"\n";
+    const CheckReport report = check_of(input);
+    EXPECT_FALSE(report.setup_done);
+    const std::vector<std::string> errors = keys_of(report, diagnostic_code::INPUT);
+    ASSERT_EQ(errors.size(), 2u) << listed(report);
+    EXPECT_EQ(errors[0].rfind("boundaries[", 0), 0u) << listed(report);
+    EXPECT_EQ(errors[1], "write_data[1].interval") << listed(report);
+    for (const CheckDiagnostic & d : report.diagnostics) {
+        if (d.severity == report::Status::ERROR) {
+            EXPECT_GT(d.line, 0u) << d.message;
+        }
+    }
+    // Past them the setup ended: keys it did not read are unused, and in the failed entries the unknown ones
+    EXPECT_EQ(keys_of(report, diagnostic_code::KEY_UNUSED),
+              (std::vector<std::string>{"run.cfll", "run.gamma", "write_data[1].prefixx"}))
+        << listed(report);
+
+    // A zone without a condition, as a symmetry plane; the writer, read without the mesh, fails first
+    std::vector<std::string> zones = {"left", "right", "bottom"};
+    if (N_DIM == 3) zones.insert(zones.end(), {"back", "front"});
+    const std::string uncovered =
+        box("t_stop = 0.5\ncfl = 0.8\n", "", zones) + "[[write_data]]\nprefix = \"b\"\nfields = [\"P\"]\ninterval = 0\n";
+    const CheckReport past = check_of(uncovered);
+    EXPECT_EQ(keys_of(past, diagnostic_code::INPUT), (std::vector<std::string>{"write_data[0].interval", "boundaries"}))
+        << listed(past);
 }

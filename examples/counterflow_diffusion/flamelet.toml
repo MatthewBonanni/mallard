@@ -1,0 +1,106 @@
+# Counterflow diffusion flame with tabulated chemistry, driven to extinction
+# (3D build): the flame of input.toml (H2/N2 1:3 against air, 300 K, 1 atm,
+# opposed round jets 10 mm apart, a quarter domain) with an FPV flamelet
+# table of the same streams and mechanism (chemtab.toml: h2o2.yaml, unity
+# Lewis number, progress variable Y_H2O; its S-curve has its extinction at
+# chi_st = 517 1/s, T_max = 1162 K). The oxidizer velocity holds at 2 m/s
+# for 3 ms, then rises as exp((t - 3 ms) / 15 ms), the fuel jet
+# momentum-balanced at 1.158 times it, so the flame walks up the burning
+# branch of the S-curve until it goes out and the gas falls to the
+# extinguished (mixing) branch. Unlike input.toml, the whole nozzle planes
+# carry the two streams (no N2 coflow: the table knows two streams only).
+#
+# Run (from this directory; chemtab from github.com/MatthewBonanni/chemtab):
+#   python counterflow_setup.py reference/U4.csv run --cells-per-width 15   # run/counterflow.msh
+#   python flamelet_setup.py profile reference/U4.csv run                   # run/cantera_U4.csv
+#   chemtab run chemtab.toml && mv h2n2_13_fpv.h5 run/                      # the table
+#   python flamelet_setup.py scurve chemtab.toml run                        # run/scurve.npz
+#   cp flamelet.toml run/input.toml && cd run && mallard -i input.toml
+#   python ../animate_counterflow_flamelet.py . h2n2_13_fpv.h5 scurve.npz counterflow
+# 88,305 hexahedra (15 cells per FWHM at 4 m/s), 1.09M steps at cfl = 0.4: 61 minutes on one A100.
+# Initial state: Cantera's finite-rate flame at U_o = 4 m/s (mixture
+# fraction, temperature) with its velocities halved, burning (C = "burnt").
+
+[run]
+t_stop = 0.022
+cfl = 0.4
+
+[mesh]
+type = "file"
+filename = "counterflow.msh"
+
+[initialize]
+type = "analytical"
+p = "101325"
+T = "cf_T"
+u = ["0.5 * cf_u", "0.5 * cf_V * y", "0.5 * cf_V * z"]
+Z = "cf_Z"
+C = "burnt"
+
+[[initialize.data]]
+name = "cf"
+file = "cantera_U4.csv"
+at = ["x"]
+
+[[boundaries]]
+name = "fuel"
+type = "inlet_state"
+u = ["1.1580094 * 2 * (t < 3e-3 ? 1 : exp((t - 3e-3) / 0.015))", "0", "0"]
+p = 101325.0
+T = 300.0
+Z = 1.0
+C = 0.0
+
+[[boundaries]]
+name = "oxidizer"
+type = "inlet_state"
+u = ["-2 * (t < 3e-3 ? 1 : exp((t - 3e-3) / 0.015))", "0", "0"]
+p = 101325.0
+T = 300.0
+Z = 0.0
+C = 0.0
+
+[[boundaries]]
+name = "sym_y"
+type = "symmetry"
+
+[[boundaries]]
+name = "sym_z"
+type = "symmetry"
+
+[[boundaries]]
+name = "side_y"
+type = "outlet_pressure"
+p = 101325.0
+
+[[boundaries]]
+name = "side_z"
+type = "outlet_pressure"
+p = 101325.0
+
+[numerics]
+riemann_solver = "HLLC"
+time_integrator = "SSPRK3"
+
+[numerics.face_reconstruction]
+type = "MUSCL"
+
+[physics]
+type = "navier_stokes"
+gas = "flamelet"
+table = "h2n2_13_fpv.h5"
+
+[output]
+check_interval = 2000
+
+[[write_data]]
+prefix = "./solut/plane"
+region = "sym_z"
+format = "vtu"
+time_interval = 1.0e-4
+fields = ["RHO", "U", "P", "T", "T_TABLE", "HRR", "MIXTURE_FRACTION", "C_NORM", "Y_OH", "Y_H2O"]
+
+[[write_data]]
+prefix = "./restart/counterflow"
+format = "restart"
+time_interval = 1.0e-3

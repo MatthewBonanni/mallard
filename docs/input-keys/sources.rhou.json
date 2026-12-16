@@ -1,8 +1,69 @@
 {
+ "description": "Mass, momentum (one per component) and energy sources: numbers, quantities with units (`rhoE = \"5 MW/m^3\"`, with `total`: `\"50 W\"`) or expressions (in SI units)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#sources",
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t",
+   "rho",
+   "u_x",
+   "u_y",
+   "u_z",
+   "p",
+   "T",
+   "mean_rho",
+   "mean_rhou_x",
+   "mean_rhou_y",
+   "mean_rhou_z",
+   "mean_rhoE",
+   "mean_ke",
+   "copy"
+  ]
+ },
+ "expression_by_dim": {
+  "2": [
+   "x",
+   "y",
+   "z",
+   "t",
+   "rho",
+   "u_x",
+   "u_y",
+   "p",
+   "T",
+   "mean_rho",
+   "mean_rhou_x",
+   "mean_rhou_y",
+   "mean_rhoE",
+   "mean_ke",
+   "copy"
+  ],
+  "3": [
+   "x",
+   "y",
+   "z",
+   "t",
+   "rho",
+   "u_x",
+   "u_y",
+   "u_z",
+   "p",
+   "T",
+   "mean_rho",
+   "mean_rhou_x",
+   "mean_rhou_y",
+   "mean_rhou_z",
+   "mean_rhoE",
+   "mean_ke",
+   "copy"
+  ]
+ },
  "set_in": [
   "examples/forced_isotropic_turbulence/input.toml",
   "examples/source_regions/input.toml"

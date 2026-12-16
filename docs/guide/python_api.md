@@ -75,6 +75,16 @@ whole column `(n_rows,)`. One read for tables and probe HDF5 files.
 The `Geometry` of a snapshot (default the last): the cells of snapshots and mesh files, the points
 and cells of probe files. Restart files and tables hold none: the error says where to look.
 
+#### `file.to_xarray(fields=None)`
+
+The file as an [xarray](https://docs.xarray.dev) `Dataset`, one variable per field (`fields`, a list
+of names, selects some): over `time` and `cell` (`point` for probe files), and `component` (`x`, `y`,
+`z`) for vectors; a table's columns over `row`. Each variable has its field's `units` and `long_name`
+as attributes, where the file records them; the coordinate `time` is the snapshots' times, in s, and
+`step` their steps where the file records them. The values are `read_all`'s, without a copy. Needs
+xarray: `uv pip install "mallard-python[xarray]"`. Raises `ValueError` for mesh files, which hold no
+values, and for series whose snapshots differ in size.
+
 #### `file[field]`
 
 `f["RHO"]` is `f.read("RHO")`: the last snapshot.
@@ -128,7 +138,7 @@ parallelogram, close to it for other cells; for plotting cell values at points.
 
 #### `geometry.triangles()`
 
-A triangle fan of each 2D cell, of its outline for quadratic cells (corners and edge points in turn):
+A triangle fan of each 2D cell, of its outline for Lagrange cells of any order (corners and edge points in turn):
 `(triangles, cell)`, the `(n_triangles, 3)` point indices and the cell of each triangle, for
 matplotlib's `tripcolor(points[:, 0], points[:, 1], triangles, facecolors=values[cell])`. Raises
 `ValueError` for 3D cells.
@@ -137,8 +147,8 @@ matplotlib's `tripcolor(points[:, 0], points[:, 1], triangles, facecolors=values
 
 The snapshots of a series, as `(File, index)` pairs in time order (then step): of a series index or
 snapshot file, or of every series index and snapshot file in a directory (not its subdirectories) whose
-name matches `pattern`, as `run_files` lists them, but files still being written. `file.read(field, index)`
-reads one.
+name matches `pattern`, as `run_files` lists them, but files still being written and high-order views
+(`PREFIX_high_order...`, unless `pattern` names them). `file.read(field, index)` reads one.
 
 ### `mallard.run_files(directory)`
 
@@ -209,6 +219,16 @@ option).
 - `stdout`, `stderr`: what it printed.
 - `result`: the JSON it printed, parsed, or `None`.
 
+### `mallard.share()`
+
+The directory of Mallard's examples, mechanisms and templates, which installs call `MALLARD_SHARE`:
+`MALLARD_SHARE` when set, else that of the solvers installed by `uv tool install mallard-solver`, else that of the install
+tree or checkout this package belongs to. Raises `RuntimeError` when there is none. In a shell:
+
+```sh
+export MALLARD_SHARE=$(python -c 'import mallard; print(mallard.share())')
+```
+
 ## `mallard.post`
 
 ### `mallard.post.extract(files, **options)`
@@ -246,5 +266,57 @@ the observed order of accuracy, the value extrapolated to zero cell size and the
 Options: `quantity`, `time`, `average`, `order`, `safety_factor`, `sizes`, `field`, `exact`
 (`mallard post convergence --help`). A quantity that diverges is a result, not an error (exit status 1
 with a report): each quantity's verdict says so.
+
+### `mallard.post.signal(file, column, **options)`
+
+`mallard post signal FILE --column NAME`: of a column of a probe, force or integral CSV file, MSER-5's end
+of the transient, then the mean, RMS and variance with their batch-means intervals (as
+`[statistics.convergence]`), the autocorrelation with Sokal's integrated time, and Welch's spectrum with its
+peak and amplitude (as the probes' time spectra). Options: `point`, `times`, `window`, `segment`, `overlap`,
+`detrend`, `strouhal`, `max_lag`, `batches`, `confidence`, `tolerance`, `variance_tolerance`, `reference`
+(an inline TOML table as a string: with it, `column` may be `"CD"` or `"CL"` of a `[[forces]]` file),
+`output` (`mallard post signal --help`). Returns the analysis, each quantity with its units.
+
+## `mallard.validate`
+
+### `mallard.validate.verdict(directory, metrics)`
+
+Reports the metrics a case's script measured: {name: value}, or {name: (value, reference)} for a
+reference the script computes (an exact solution of the input's parameters). Under `mallard validate`,
+hands them to the runner and returns 0; run by hand, compares them with the tolerances of DIRECTORY's
+validate.toml (the full variant of the case that names them), prints each, and returns 1 if one fails.
+
+### `mallard.validate.run(directory, text=None, input='input.toml', log='log.txt')`
+
+Runs mallard -i INPUT in DIRECTORY (made if missing), first writing TEXT to it if given, for a case's
+script that makes its own runs (resolutions, variants). Under `mallard validate` the run takes its launcher
+and Kokkos options; by hand, set them in MALLARD_VALIDATE_LAUNCHER ("mpirun -n 2") and
+MALLARD_VALIDATE_KOKKOS ("--kokkos-num-threads=4"). A run that finished with the same input is not run
+again. Returns the directory; raises RuntimeError, with the log's last error, if the run fails.
+
+### `mallard.validate.figures()`
+
+The directory a case's script draws its figures in (made if missing): `figures` in the current directory,
+the case's directory under `mallard validate`. Its PNG and SVG files go into the report.
+
+### `mallard.validate.cases(root=None)`
+
+Every case of the validate.toml files under ROOT (default: the data directory), in the order of their
+names. Raises CaseError for a malformed file or a name used twice.
+
+### `mallard.validate.load(path)`
+
+The cases of a validate.toml, each a dict: name, title, validates, reference, reference_kind, tags, dim,
+ranks, docs, directory, full (runs, scripts, metrics, cost) and reduced (the same, or None). Raises CaseError
+when the file is not as docs/guide/validation.md describes.
+
+### `mallard.validate.compare(m, value, reference=None)`
+
+Whether a metric's value is within its tolerance, and the reference it was compared with (the case's,
+else the script's). A NaN never passes; abs and rel need a reference.
+
+### `mallard.validate.CaseError`
+
+A validate.toml that does not describe its cases as docs/guide/validation.md says.
 
 <!-- END GENERATED reference -->

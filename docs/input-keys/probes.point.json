@@ -1,8 +1,10 @@
 {
+ "description": "(`point`, `cut_plane`, or without `type`) The point [m]",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#probes",
  "set_in": [
   "examples/pulsed_jet/input.toml"
  ]

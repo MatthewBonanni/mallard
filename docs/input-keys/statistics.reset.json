@@ -1,9 +1,11 @@
 {
  "default": "false",
+ "description": "`true`: start the averages, and those of the tables below, afresh on a restart instead of continuing the restart file's",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#statistics",
  "set_in": [],
  "type": "bool"
 }

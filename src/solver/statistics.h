@@ -101,6 +101,8 @@ struct CellSampler {
  */
 class PhaseAverage {
     public:
+        /** @brief Reads and checks [statistics.phase] (table) without the mesh. */
+        void read(const Input & table, uint64_t interval_in, rtype t_start_in);
         /** @brief Read [statistics.phase] (table), sampling every interval steps from t_start. */
         void init(const Input & table, const Mesh & mesh, const std::vector<std::string> & species_names,
                   uint32_t n_cells, uint64_t interval, rtype t_start, bool use_nccl);
@@ -242,6 +244,9 @@ class Statistics {
             uint64_t index;
             uint32_t close;
         };
+
+        /** @brief Reads and checks [statistics] (if any) without the mesh. */
+        void read(const Input & input, region::Regions * regions);
 
         /**
          * @brief Read [statistics] (if any) and allocate the mesh's cells; derived fields average
@@ -447,5 +452,25 @@ class Statistics {
  */
 std::vector<int32_t> locate_points(const Mesh & mesh, const std::vector<std::array<double, N_DIM>> & points,
                                    std::vector<uint8_t> * contained = nullptr);
+
+class BoxTree;
+
+/**
+ * @brief locate_points for points that move: a tree of the owned cells' boxes, built once, so that each call tests
+ *        only the cells whose box holds a point. The same cells as locate_points (collective).
+ */
+class PointLocator {
+    public:
+        explicit PointLocator(const Mesh & mesh);
+        std::vector<int32_t> locate(const std::vector<std::array<double, N_DIM>> & points,
+                                    std::vector<uint8_t> * contained = nullptr) const;
+
+    private:
+        const Mesh * m_mesh;
+        std::vector<uint32_t> cells;  // the tree's items: the owned cells by increasing global id
+        std::vector<double> tols;     // of each item's containment test
+        std::vector<uint8_t> split;   // the item is tested on its tetrahedra
+        std::shared_ptr<const BoxTree> tree;
+};
 
 #endif // STATISTICS_H

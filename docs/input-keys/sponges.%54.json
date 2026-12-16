@@ -1,10 +1,21 @@
 {
+ "description": "Reference state: numbers or expressions in `x`, `y`, `z` (`u` has one per component)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#sponges",
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t"
+  ]
+ },
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
+  "examples/precursor_channel/input.toml",
   "examples/pulsed_jet/input.toml",
   "tools/dev/catalog_inputs/2d/mixture_sponges.toml"
  ]

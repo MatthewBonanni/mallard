@@ -123,6 +123,12 @@ SetupSection mesh_section(const MeshSetup & m) {
                                               logging::count(p.owned_max), "cells",
                                               "imbalance " + format("%.3f", static_cast<double>(p.owned_max) / mean) +
                                                   " (largest / mean)"}});
+        if (p.particles > 0) {
+            ranges.rows.push_back({Status::NONE, {"particles per rank", logging::count(p.particles_min),
+                                                  logging::count(p.particles_max), "particles",
+                                                  "work imbalance " + format("%.3f", p.work_imbalance) +
+                                                      " (cells + " + real(p.particle_weight) + " per particle)"}});
+        }
         s.quantities.push_back({Status::NONE, {"ranks", std::to_string(p.ranks), "ranks", "", ""}});
         s.quantities.push_back({Status::NONE, {"halo layers", std::to_string(p.halo_layers), "layers", "", ""}});
         s.quantities.push_back({Status::NONE, {"halo cells", logging::count(p.halo_max), "cells", "",
@@ -270,6 +276,9 @@ void summary_section(report::Text & text, const RunSummary & s) {
             phases.push_back({Status::NONE, {"  waiting for the slowest chemistry rank", wall(waiting),
                                              of(waiting, s.total), of(waiting, s.stepping)}});
         }
+    }
+    if (s.capture > 0.0) {
+        phases.push_back({Status::NONE, {"step graph capture", wall(s.capture), of(s.capture, s.total), ""}});
     }
     phases.push_back({Status::NONE, {"diagnostics", wall(s.diagnostics), of(s.diagnostics, s.total), ""}});
     phases.push_back({Status::NONE, {"output", wall(s.output), of(s.output, s.total), ""}});

@@ -35,9 +35,11 @@
   function plot(s, parent) {
     var lo = s.lo || s.y, hi = s.hi || s.y;
     var ys = finite(lo.concat(hi)), ts = finite(s.t);
+    // A series on a log axis drops its values at or below 0 (a state that no longer changes)
+    if (s.log) ys = ys.filter(function (v) { return v > 0; });
     if (!ys.length || !ts.length) return;
     var ymin = Math.min.apply(null, ys), ymax = Math.max.apply(null, ys);
-    var log = ymin > 0 && ymax / ymin > 1e3;
+    var log = s.log || (ymin > 0 && ymax / ymin > 1e3);
     var f = log ? Math.log10 : function (v) { return v; };
     var a = f(ymin), b = f(ymax);
     if (a === b) { var d = a === 0 ? 1 : Math.abs(a) * 0.05; a -= d; b += d; }
@@ -51,7 +53,8 @@
     cap.textContent = (s.title || s.name) + (log ? " (log scale)" : "");
     fig.appendChild(cap);
     var svg = el("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": cap.textContent + ": " + s.label }, fig);
-    var yt = log ? ticks(Math.ceil(a), Math.floor(b), 4) : ticks(a, b, 4);
+    // Decades where the axis spans two or more, else ticks within the one it spans
+    var yt = log && Math.floor(b) > Math.ceil(a) ? ticks(Math.ceil(a), Math.floor(b), 4) : ticks(a, b, 4);
     yt.forEach(function (v) {
       var y = T + (b - v) / (b - a) * (H - T - B);
       el("line", { x1: L, x2: W - R, y1: y, y2: y, "class": "grid" }, svg);

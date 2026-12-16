@@ -169,7 +169,9 @@ struct LSQGradientFunctor {
             } else if (bc.ghost_at_face()) {
                 boundaries.ghost_W(i_face, W_i, n, W_j);
             } else {
-                boundaries.ghost_W_at(i_face, W_i, n, 2.0_r * d, W_j);
+                rtype x[N_DIM];
+                FOR_I_DIM x[i] = cell_coords(i_cell, i);
+                boundaries.ghost_W_at(i_face, x, W_i, n, 2.0_r * d, W_j);
             }
             if (boundaries.viscous && !boundaries.mixture && bc.type == BoundaryType::WALL_HEAT_FLUX && !bc.modeled) {
                 // Ghost temperature consistent with the prescribed heat flux into the

@@ -1,8 +1,11 @@
 {
+ "description": "Spectra and two-point correlations along the homogeneous (periodic, unstretched) directions of a generated `cartesian` mesh ([guide](docs/guide/statistics.md#spectra-and-two-point-correlations-statisticsspectra)).",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#statisticsspectra",
+ "form": "table",
  "set_in": [
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ]

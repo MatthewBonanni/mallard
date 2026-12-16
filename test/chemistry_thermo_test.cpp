@@ -225,6 +225,8 @@ TEST(ChemistryThermoTest, FitsBlendAcrossRangeBoundsSoEveryEnergyHasATemperature
     // at the bound, off e by the jump. Blended below the bound, e(T) is continuous, with cp = dh/dT
     std::vector<Case> cases = CASES;
     cases.push_back({"ndodecane", SOURCE_DIR + "/mechanisms/nDodecane_Reitz.yaml", "nDodecane_IG"});
+    cases.push_back({"ffcm2", SOURCE_DIR + "/mechanisms/ffcm2.yaml", ""});
+    cases.push_back({"ffcm2_9999K", SOURCE_DIR + "/mechanisms/ffcm2_9999K.yaml", ""});
     using Table = ThermoTable<Kokkos::HostSpace>;
     for (const Case & c : cases) {
         const Mechanism mech = read_mechanism(c.file, c.phase);

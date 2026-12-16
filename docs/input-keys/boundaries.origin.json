@@ -1,7 +1,10 @@
 {
+ "description": "A point [m] where `u` starts: `(u, v)` is (0, 0) at the corner of a four-sided patch nearest to it, `u` is 0 at the face of a ring or a disk nearest to it, or at the end of a 2D boundary nearest to it, at any distance; a point as near to two of them (within 1% of the patch's size) is an error. Not with four `corners`",
  "dims": [
   2,
   3
  ],
- "set_in": []
+ "docs": "docs/input.md#local-coordinates",
+ "set_in": [],
+ "when": "an expression of the entry reads u or v"
 }

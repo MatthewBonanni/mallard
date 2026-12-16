@@ -1,8 +1,10 @@
 {
  "default": "true",
+ "description": "Record the SHA-256 of a mesh file (or directory) in the run block; `false` skips reading it again for very large meshes. Default `true`",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#output",
  "set_in": [
   "tools/dev/catalog_inputs/2d/mesh_file.toml"
  ],

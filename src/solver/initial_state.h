@@ -41,13 +41,13 @@ class InitialState {
     public:
         /**
          * @param input The run's input.
-         * @param mesh The mesh.
+         * @param mesh The mesh, or null to read and check the input alone (apply needs a mesh).
          * @param physics The single gas (unused for mixtures).
          * @param mixture The gas mixture, or null.
          * @param base_from_cells The base is the cells' current state (a
          *        restart or remap), else the expressions of [initialize].
          */
-        InitialState(const Input & input, const Mesh & mesh, const Euler & physics, const MixtureModel * mixture,
+        InitialState(const Input & input, const Mesh * mesh, const Euler & physics, const MixtureModel * mixture,
                      bool base_from_cells);
         ~InitialState();
         InitialState(const InitialState &) = delete;
@@ -60,12 +60,15 @@ class InitialState {
          * @brief Set every cell (owned and halo) to the cell average of the
          *        state. With a base from the cells, U, rhoY and T_seed hold
          *        it on entry, and cells no region reaches keep it exactly.
+         *        First adds each data set's range at the cells' vertices to
+         *        the summary; a table with outside = "error" that some cell
+         *        reads beyond its range is an input error.
          * @param U Flow block (host).
          * @param rhoY Partial densities (host).
          * @param T_seed Temperature guesses of a mixture's base (host).
          */
         void apply(const StateView::host_mirror_type & U, const SpeciesView::host_mirror_type & rhoY,
-                   const Kokkos::View<rtype *>::host_mirror_type & T_seed) const;
+                   const Kokkos::View<rtype *>::host_mirror_type & T_seed);
 
         /** @brief Description for the run log. */
         const std::string & summary() const { return m_summary; }

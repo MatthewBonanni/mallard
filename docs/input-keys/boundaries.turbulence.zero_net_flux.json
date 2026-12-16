@@ -1,8 +1,10 @@
 {
  "default": "true",
+ "description": "`true` (default) removes the area mean of the normal fluctuation over the inlet at every instant, which would otherwise drive a plane acoustic wave; it also removes about `4 L_y L_z / A` of the normal Reynolds stress for an inlet of area `A`",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#synthetic-turbulence-boundariesturbulence",
  "set_in": [
   "examples/turbulent_inflow_duct/input.toml"
  ],

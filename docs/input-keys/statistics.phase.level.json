@@ -1,9 +1,11 @@
 {
  "default": "0.0",
+ "description": "Level of those crossings",
  "dimension": "velocity (m s^-1)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#statisticsphase",
  "set_in": [
   "tools/dev/catalog_inputs/2d/mesh_file.toml"
  ],

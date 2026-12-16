@@ -479,7 +479,8 @@ std::vector<std::vector<double>> Source::to(const Mesh & target, uint32_t n, Rep
     }
     const comm::Received<double> received = comm::exchange(std::move(send));
 
-    // Intersect them with the owned source cells: (index, source global id, measure, integrals)
+    // Intersect them with the owned source cells: (index, source global id, whole, measure, integrals), averages
+    // in place of the integrals for a source cell wholly inside the target
     struct Request {
         int rank;
         size_t at;
@@ -491,7 +492,7 @@ std::vector<std::vector<double>> Source::to(const Mesh & target, uint32_t n, Rep
             requests.push_back({rank, size_t(received.offsets[size_t(rank)]) + i});
         }
     }
-    const size_t R = 3 + n_vars;
+    const size_t R = 4 + n_vars;
     std::vector<std::vector<double>> results(requests.size());
     auto target_region = [&](const size_t q, Box & box) {
         const double * p = received.data.data() + requests[q].at;
@@ -502,10 +503,11 @@ std::vector<std::vector<double>> Source::to(const Mesh & target, uint32_t n, Rep
         }
         return overlap::region(nodes);
     };
-    auto add = [&](const size_t q, const uint32_t c, const std::vector<double> & integrals) {
+    auto add = [&](const size_t q, const uint32_t c, const bool whole, const std::vector<double> & integrals) {
         auto & out = results[q];
         out.push_back(received.data[requests[q].at]);
         out.push_back(double(mesh->h_global_cell(c)));
+        out.push_back(whole ? 1.0 : 0.0);
         out.insert(out.end(), integrals.begin(), integrals.end());
     };
     // Source cells wholly inside a target cell give their own measure and averages, which their polynomials
@@ -531,10 +533,8 @@ std::vector<std::vector<double>> Source::to(const Mesh & target, uint32_t n, Rep
                                      continue;
                                  }
                                  integrals[0] = measure[c];
-                                 for (uint32_t v = 0; v < n_vars; v++) {
-                                     integrals[1 + v] = values[v][c] * measure[c];
-                                 }
-                                 add(q, c, integrals);
+                                 for (uint32_t v = 0; v < n_vars; v++) integrals[1 + v] = values[v][c];
+                                 add(q, c, true, integrals);
                              }
                          });
     std::vector<uint8_t> need(n_owned, 0);
@@ -554,7 +554,7 @@ std::vector<std::vector<double>> Source::to(const Mesh & target, uint32_t n, Rep
                                  pieces.clear();
                                  overlap::intersect(region.simplices, regions[c], pieces);
                                  integrate(c, pieces, integrals.data());
-                                 if (integrals[0] > 0.0) add(q, c, integrals);
+                                 if (integrals[0] > 0.0) add(q, c, false, integrals);
                              }
                          });
     std::vector<std::vector<double>> reply(static_cast<size_t>(n_ranks));
@@ -579,14 +579,22 @@ std::vector<std::vector<double>> Source::to(const Mesh & target, uint32_t n, Rep
         std::sort(list.begin(), list.end());
         std::fill(sums.begin(), sums.end(), 0.0);
         for (const auto & [gid, at] : list) {
-            for (size_t k = 0; k <= n_vars; k++) sums[k] += answers.data[at + k];
+            const double * p = &answers.data[at];
+            const double m = p[1];
+            sums[0] += m;
+            for (uint32_t v = 0; v < n_vars; v++) sums[1 + v] += p[0] != 0.0 ? p[2 + v] * m : p[2 + v];
         }
         const double covered = sums[0] / target_measure[t];
         if (!(covered > 1e-9)) {
             missed.push_back(t);
             continue;
         }
-        for (uint32_t v = 0; v < n_vars; v++) out[v][t] = sums[1 + v] / sums[0];
+        // A target that one whole source cell alone meets (the same cell of another partition, say) takes its
+        // averages as they are: their integral over its measure would round them
+        const bool copy = list.size() == 1 && answers.data[list[0].second] != 0.0;
+        for (uint32_t v = 0; v < n_vars; v++) {
+            out[v][t] = copy ? answers.data[list[0].second + 2 + v] : sums[1 + v] / sums[0];
+        }
         if (t < n_counted && covered < 1.0 - precision_tol<double>(1e-9, 1e-5)) {
             local.n_partial++;
             local.max_uncovered = std::max(local.max_uncovered, 1.0 - covered);
@@ -687,31 +695,67 @@ std::vector<std::vector<double>> remap_global(const Source & field, const Mesh &
     return out;
 }
 
-RestartData remap_restart(const Input & input, const Mesh & target, bool axisymmetric, Report & report) {
+namespace {
+
+struct Request {
+    std::string file;
+    Options options;
+    bool zero_time = false;  // start at step 0 and t = 0, as a new run, instead of at the file's
+    Input source_input = Input(Input::table_type{});
+};
+
+/** @brief Whether a restart variable is of the run's history (its averages and maxima) rather than its state. */
+bool history(const std::string & name) {
+    for (const char * prefix : {"MEAN_", "COV_", "PHASE_", "BATCH_"}) {
+        if (name.rfind(prefix, 0) == 0) return true;
+    }
+    return name == "P_MAX";
+}
+
+Request read_request(const Input & input) {
     const Input & init = input.at("initialize");
     if (!init.contains("file")) throw InputError("initialize: type = \"remap\" needs file, the source restart file.");
     if (!init.contains("mesh")) throw InputError("initialize: type = \"remap\" needs [initialize.mesh], the source mesh.");
-    const std::string file = find_value<std::string>(init, "file");
-    Options options;
+    Request r;
+    r.file = find_value<std::string>(init, "file");
     const int degree = find_value_or<int>(init, "degree", 2);
     if (degree < 0 || degree > MAX_DEGREE) {
         throw InputError("initialize.degree must be between 0 and " + std::to_string(MAX_DEGREE) + ".");
     }
-    options.degree = static_cast<uint8_t>(degree);
+    r.options.degree = static_cast<uint8_t>(degree);
+    record_options("initialize.limiter", {"bounds", "none"});
     const std::string limiter = find_value_or<std::string>(init, "limiter", "bounds");
     if (limiter != "bounds" && limiter != "none") {
-        throw InputError("initialize.limiter = \"" + limiter + "\" is not one of: bounds, none.");
+        throw not_accepted(init, "initialize.limiter", limiter, {"bounds", "none"});
     }
-    options.limit = limiter == "bounds";
-    options.axisymmetric = axisymmetric;
-
-    Input source_input(Input::table_type{});
-    source_input.as_table()["mesh"] = init.at("mesh");
+    r.options.limit = limiter == "bounds";
+    record_options("initialize.time", {"file", "zero"});
+    const std::string time = find_value_or<std::string>(init, "time", "file");
+    if (time != "file" && time != "zero") throw not_accepted(init, "initialize.time", time, {"file", "zero"});
+    r.zero_time = time == "zero";
+    r.source_input.as_table()["mesh"] = init.at("mesh");
     if (init.contains("periodic")) {
-        source_input.as_table()["periodic"] = init.at("periodic");
+        r.source_input.as_table()["periodic"] = init.at("periodic");
     } else if (input.contains("periodic")) {
-        source_input.as_table()["periodic"] = input.at("periodic");
+        r.source_input.as_table()["periodic"] = input.at("periodic");
     }
+    return r;
+}
+
+} // namespace
+
+void read(const Input & input) {
+    const Request r = read_request(input);
+    read_mesh_input(r.source_input);
+    Mesh::periodic_pairs(r.source_input);
+}
+
+RestartData remap_restart(const Input & input, const Mesh & target, bool axisymmetric, Report & report) {
+    Request request = read_request(input);
+    const std::string & file = request.file;
+    Options & options = request.options;
+    options.axisymmetric = axisymmetric;
+    const Input & source_input = request.source_input;
     const std::shared_ptr<Mesh> source = source_mesh(source_input, options.degree);
     if (source->is_rotational()) {
         throw InputError("initialize: type = \"remap\" takes a source mesh with translational periodicity only; "
@@ -728,6 +772,19 @@ RestartData remap_restart(const Input & input, const Mesh & target, bool axisymm
     if (data.n_cells != n_source) {
         throw InputError("initialize: restart file " + file + " has " + std::to_string(data.n_cells) +
                          " cells, but [initialize.mesh] has " + std::to_string(n_source) + ".");
+    }
+    if (request.zero_time) {
+        RestartData state;
+        state.n_cells = data.n_cells;
+        for (size_t v = 0; v < data.names.size(); v++) {
+            if (history(data.names[v])) continue;
+            state.names.push_back(data.names[v]);
+            state.fields.push_back(std::move(data.fields[v]));
+        }
+        if (const double * pending = data.attribute("CHEMISTRY_PENDING")) {
+            state.attributes.emplace_back("CHEMISTRY_PENDING", *pending);
+        }
+        data = std::move(state);
     }
     std::vector<std::vector<double>> values(data.names.size());
     std::vector<int> groups(data.names.size(), -1);

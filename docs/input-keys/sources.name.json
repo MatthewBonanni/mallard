@@ -1,11 +1,15 @@
 {
+ "description": "Name in the terminal output",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#sources",
  "set_in": [
+  "examples/cad_regions/input.toml",
   "examples/forced_isotropic_turbulence/input.toml",
   "examples/hot_gas_regions/input.toml",
+  "examples/moving_heat_source/input.toml",
   "examples/moving_heaters/input.toml",
   "examples/source_regions/input.toml"
  ],

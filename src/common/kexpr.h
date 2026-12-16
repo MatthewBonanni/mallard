@@ -472,6 +472,20 @@ class Program {
         bool m_loops = false;
 };
 
+/** @brief A function or constant of the language, from the parser's own tables. */
+struct Builtin {
+    std::string name;
+    int min_args = 0, max_args = 0;  // functions: max_args < 0 takes any number
+    double value = 0.0;              // constants
+    std::string description;
+};
+
+/** @brief The functions expressions may call. */
+std::vector<Builtin> builtin_functions();
+
+/** @brief The named constants of expressions. */
+std::vector<Builtin> builtin_constants();
+
 /**
  * @brief Programs gathered into one device array, each evaluated by its
  *        index in kernels. Copyable by value into kernels.

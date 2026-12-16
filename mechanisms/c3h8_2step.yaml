@@ -7,10 +7,12 @@
 #   CO2 => CO + 0.5 O2              5e8 [CO2] exp(-40 kcal/mol / RT)
 # H2O appears on both sides of the second step so that its order can be given
 # (Cantera and Mallard take orders of reactants only); it is not consumed.
-# The first step's A = 1.48e12 (cm, mol, s) is tuned so that the laminar flame
-# at phi = 0.65, 288 K, 1 atm (mixture-averaged transport) matches GRI-Mech 3.0
-# (Cantera 3.2): s_L = 0.209 m/s (GRI 0.209), T_b = 1766 K (GRI 1792, -1.4%),
-# thermal thickness (T_b - T_u) / max dT/dx = 0.471 mm (GRI 0.552). Species
+# The first step's A = 8.35e11 (cm, mol, s) is tuned so that the laminar flame
+# at phi = 0.65, 288 K, 1 atm (mixture-averaged transport) matches FFCM-2
+# (ffcm2.yaml, Cantera 3.2): s_L = 0.167 m/s (FFCM-2 0.167), T_b = 1772 K
+# (FFCM-2 1796, -1.4%), thermal thickness (T_b - T_u) / max dT/dx = 0.587 mm
+# (FFCM-2 0.644). GRI-Mech 3.0 gives 0.213 m/s for this flame, 27% above FFCM-2,
+# which is validated for propane (GRI-Mech 3.0 is not). Species
 # thermodynamics and transport data are those of gri30.yaml (Cantera 3.2.0,
 # BSD-3-Clause, see README.md).
 units: {length: cm, time: s, quantity: mol, activation-energy: cal/mol}
@@ -90,7 +92,7 @@ species:
       rotational-relaxation: 4.0}
 reactions:
 - equation: C3H8 + 3.5 O2 => 3 CO + 4 H2O
-  rate-constant: {A: 1.48e+12, b: 0.0, Ea: 30000.0}
+  rate-constant: {A: 8.35e+11, b: 0.0, Ea: 30000.0}
   orders: {C3H8: 0.1, O2: 1.65}
 - equation: CO + 0.5 O2 + H2O => CO2 + H2O
   rate-constant: {A: 3.981e+14, b: 0.0, Ea: 40000.0}

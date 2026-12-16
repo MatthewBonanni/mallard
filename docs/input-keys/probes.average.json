@@ -1,9 +1,11 @@
 {
  "default": "false",
+ "description": "`true`: write the running time averages of the samples instead (columns `MEAN_<variable>`), sampled on the `[statistics]` schedule (below); default `false`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#probes",
  "set_in": [],
  "type": "bool"
 }

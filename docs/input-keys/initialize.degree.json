@@ -1,9 +1,11 @@
 {
  "default": "2",
+ "description": "Degree of the source cells' least-squares polynomials, 0 to 5 (default 2)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#type--remap",
  "set_in": [
   "examples/riemann_2d_quads/remap.toml",
   "examples/taylor_green_3d/remap.toml"

@@ -1,7 +1,10 @@
 {
+ "description": "Source species mapped onto target species of other names, `{\"CH2*\" = \"CH2(S)\"}`; each pair must have the same elemental composition. Default: none",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#initializeconvert",
+ "form": "named",
  "set_in": [
   "tools/dev/catalog_inputs/2d/restart_convert.toml"
  ]

@@ -412,6 +412,8 @@ DistributedMesh::DistributedMesh(MeshBlock b, const std::vector<Mesh::PeriodicPa
     if (cell_dist[static_cast<size_t>(me)] != block.first_cell || node_dist[static_cast<size_t>(me)] != block.first_node) {
         error = "Mesh: blocks are not contiguous in rank order.";
     }
+    check_all(block.has_polyhedra() ? "Mesh: polyhedral cells run on one rank so far; run this mesh without "
+                                      "mpirun, or on one rank (issue #484)." : "");
     for (uint64_t c = 0; c < block.n_cells(); c++) {
         if (!valid_cell(block.cell_offsets[c + 1] - block.cell_offsets[c])) {
             error = "Mesh: cell " + std::to_string(block.first_cell + c) + " has an unsupported number of nodes.";

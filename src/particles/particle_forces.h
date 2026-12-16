@@ -2,8 +2,8 @@
  * @file particle_forces.h
  * @author Matthew Bonanni (mbonanni001@gmail.com)
  * @brief Forces on and heat transfer to solid particles: drag correlations,
- *        gravity and buoyancy, the pressure-gradient, added-mass and Saffman
- *        lift forces, Ranz-Marshall heat transfer, and the exponential
+ *        gravity and buoyancy, the pressure-gradient, added-mass, Saffman
+ *        lift, Basset history and thermophoretic forces, Ranz-Marshall heat transfer, and the exponential
  *        integration of the relaxations stiffer than the step. Design:
  *        docs/design/particles.md.
  * @version 0.1
@@ -16,12 +16,15 @@
 #ifndef PARTICLE_FORCES_H
 #define PARTICLE_FORCES_H
 
+#include <cmath>
 #include <cstdint>
+#include <numbers>
 
 #include <Kokkos_Core.hpp>
 
 #include "common.h"
 #include "physics.h"
+#include "rotating_frame.h"
 
 namespace particles {
 
@@ -124,6 +127,31 @@ struct Exponential {
     }
 };
 
+/** @brief phi1(x) = (1 - e^{-x}) / x, 1 at x = 0. */
+KOKKOS_INLINE_FUNCTION rtype phi1(const rtype x) { return x > 0.0_r ? -Kokkos::expm1(-x) / x : 1.0_r; }
+
+/**
+ * @brief Exponentials of the sum that approximates the Basset kernel,
+ *        1 / sqrt(t) = sum_k a_k e^{-lambda_k t}, the trapezoidal rule on
+ *        1 / sqrt(t) = pi^{-1/2} int e^{s/2} exp(-e^s t) ds at the nodes
+ *        s_k = (k / 2 - 7) ln 10, the slowest weighted with the integral
+ *        below it. In units of a time t_ref, within 7.3e-4 of 1 / sqrt(t)
+ *        from t = 1e-6 to 1e3.
+ */
+inline constexpr uint32_t BASSET_MODES = 29;
+
+/**
+ * @brief Rates lambda_k t_ref and weights a_k sqrt(t_ref) of the Basset kernel's exponentials (BASSET_MODES).
+ */
+inline void basset_exponentials(rtype * rate, rtype * weight) {
+    const double h = 0.5 * std::log(10.0), root_pi = std::sqrt(std::numbers::pi);
+    for (uint32_t k = 0; k < BASSET_MODES; k++) {
+        const double s = (0.5 * k - 7.0) * std::log(10.0);
+        rate[k] = static_cast<rtype>(std::exp(s));
+        weight[k] = static_cast<rtype>((k == 0 ? 0.5 * h + 2.0 : h) * std::exp(0.5 * s) / root_pi);
+    }
+}
+
 /**
  * @brief The step dt / tau above which a relaxation is integrated
  *        exponentially, and at or below which explicitly, at the integrator's order.
@@ -143,6 +171,19 @@ inline constexpr rtype EXPONENTIAL_ABOVE = 1.0_r;
  * EXPONENTIAL_ABOVE is integrated at the integrator's order; above, it is
  * integrated exponentially (Exponential) toward its equilibrium u + tau a
  * (respectively T), so that the flow's step never depends on tau.
+ *
+ * The Basset history force per volume is (9 / d) sqrt(rho mu / pi) I, with
+ * I = int dw(s) / sqrt(t - s) over the path of the slip w = u - v, from the
+ * particle's first step (where w jumps from 0 to its starting slip). With the
+ * kernel's exponentials (basset_exponentials), I = sum_k a_k z_k, z_k =
+ * int e^{-lambda_k (t - s)} dw(s), which each particle keeps (History) at the
+ * start of its last step, the slip there, and t_ref, its Stokes relaxation
+ * time at its first step. w is taken linear in time over each step, so
+ * z_k advances exactly. Within a step, I at a stage a time tau_s past the
+ * step's start is sum_k a_k [phi1(lambda_k dt) z_k + phi1(lambda_k tau_s)
+ * (w - w_0)]: the history before the step, decaying over the step, by its
+ * mean over the step, which every integrator integrates exactly into v and
+ * which stays bounded in the impulsive start, and the step's own slip change.
  */
 struct Solid {
     rtype diameter = 0.0;
@@ -153,9 +194,38 @@ struct Solid {
     bool pressure_gradient = false;
     bool added_mass = false;
     bool lift = false;
+    bool thermophoresis = false;
+    rtype conductivity = 0.0;   // of the particle, for thermophoresis
     rtype specific_heat = 0.0;  // 0: no heat transfer
     bool energy_state = false;  // with heat transfer: the block holds e = c_p T_p + |v|^2 / 2 in place of T_p
+    bool history = false;
+    rtype history_rate[BASSET_MODES] = {};    // lambda_k t_ref
+    rtype history_weight[BASSET_MODES] = {};  // a_k sqrt(t_ref)
     Euler gas;
+    RotatingFrame frame;  // velocities are relative to it: Coriolis and centrifugal accelerations
+
+    /**
+     * @brief The apparent acceleration of a body at x moving at v in the frame, a_c(x) - 2 omega x v (zero
+     *        without a frame): it acts on the particle alone, as gravity does, and the gas does not receive it.
+     */
+    KOKKOS_INLINE_FUNCTION void apparent(const rtype * x, const rtype * v, rtype * b) const {
+        rtype f[N_DIM];
+        frame.centrifugal(x, b);
+        frame.coriolis(v, f);
+        FOR_I_DIM b[i] += f[i];
+    }
+
+    /** @brief The values each particle keeps for the history force: z_k (N_DIM each), w at T_LAST, T_LAST, t_ref (0 before the first step). */
+    enum History : uint32_t { Z = 0, W_LAST = N_DIM * BASSET_MODES, T_LAST = W_LAST + N_DIM, T_REF = T_LAST + 1 };
+
+    /** @brief Add the Basset history force. */
+    void enable_history() {
+        history = true;
+        basset_exponentials(history_rate, history_weight);
+    }
+
+    /** @brief Values per particle the history force keeps. */
+    KOKKOS_INLINE_FUNCTION uint32_t n_history() const { return history ? T_REF + 1 : 0; }
 
     /**
      * @brief The values the first stage of a step keeps per particle: its
@@ -195,22 +265,30 @@ struct Solid {
      * @brief What a particle with block values y from its velocity on, and stage rates rate (of rates()),
      *        gives the gas per unit time: mass, momentum and total energy, out[0, N_CONSERVATIVE). The gas
      *        receives the opposite of the particle's change less gravity's: -m (dv/dt - g) and -m (de/dt - g . v),
-     *        e = c_p T_p + |v|^2 / 2 (energy_state; without heat transfer only the kinetic part).
+     *        e = c_p T_p + |v|^2 / 2 (energy_state; without heat transfer only the kinetic part). In a rotating
+     *        frame g includes the apparent acceleration of the particle at x (apparent()), whose Coriolis part
+     *        does no work.
      */
-    KOKKOS_INLINE_FUNCTION void exchange(const rtype * y, const rtype * rate, rtype * out) const {
+    KOKKOS_INLINE_FUNCTION void exchange(const rtype * x, const rtype * y, const rtype * rate, rtype * out) const {
         const rtype m = mass();
-        rtype work = 0.0_r, gravity_work = 0.0_r;
+        rtype work = 0.0_r, gravity_work = 0.0_r, g[N_DIM];
+        FOR_I_DIM g[i] = gravity[i];
+        if (frame.on) {
+            rtype b[N_DIM];
+            apparent(x, y, b);
+            FOR_I_DIM g[i] += b[i];
+        }
         out[0] = 0.0_r;
         FOR_I_DIM {
-            out[1 + i] = -m * (rate[N_DIM + i] - gravity[i]);
+            out[1 + i] = -m * (rate[N_DIM + i] - g[i]);
             work += y[i] * rate[N_DIM + i];
-            gravity_work += y[i] * gravity[i];
+            gravity_work += y[i] * g[i];
         }
         out[N_DIM + 1] = -m * ((heated() ? rate[2 * N_DIM] : work) - gravity_work);
     }
 
     /** @brief Whether the forces read the gradients of the gas state. */
-    KOKKOS_INLINE_FUNCTION bool reads_gradients() const { return pressure_gradient || added_mass || lift; }
+    KOKKOS_INLINE_FUNCTION bool reads_gradients() const { return pressure_gradient || added_mass || lift || thermophoresis; }
 
     /** @brief Values per particle that the first stage of a step keeps. */
     KOKKOS_INLINE_FUNCTION uint32_t n_start() const { return heated() ? TAU_T + 1 : DT + 1; }
@@ -223,14 +301,49 @@ struct Solid {
     };
 
     /**
+     * @brief The history integral I (N_DIM) at a stage at time t of a step of
+     *        dt, of a particle at velocity v in gas W, from its History h, which
+     *        the first stage of a step advances to the step's start.
+     */
+    KOKKOS_INLINE_FUNCTION void history_integral(const rtype * W, const rtype * v, const rtype dt, const bool first,
+                                                 const rtype t, rtype * h, rtype * I) const {
+        rtype w[N_DIM];
+        FOR_I_DIM w[i] = W[1 + i] - v[i];
+        if (first && !(h[T_REF] > 0.0_r)) {
+            const rtype mu = gas.viscosity(W[N_DIM + 1] / (W[0] * gas.R));
+            h[T_REF] = density * diameter * diameter / (18.0_r * mu);
+            for (uint32_t k = 0; k < BASSET_MODES; k++) FOR_I_DIM h[Z + N_DIM * k + i] = w[i];
+            FOR_I_DIM h[W_LAST + i] = w[i];
+            h[T_LAST] = t;
+        } else if (first && t != h[T_LAST]) {
+            const rtype elapsed = (t - h[T_LAST]) / h[T_REF];
+            for (uint32_t k = 0; k < BASSET_MODES; k++) {
+                const rtype x = history_rate[k] * elapsed, decay = Kokkos::exp(-x), ramp = phi1(x);
+                FOR_I_DIM h[Z + N_DIM * k + i] = decay * h[Z + N_DIM * k + i] + ramp * (w[i] - h[W_LAST + i]);
+            }
+            FOR_I_DIM h[W_LAST + i] = w[i];
+            h[T_LAST] = t;
+        }
+        const rtype t_ref = h[T_REF], step = dt / t_ref, since = (t - h[T_LAST]) / t_ref;
+        FOR_I_DIM I[i] = 0.0_r;
+        for (uint32_t k = 0; k < BASSET_MODES; k++) {
+            const rtype before = phi1(history_rate[k] * step), recent = phi1(history_rate[k] * since);
+            FOR_I_DIM I[i] += history_weight[k] * (before * h[Z + N_DIM * k + i] + recent * (w[i] - h[W_LAST + i]));
+        }
+        const rtype scale = 1.0_r / Kokkos::sqrt(t_ref);
+        FOR_I_DIM I[i] *= scale;
+    }
+
+    /**
      * @brief The response of a particle at velocity v and temperature Tp to
      *        the gas state W = [rho, u, p] with gradients G (G[k N_DIM + d] =
-     *        dW_k/dx_d), which only the forces of reads_gradients() read.
+     *        dW_k/dx_d), which only the forces of reads_gradients() read, at the position x.
      */
-    KOKKOS_INLINE_FUNCTION Response response(const rtype * W, const rtype * G, const rtype * v, const rtype Tp) const {
+    KOKKOS_INLINE_FUNCTION Response response(const rtype * W, const rtype * G, const rtype * x, const rtype * v,
+                                             const rtype Tp, const rtype * basset = nullptr) const {
         const rtype T_gas = W[N_DIM + 1] / (W[0] * gas.R);
         const rtype mu = gas.viscosity(T_gas);
-        Response r = motion(W, G, v, Tp, T_gas, mu, gas.gamma, diameter);
+        Response r = motion(W, G, x, v, Tp, T_gas, mu, gas.conductivity(mu), gas.gamma, diameter, basset);
         r.tau_T = 0.0_r;
         if (heated()) {
             const rtype Re = reynolds(W, v, mu, diameter);
@@ -249,11 +362,15 @@ struct Solid {
 
     /**
      * @brief The relaxation time of the velocity and the acceleration by the other forces (tau_T unset) of a
-     *        sphere of diameter d, at velocity v and temperature Tp, in gas W of temperature T_gas, viscosity
-     *        mu and heat capacity ratio gamma, with gradients G.
+     *        sphere of diameter d, at position x, velocity v and temperature Tp, in gas W of temperature T_gas,
+     *        viscosity mu, conductivity k_gas, and heat capacity ratio gamma, with gradients G, and the history
+     *        integral basset (N_DIM) if any. In a rotating frame the centrifugal acceleration acts as gravity does
+     *        (on the particle, its buoyancy and its added mass) and the Coriolis acceleration -2 omega x v on the
+     *        particle with its added mass.
      */
-    KOKKOS_INLINE_FUNCTION Response motion(const rtype * W, const rtype * G, const rtype * v, const rtype Tp,
-                                           const rtype T_gas, const rtype mu, const rtype gamma, const rtype d) const {
+    KOKKOS_INLINE_FUNCTION Response motion(const rtype * W, const rtype * G, const rtype * x, const rtype * v,
+                                           const rtype Tp, const rtype T_gas, const rtype mu, const rtype k_gas,
+                                           const rtype gamma, const rtype d, const rtype * basset = nullptr) const {
         const rtype rho = W[0], p = W[N_DIM + 1];
         const rtype pi = Kokkos::numbers::pi_v<rtype>;
         rtype slip[N_DIM], slip2 = 0.0_r;
@@ -263,10 +380,11 @@ struct Solid {
         }
         const rtype speed = Kokkos::sqrt(slip2);
         const rtype Re = rho * speed * d / mu;
+        // The mean free path over the diameter
+        const rtype c = Kokkos::sqrt(gamma * p / rho);
+        const rtype Kn = mu / (rho * c * d) * Kokkos::sqrt(0.5_r * pi * gamma);
         rtype f;
         if (drag == Drag::SINGH) {
-            const rtype c = Kokkos::sqrt(gamma * p / rho);
-            const rtype Kn = mu / (rho * c * d) * Kokkos::sqrt(0.5_r * pi * gamma);
             f = singh_drag_factor(Re, speed / c, Kn, Tp / T_gas, gamma);
         } else {
             f = drag_factor(drag, Re);
@@ -299,7 +417,31 @@ struct Solid {
                 FOR_I_DIM force[i] += k * cross[i];
             }
         }
+        if (basset) {
+            const rtype k = 9.0_r / d * Kokkos::sqrt(rho * mu / pi);
+            FOR_I_DIM force[i] += k * basset[i];
+        }
+        if (frame.on) {
+            rtype a_c[N_DIM];
+            frame.centrifugal(x, a_c);
+            const rtype weight = density + C_A * rho - (pressure_gradient ? 0.0_r : rho);
+            FOR_I_DIM force[i] += weight * a_c[i];
+        }
+        if (thermophoresis) {
+            // Talbot et al.: F / V_p = -36 mu nu C_s (K + C_t Kn_T) / ((1 + 3 C_m Kn_T)(1 + 2 K + 2 C_t Kn_T) d^2)
+            // grad T / T, K = k_gas / k_p, Kn_T = 2 lambda / d, and grad T / T = grad p / p - grad rho / rho
+            constexpr rtype C_s = 1.17_r, C_t = 2.18_r, C_m = 1.14_r;
+            const rtype K = k_gas / conductivity, Kn_T = 2.0_r * Kn;
+            const rtype coefficient = -36.0_r * mu * mu / rho * C_s * (K + C_t * Kn_T) /
+                                      ((1.0_r + 3.0_r * C_m * Kn_T) * (1.0_r + 2.0_r * K + 2.0_r * C_t * Kn_T) * d * d);
+            FOR_I_DIM force[i] += coefficient * (G[(N_DIM + 1) * N_DIM + i] / p - G[i] / rho);
+        }
         FOR_I_DIM r.a[i] = force[i] / mass;
+        if (frame.on) {
+            rtype coriolis[N_DIM];
+            frame.coriolis(v, coriolis);
+            FOR_I_DIM r.a[i] += coriolis[i];
+        }
         return r;
     }
 
@@ -310,13 +452,20 @@ struct Solid {
      *        y, in gas W with gradients G, for a step dt. The first stage of a
      *        step (its start) writes start (n_start() values), which every
      *        stage reads: the relaxation times there decide which relaxations
-     *        are exponential over the step.
+     *        are exponential over the step. x is the particle's position.
+     *        With the history force, history_values is the particle's
+     *        History and t the stage time; without one (null), no history
+     *        force.
      */
-    KOKKOS_INLINE_FUNCTION void rates(const rtype * W, const rtype * G, const rtype * y, const rtype dt, const bool first,
-                                      rtype * start, rtype * rate) const {
+    KOKKOS_INLINE_FUNCTION void rates(const rtype * W, const rtype * G, const rtype * x, const rtype * y, const rtype dt,
+                                      const bool first, rtype * start, rtype * rate, rtype * history_values = nullptr,
+                                      const rtype t = 0.0_r) const {
         const rtype T_gas = W[N_DIM + 1] / (W[0] * gas.R);
         const rtype Tp = heated() ? temperature(y) : T_gas;
-        const Response r = response(W, G, y, Tp);
+        rtype basset[N_DIM];
+        const bool with_history = history && history_values;
+        if (with_history) history_integral(W, y, dt, first, t, history_values, basset);
+        const Response r = response(W, G, x, y, Tp, with_history ? basset : nullptr);
         const rtype * u = W + 1;
         if (first) {
             FOR_I_DIM {

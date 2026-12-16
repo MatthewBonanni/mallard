@@ -1,11 +1,15 @@
 {
  "default": "[]",
+ "description": "PDFs of one variable, joint PDFs of two, and the conditional means and variances of fields on them, e.g. on the mixture fraction or the progress variable of a flame ([guide](docs/guide/statistics.md#conditional-statistics-and-pdfs-statisticsconditional)).",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#statisticsconditional",
+ "form": "array",
  "set_in": [
-  "examples/flame_turbulence/input.toml"
+  "examples/flame_turbulence/input.toml",
+  "examples/methane_spray/input.toml"
  ],
  "type": "array"
 }

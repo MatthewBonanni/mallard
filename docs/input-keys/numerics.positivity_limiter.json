@@ -1,0 +1,11 @@
+{
+ "description": "Limit the convective face fluxes so that every forward-Euler stage keeps each cell's density and pressure positive ([Hu, Adams & Shu 2013](docs/references.md#hu-adams-shu-2013)): each face's flux is blended toward the local Lax-Friedrichs flux of the cell averages just enough, and faces that need no limiting keep their flux bit for bit. Any reconstruction, Riemann solver and `convective_flux`. Explicit `true` needs `time_integrator` = `FE`, `SSPRK3` or `SSPRK54` and `[run] cfl` at most 0.5 (an input error otherwise); planar single-gas runs only for now (mixtures: [#1672](https://github.com/MatthewBonanni/mallard/issues/1672); axisymmetric: [#1673](https://github.com/MatthewBonanni/mallard/issues/1673)). See [Numerics: positivity limiter](docs/guide/numerics.md#positivity-limiter). Left out, it is on with TENO's `bound_preserving` in planar single-gas runs, and off otherwise",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#numerics",
+ "set_in": [],
+ "type": "bool",
+ "unset": "on with TENO's bound_preserving in planar single-gas runs, else off"
+}

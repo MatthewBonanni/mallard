@@ -54,16 +54,26 @@ checks() {
         echo "== workflow triggers, support matrix, docs the tests read: skipped (no PyYAML; PYTHON= a python with it)"
     fi
     run "spelling" "$python" tools/dev/check_spelling.py
+    run "sources naming the Riemann solvers listed in mallard_no_contraction" sh -c 'listed=$(find src test -name CMakeLists.txt -not -path "src/external/*" -exec sed -n "/mallard_no_contraction(/,/)/p" {} +); for f in $(grep -rl "riemann::" --include="*.cpp" src test | grep -v "^src/external/"); do echo "$listed" | grep -qw "$(basename "$f")" || { echo "$f inlines the Riemann solvers: list it in mallard_no_contraction"; exit 1; }; done'
     run "host copies of subviews contiguous on GPUs" "$python" tools/dev/check_subview_copies.py
     run "subview copy check" "$python" tools/dev/check_subview_copies_test.py
+    if "$python" -c 'import matplotlib' 2> /dev/null; then
+        run "figure legends clear of the data" "$python" tools/docs/figstyle_test.py
+    else
+        echo "== figure legends clear of the data: skipped (no matplotlib; PYTHON= a python with it)"
+    fi
     run "CI's test splitting" "$python" tools/dev/test_split_test.py
     run "release manifest" "$python" tools/dev/release_manifest_test.py
+    run "key catalog build requirements" "$python" tools/dev/input_catalog_test.py
     run "documented input keys and defaults" "$python" tools/dev/input_catalog.py docs
+    run "documented choices check" "$python" tools/dev/input_catalog_test.py
     run "TOML snippets of the docs" "$python" tools/dev/check_doc_toml.py
     run "lists of the docs on the website" "$python" tools/dev/check_doc_lists.py
+    run "links between the docs" "$python" tools/dev/check_doc_links.py
     run "\"Used in\" lines of the guide" "$python" tools/docs/used_in.py --check
     run "feature matrix" "$python" tools/docs/feature_matrix.py --check
     run "Python API reference" "$python" tools/docs/python_api.py --check
+    run "campaign key tables of the guide" "$python" tools/docs/campaign_keys.py --check
     cd "$repo" || return 1
 }
 if [ -z "$failed" ]; then checks; fi

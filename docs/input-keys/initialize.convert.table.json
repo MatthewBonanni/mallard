@@ -1,10 +1,12 @@
 {
- "default": "\"\"",
+ "description": "The source's flamelet table, where the file its run block names does not exist. Default: the run block's",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#initializeconvert",
  "set_in": [
   "tools/dev/catalog_inputs/2d/restart_convert.toml"
  ],
- "type": "string"
+ "type": "string",
+ "unset": "the run block's"
 }

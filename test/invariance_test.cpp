@@ -63,10 +63,6 @@ const Scheme S_TENO3{"TENO3", "", "type = \"TENO\"\norder = 3\n"};
 const Scheme S_TENO5{"TENO5", "", "type = \"TENO\"\norder = 5\n"};
 const Scheme S_VISCOUS{"NavierStokes", "", "type = \"MUSCL\"\n", true};
 const Scheme S_HYBRID{"Hybrid", "convective_flux = \"hybrid\"\n", "type = \"MUSCL\"\n"};
-// The MUSCL limiters depend on the orientation of the axes (#459)
-const std::string UNLIMITED = "type = \"MUSCL\"\nlimiter = \"none\"\n";
-const Scheme S_VISCOUS_UNLIMITED{"NavierStokes", "", UNLIMITED, true};
-const Scheme S_HYBRID_UNLIMITED{"Hybrid", "convective_flux = \"hybrid\"\n", UNLIMITED};
 
 std::string number(double x) {
     std::ostringstream s;
@@ -295,11 +291,12 @@ INSTANTIATE_TEST_SUITE_P(InvarianceTest, RenumberingTest,
 INSTANTIATE_TEST_SUITE_P(
     InvarianceTest, RigidMotionTest,
     testing::Values(Case{"QuadsFirstOrder", MeshType::CARTESIAN, S_FO, "rotate = 30.0\ntranslate = [2.5, -1.0]\n"},
+                    Case{"QuadsMUSCL", MeshType::CARTESIAN, S_MUSCL, "rotate = 30.0\n"},
                     Case{"QuadsTENO5", MeshType::CARTESIAN, S_TENO5, "rotate = 30.0\ntranslate = [2.5, -1.0]\n"},
                     Case{"TrianglesTENO3", MeshType::CARTESIAN_TRI, S_TENO3, "rotate = 45.0\n"},
-                    Case{"TrianglesNavierStokes", MeshType::CARTESIAN_TRI, S_VISCOUS_UNLIMITED,
+                    Case{"TrianglesNavierStokes", MeshType::CARTESIAN_TRI, S_VISCOUS,
                          "scale = [-1.0, 1.0]\nrotate = 110.0\ntranslate = [-3.0, 0.5]\n"},
-                    Case{"TrianglesHybrid", MeshType::CARTESIAN_TRI, S_HYBRID_UNLIMITED, "rotate = -70.0\n"}),
+                    Case{"TrianglesHybrid", MeshType::CARTESIAN_TRI, S_HYBRID, "rotate = -70.0\n"}),
     case_name);
 #else
 INSTANTIATE_TEST_SUITE_P(InvarianceTest, RenumberingTest,
@@ -317,11 +314,13 @@ INSTANTIATE_TEST_SUITE_P(
                          "rotate = { axis = [1.0, 2.0, 2.0], angle = 40.0 }\ntranslate = [2.0, -1.0, 0.5]\n"},
                     Case{"MixedTENO3", MeshType::CARTESIAN_MIXED, S_TENO3,
                          "rotate = { axis = [1.0, 2.0, 2.0], angle = 40.0 }\ntranslate = [2.0, -1.0, 0.5]\n"},
+                    Case{"TetrahedraMUSCL", MeshType::CARTESIAN_TET, S_MUSCL,
+                         "rotate = { axis = [1.0, 2.0, 2.0], angle = 40.0 }\n"},
                     Case{"TetrahedraTENO5", MeshType::CARTESIAN_TET, S_TENO5,
                          "rotate = { axis = [-1.0, 0.5, 2.0], angle = 25.0 }\n"},
-                    Case{"TetrahedraNavierStokes", MeshType::CARTESIAN_TET, S_VISCOUS_UNLIMITED,
+                    Case{"TetrahedraNavierStokes", MeshType::CARTESIAN_TET, S_VISCOUS,
                          "scale = [1.0, -1.0, 1.0]\nrotate = { axis = [0.0, 1.0, 1.0], angle = 75.0 }\n"},
-                    Case{"MixedHybrid", MeshType::CARTESIAN_MIXED, S_HYBRID_UNLIMITED,
+                    Case{"MixedHybrid", MeshType::CARTESIAN_MIXED, S_HYBRID,
                          "rotate = { axis = [0.0, 0.0, 1.0], angle = 60.0 }\n"}),
     case_name);
 #endif

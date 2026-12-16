@@ -15,13 +15,20 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "input.h"
 #include "region_mesh.h"
+#include "inflow_plane.h"
 
 #include "common_typedef.h"
+
+namespace kexpr {
+class Program;
+}
 
 namespace probe {
 
@@ -40,10 +47,35 @@ struct Transform {
 
     Vec3 point(const Vec3 & x) const;
     Vec3 vector(const Vec3 & v) const;
-
-    /** @brief The transform of a [[probes]] entry (identity without the keys). */
-    static Transform read(const Input & entry, const std::string & key);
 };
+
+/**
+ * @brief The transform keys of a [[probes]] entry, whose translate components and rotate angle may be
+ *        expressions of t, the time in seconds: a rigid motion.
+ */
+class Placement {
+    public:
+        static Placement read(const Input & entry, const std::string & key);
+        bool moving() const;
+        /** @brief The transform at time t. */
+        Transform at(double t) const;
+        /** @brief The rigid map from where the transform places a point at t = 0 to where it places it at t. */
+        Transform motion(double t) const;
+        struct Rotation;
+
+    private:
+        Vec3 s = {1.0, 1.0, 1.0};
+        std::shared_ptr<const Rotation> rotation;
+        std::optional<Vec3> pivot, translate;
+        std::array<std::shared_ptr<const kexpr::Program>, 3> translate_t;
+        Vec3 translation(double t) const;
+};
+
+/**
+ * @brief A rotation as `rotate` gives it (2D: an angle in degrees, counterclockwise; 3D: {axis, angle},
+ *        right-handed, or {axes}, the rotated axes in world coordinates); full: the key, for messages.
+ */
+std::array<Vec3, 3> read_rotation(const Input & v, const std::string & full);
 
 /** @brief A smooth piece of a curve, x(s) and its derivative for s in [0, 1], in the curve's direction. */
 struct CurvePiece {
@@ -83,6 +115,17 @@ struct Geometry {
     std::vector<uint64_t> polygon_offsets;  // polygons + 1
     std::vector<uint32_t> polygon_vertices;
     std::vector<Curve> curves;  // n_points = "cells": the curves, not yet sampled (no nodes)
+    // 2D boundary zones: each sample's face, its two ends with the fluid on the left, and their global node ids
+    std::vector<Point> segments;
+    std::vector<uint64_t> segment_nodes;
+    // Snapshots of Lagrange elements (lagrange): the VTK type of each cell over
+    // the nodes (polygon_offsets, polygon_vertices), whose samples are the nodes
+    bool lagrange = false;
+    std::vector<uint8_t> cell_types;
+    // Planes: the grid of the nodes, in its order
+    std::optional<inflow_plane::Grid> plane;
+    // Points and curves that move: their transform at each time (null: fixed), the geometry being where it is at t = 0
+    std::shared_ptr<const Placement> placement;
 };
 
 /** @brief A resampled surface's geometry: its grid's nodes with normals, quadrilaterals and Gauss points. */

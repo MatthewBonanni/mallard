@@ -24,6 +24,7 @@
 #include "global_order.h"
 #include "hdf5_util.h"
 #include "provenance.h"
+#include "structured_blocks.h"
 
 namespace stencils {
 
@@ -348,6 +349,43 @@ void build_muscl(const MUSCL & muscl, const Mesh & mesh, const BoundaryData & bo
     }
 }
 
+/** @brief The structured fast path of the owned cells: blocks, block path and TENO's shared central tables. */
+void fast_path(const TENO * teno, const MUSCL * muscl, const Mesh & mesh, Table & table) {
+    for (const StructuredBlock & block : mesh.structured_blocks) {
+        uint32_t n = 1;
+        for (const uint32_t e : block.n) n *= e;
+        uint64_t id = std::numeric_limits<uint64_t>::max();
+        for (uint32_t c = block.first; c < block.first + n; c++) id = std::min(id, mesh.h_global_cell(c));
+        for (uint32_t c = block.first; c < block.first + n; c++) table.summary[c].block = static_cast<int64_t>(id);
+    }
+    const Kokkos::View<uint32_t *> shape = teno ? teno->block_stencils.shape : muscl ? muscl->tables.block.shape
+                                                                                    : Kokkos::View<uint32_t *>();
+    static_assert(teno::BlockStencils::NONE == MUSCLTables::NONE);
+    auto h_shape = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), shape);
+    for (uint32_t c = 0; c < std::min<size_t>(mesh.n_owned(), h_shape.extent(0)); c++) {
+        table.summary[c].block_path = h_shape(c) != teno::BlockStencils::NONE;
+    }
+    if (!teno) return;
+    const teno::PackedStencils & p = teno->stencil_large;
+    auto index = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), p.pinv_index);
+    const size_t n_shapes = p.shared ? p.shape_owner.extent(0) / 2 : 0;
+    for (uint32_t c = 0; c < mesh.n_owned(); c++) {
+        const int64_t row = teno->row_of_cell(c);
+        if (row < 0) continue;
+        if (n_shapes == 0) {
+            table.summary[c].table_group = static_cast<int64_t>(mesh.h_global_cell(c));
+            continue;
+        }
+        // shape_owner is in increasing pinv_index, which the cells of a shape share
+        size_t lo = 0, hi = n_shapes;
+        while (hi - lo > 1) {
+            const size_t mid = (lo + hi) / 2;
+            (p.shape_owner(2 * mid) <= index(size_t(row)) ? lo : hi) = mid;
+        }
+        table.summary[c].table_group = static_cast<int64_t>(p.shape_owner(2 * lo + 1));
+    }
+}
+
 }  // namespace
 
 bool is_field(const std::string & name) {
@@ -367,6 +405,9 @@ std::vector<std::pair<std::string, std::vector<double>>> Table::summary_fields()
         out[4].second[c] = (s.reach & WALL) ? 1.0 : 0.0;
         out[5].second[c] = (s.reach & SEAM) ? 1.0 : 0.0;
         out[6].second[c] = (s.reach & PARTITION) ? 1.0 : 0.0;
+        out[7].second[c] = static_cast<double>(s.block);
+        out[8].second[c] = s.block_path ? 1.0 : 0.0;
+        out[9].second[c] = static_cast<double>(s.table_group);
     }
     return out;
 }
@@ -391,6 +432,7 @@ Table build(const FaceReconstruction & reconstruction, const Mesh & mesh, const 
             b.end();
         }
     }
+    fast_path(teno, muscl, mesh, table);
     return table;
 }
 

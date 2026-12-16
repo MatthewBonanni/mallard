@@ -1,10 +1,12 @@
 {
  "default": "60.0",
+ "description": "Wall time between the run log's `heartbeat` records, which tell a hung run from a slow one; one is written after the first step at least this long after the previous ([run health events](docs/guide/output.md#run-health-events)). `0` writes none. Default `60` (seconds, or with a unit)",
  "dimension": "time (s)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#output",
  "set_in": [],
  "type": "number"
 }

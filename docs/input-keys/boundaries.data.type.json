@@ -1,8 +1,10 @@
 {
  "default": "\"table\"",
+ "description": "`table` (default): on a grid of 1-3 coordinates, interpolated, end values outside; `points`: scattered, by nearest points",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#boundariesdata",
  "set_in": [
   "tools/dev/catalog_inputs/2d/boundary_data.toml"
  ],

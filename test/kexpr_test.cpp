@@ -14,9 +14,13 @@
 #include <Kokkos_Core.hpp>
 
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <functional>
 #include <limits>
+#include <regex>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -24,6 +28,7 @@
 
 #include "kexpr.h"
 #include "expression.h"
+#include "data_paths.h"
 
 namespace {
 
@@ -392,19 +397,14 @@ TEST(KexprTest, ControlFlowMatchesReferencesBitwise) {
     expect_matches_references(CONTROL_FLOW);
 }
 
-TEST(KexprTest, LiteralsConvertAsExprtk) {
-    // Integer and fraction digits accumulate on their own; the fraction is scaled by its digit count, then the exponent
-    EXPECT_TRUE(same(literal("0.1"), 1.0 / 10.0));
-    EXPECT_TRUE(same(literal("123.456"), 123.0 + 456.0 / 1000.0));
-    EXPECT_TRUE(same(literal("007.250"), 7.0 + 250.0 / 1000.0));
-    EXPECT_TRUE(same(literal("2.5e-3"), (2.0 + 5.0 / 10.0) / 1000.0));
-    EXPECT_TRUE(same(literal("1.e2"), 100.0));
-    EXPECT_TRUE(same(literal(".5E+0001"), 5.0));
-    EXPECT_TRUE(same(literal("1e-308"), 1.0 / 1e307 / 10.0));
-    EXPECT_TRUE(same(literal("9007199254740993"), 9007199254740992.0));
-    EXPECT_TRUE(same(literal("0.30000000000000004"), 30000000000000004.0 / 1e17));
-    // Not strtod's correctly rounded 0x1.f9add3746f65fp-4: the 19 fraction digits accumulate rounded
-    EXPECT_TRUE(same(literal("0.1234567890123456789"), 0x1.f9add3746f661p-4));
+TEST(KexprTest, LiteralsAreTheNearestDouble) {
+    for (const std::string text : {"0.1", "123.456", "007.250", "2.5e-3", "1.e2", ".5E+0001", "1e-308", "9007199254740993",
+                                   "0.30000000000000004", "0.1234567890123456789", "0.0070488828109092662",
+                                   "0.0039420693180756373", "0.0099051665346503708", "6.02214076e23"}) {
+        EXPECT_TRUE(same(literal(text), std::strtod(text.c_str(), nullptr))) << text;
+    }
+    // Accumulating the 19 fraction digits rounded gives 0x1.f9add3746f661p-4, not the nearest 0x1.f9add3746f65fp-4
+    EXPECT_TRUE(same(literal("0.1234567890123456789"), 0x1.f9add3746f65fp-4));
     for (const std::string text : {"1.2.3", "1e309", "1e-309", "1e01234", "1e12345", "5e-324"}) {
         try {
             const kexpr::Program program("test", text, VARIABLES);
@@ -599,4 +599,46 @@ TEST(KexprTest, StoppedReportsTheLowestProgram) {
     const kexpr::ProgramTable<> table(pointers);
     evaluate_programs_1_to_4(table);
     EXPECT_EQ(table.stopped(), 2u);
+}
+
+TEST(KexprTest, BuiltinListGivesWhatTheParserAccepts) {
+    const auto call = [](const std::string & name, int n) {
+        std::string text = name + "(";
+        for (int i = 0; i < n; i++) text += (i ? ", " : "") + std::string("0.5");
+        return text + ")";
+    };
+    for (const kexpr::Builtin & f : kexpr::builtin_functions()) {
+        EXPECT_FALSE(f.description.empty()) << f.name;
+        EXPECT_NO_THROW(kexpr::Program("test", call(f.name, f.min_args), VARIABLES)) << f.name;
+        EXPECT_THROW(kexpr::Program("test", call(f.name, f.min_args - 1), VARIABLES), kexpr::SyntaxError) << f.name;
+        if (f.max_args >= 0) {
+            EXPECT_NO_THROW(kexpr::Program("test", call(f.name, f.max_args), VARIABLES)) << f.name;
+            EXPECT_THROW(kexpr::Program("test", call(f.name, f.max_args + 1), VARIABLES), kexpr::SyntaxError) << f.name;
+        } else {
+            EXPECT_NO_THROW(kexpr::Program("test", call(f.name, 5), VARIABLES)) << f.name;
+        }
+    }
+}
+
+TEST(KexprTest, ExpressionsGuideListsEveryBuiltin) {
+    std::ifstream file(source_dir() + "/docs/guide/expressions.md");
+    std::string line, functions, constants;
+    while (std::getline(file, line)) {
+        if (line.rfind("| Functions |", 0) == 0) functions = line;
+        if (line.rfind("| Constants |", 0) == 0) constants = line;
+    }
+    const auto names = [](const std::string & row) {
+        std::set<std::string> out;
+        const std::regex name("`([a-z0-9]+)[`(]");
+        for (auto m = std::sregex_iterator(row.begin(), row.end(), name); m != std::sregex_iterator(); ++m) {
+            out.insert((*m)[1]);
+        }
+        return out;
+    };
+    std::set<std::string> listed_functions, listed_constants;
+    for (const kexpr::Builtin & f : kexpr::builtin_functions()) listed_functions.insert(f.name);
+    for (const kexpr::Builtin & c : kexpr::builtin_constants()) listed_constants.insert(c.name);
+    listed_functions.erase("not");  // under Logic
+    EXPECT_EQ(names(functions), listed_functions);
+    EXPECT_EQ(names(constants), listed_constants);
 }

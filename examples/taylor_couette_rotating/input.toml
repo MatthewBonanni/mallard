@@ -1,0 +1,95 @@
+# Circular Couette flow seen from the rotating inner cylinder: gas between the
+# cylinders r = 1 (turning at Omega = 0.1) and r = 2 (at rest), solved in the
+# frame that turns with the inner cylinder. Its wall is at rest in that frame
+# (no u), and the outer wall, at rest in the laboratory, moves at
+# -Omega z x r relative to it. A quarter of the annulus with rotational
+# periodicity about the frame's axis. inertial.toml is the same flow in the
+# laboratory frame.
+#
+# With a constant viscosity the steady azimuthal velocity is exactly
+# u_theta = A r + B / r (A = -Omega R1^2 / (R2^2 - R1^2),
+# B = Omega R1^2 R2^2 / (R2^2 - R1^2)) for any density and temperature, in a
+# compressible gas too; the walls are isothermal so that a steady state exists.
+#
+# Run (2D build), then compare both frames with the exact solution:
+#   ../../build/src/mallard -i input.toml --kokkos-num-threads=2
+#   ../../build/src/mallard -i inertial.toml --kokkos-num-threads=2
+#   python check_taylor_couette.py probe_rotating.csv probe_inertial.csv
+
+[run]
+t_stop = 40.0
+cfl = 0.8
+
+[mesh]
+type = "annulus"
+angle = 90.0
+Ntheta = 24
+Nr = 24
+r_inner = 1.0
+r_outer = 2.0
+
+[[mesh.curved]]
+zone = "inner"
+type = "circle"
+center = [0.0, 0.0]
+radius = 1.0
+
+[[mesh.curved]]
+zone = "outer"
+type = "circle"
+center = [0.0, 0.0]
+radius = 2.0
+
+[[periodic]]
+zones = ["start", "end"]
+
+[frame]
+angular_velocity = 0.1  # rad/s about z, counterclockwise
+origin = [0.0, 0.0]
+
+[initialize]
+type = "analytical"
+rho = "1.0"
+u = ["0.0", "0.0"]
+p = "1.0"
+
+[[boundaries]]
+name = "inner"
+type = "wall_isothermal"
+T = 1.0
+
+[[boundaries]]
+name = "outer"
+type = "wall_isothermal"
+T = 1.0
+u = ["0.1 * y", "-0.1 * x"]  # at rest in the laboratory: -Omega z x r
+
+[numerics]
+riemann_solver = "HLLC"
+time_integrator = "SSPRK3"
+
+[numerics.face_reconstruction]
+type = "TENO"
+order = 5
+
+[physics]
+type = "navier_stokes"
+units = "nondimensional"
+gamma = 1.4
+p_ref = 1.0
+T_ref = 1.0
+rho_ref = 1.0
+mu = 0.05
+
+[output]
+check_interval = 1000
+
+[[probes]]
+name = "rotating"
+type = "line"
+start = [0.7141778489984131, 0.7141778489984131]
+end = [1.4071424945612296, 1.4071424945612296]
+n_points = 50
+sampling = "point"
+fields = ["U", "P", "T", "RHO"]
+time_interval = 40.0

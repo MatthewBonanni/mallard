@@ -126,6 +126,27 @@ std::string gravity_box() {
     return s.str();
 }
 
+/** @brief A closed box in a rotating frame, with gas moving through it so that both forces act. */
+std::string rotating_box() {
+    std::ostringstream s;
+    s << "[run]\nn_steps = 20\ncfl = 0.4\n" << mesh(8, 8, 1.0, 1.0, "")
+      << "[initialize]\ntype = \"analytical\"\nrho = \"1.0 + 0.3 * x\"\np = \"1.0\"\nu = "
+      << (N_DIM == 2 ? "[\"0.2 * y\", \"-0.1\"]" : "[\"0.2 * y\", \"-0.1\", \"0.1 * x\"]") << "\n"
+      << "[[boundaries]]\nname = \"left\"\ntype = \"symmetry\"\n[[boundaries]]\nname = \"right\"\ntype = \"symmetry\"\n"
+      << "[[boundaries]]\nname = \"top\"\ntype = \"wall_adiabatic\"\n"
+      << "[[boundaries]]\nname = \"bottom\"\ntype = \"wall_adiabatic\"\n"
+      << (N_DIM == 3 ? "[[boundaries]]\nname = \"back\"\ntype = \"symmetry\"\n"
+                       "[[boundaries]]\nname = \"front\"\ntype = \"symmetry\"\n"
+                     : "")
+      << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"SSPRK3\"\n"
+      << "[numerics.face_reconstruction]\ntype = \"MUSCL\"\n"
+      << "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n"
+      << "[output]\ncheck_interval = 10\nrun_log = \"\"\n"
+      << "[frame]\nangular_velocity = " << (N_DIM == 2 ? "2.0" : "[0.5, -1.0, 2.0]") << "\n"
+      << "origin = " << (N_DIM == 2 ? "[0.3, 0.6]" : "[0.3, 0.6, 0.4]") << "\n";
+    return s.str();
+}
+
 /** @brief A periodic channel between no-slip walls whose bulk momentum the mass flow forcing holds. */
 std::string forced_channel() {
     std::ostringstream s;
@@ -200,8 +221,32 @@ TEST(HealthLedger, OpenChannelClosesAgainstItsBoundaryTransfers) {
     EXPECT_GT(std::fabs(balance(solver, "energy").boundary), 1e-3 * balance(solver, "energy").total);
 }
 
+TEST(HealthLedger, MixtureThroughCharacteristicBoundariesLeavesItsMassUnchecked) {
+    // Hot air flows in through an nscbc inlet and the cold H2/air out through an extrapolation outlet: both
+    // are transmissive faces, through which the ledger does not evaluate a mixture's transfers, so the mass
+    // must not be held to a balance (it changes by the difference of the inflow and outflow densities)
+    std::ostringstream s;
+    s << "[run]\nn_steps = 20\ncfl = 0.4\n" << mesh(16, 8, 0.02, 0.01, N_DIM == 3 ? "[\"z\"]" : "")
+      << "[initialize]\ntype = \"analytical\"\np = \"101325.0\"\nT = \"300.0\"\nu = "
+      << (N_DIM == 2 ? "[\"20.0\", \"0.0\"]" : "[\"20.0\", \"0.0\", \"0.0\"]") << "\nX = { H2 = 0.5, O2 = 1.0, N2 = 3.76 }\n"
+      << "[[boundaries]]\nname = \"left\"\ntype = \"inlet_state\"\nu = " << (N_DIM == 2 ? "[20.0, 0.0]" : "[20.0, 0.0, 0.0]")
+      << "\np = 101325.0\nT = 900.0\nX = { O2 = 1.0, N2 = 3.76 }\nnscbc = { L = 0.02 }\n"
+      << "[[boundaries]]\nname = \"right\"\ntype = \"outlet_extrapolation\"\n"
+      << "[[boundaries]]\nname = \"top\"\ntype = \"wall_adiabatic\"\n"
+      << "[[boundaries]]\nname = \"bottom\"\ntype = \"wall_adiabatic\"\n"
+      << "[numerics]\nriemann_solver = \"HLLC\"\n[numerics.face_reconstruction]\ntype = \"MUSCL\"\n"
+      << "[physics]\ntype = \"euler\"\ngas = \"mixture\"\nmechanism = \"" << H2O2 << "\"\n"
+      << "[output]\ncheck_interval = 10\nrun_log = \"\"\n";
+    const auto solver_ptr = run(s.str());
+    for (const char * name : {"mass", "element_H", "element_O", "element_N"}) {
+        const health::Balance b = balance(*solver_ptr, name);
+        EXPECT_FALSE(b.checked) << name << " residual " << b.residual();
+        EXPECT_NE(b.note.find("boundary transfers"), std::string::npos) << name << ": " << b.note;
+    }
+}
+
 TEST(HealthLedger, SourcesAreReevaluated) {
-    for (const std::string & input : {gravity_box(), forced_channel()}) {
+    for (const std::string & input : {gravity_box(), forced_channel(), rotating_box()}) {
         const auto solver_ptr = run(input);
         const Solver & solver = *solver_ptr;
         expect_closed(solver, 1e-12);

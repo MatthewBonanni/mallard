@@ -1,7 +1,10 @@
 {
+ "description": "(`restart`, `remap`) How a restart file of another gas converts to the case's gas: another mechanism, or finite-rate chemistry to and from a flamelet table. The same keys are the flags of [`mallard restart convert`](docs/guide/cli.md#mallard-restart-convert), which keeps them when `--restart` replaces `[initialize]`. Details: [species sets](docs/guide/thermochemistry.md#converting-between-species-sets), [finite-rate and FPV](docs/guide/flamelet.md#converting-between-finite-rate-and-fpv).",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#initializeconvert",
+ "form": "table",
  "set_in": [
   "tools/dev/catalog_inputs/2d/restart_convert.toml"
  ]

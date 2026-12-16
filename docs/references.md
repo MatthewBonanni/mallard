@@ -1,6 +1,6 @@
 # References
 
-The numerical methods Mallard implements and the reference data it is validated against, grouped by topic. Each entry says where Mallard uses it. Techniques with no entry here (the transmissive image faces, the mirror ghost cells of TENO-E stencils, the deterministic face-flux accumulation, the stencil-driven halo depth) are Mallard's own and are described in [Numerical methods](numerics/overview.md). The design notes ([distributed memory](design/mpi.md), [chemistry](design/chemistry.md)) cite their own sources for work not yet implemented.
+The numerical methods Mallard implements and the reference data it is validated against, grouped by topic. Each entry says where Mallard uses it. Techniques with no entry here (the transmissive image faces, the mirror ghost cells of TENO-E stencils, the deterministic face-flux accumulation, the stencil-driven halo depth) are Mallard's own and are described in the [theory manual](theory/index.md). The design notes ([distributed memory](design/mpi.md), [chemistry](design/chemistry.md)) cite their own sources for work not yet implemented.
 
 ## Reconstruction
 
@@ -22,10 +22,14 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: TENO-E, the `TENO` reconstruction of orders 3 to 6: large central and sector stencils, the density-based troubled-cell indicator, characteristic-wise selection with the adaptive cutoff (`src/numerics/teno.cpp`, `teno.h`).
 - <a id="tsoutsanis-2011"></a>P. Tsoutsanis, V. A. Titarev and D. Drikakis, WENO schemes on arbitrary mixed-element unstructured meshes in three space dimensions, *J. Comput. Phys.* 230, 1585–1601 (2011). [doi:10.1016/j.jcp.2010.11.023](https://doi.org/10.1016/j.jcp.2010.11.023)
   Used in: building the TENO-E central stencil from neighbor layers sorted by centroid distance.
+- <a id="tsoutsanis-2019"></a>P. Tsoutsanis, Stencil selection algorithms for WENO schemes on unstructured meshes, *J. Comput. Phys. X* 4, 100037 (2019). [doi:10.1016/j.jcpx.2019.100037](https://doi.org/10.1016/j.jcpx.2019.100037)
+  Used in: the comparison of fixed and cell-quality stencil selection with the Lebesgue bound ([design notes](design/lebesgue_stencils.md#related-work)).
+- <a id="ollivier-gooch-van-altena-2002"></a>C. Ollivier-Gooch and M. Van Altena, A high-order-accurate unstructured mesh finite-volume scheme for the advection–diffusion equation, *J. Comput. Phys.* 181, 729–752 (2002). [doi:10.1006/jcph.2002.7159](https://doi.org/10.1006/jcph.2002.7159)
+  Used in: the wall constraints of the TENO-E central fits at curved symmetry faces and walls (`curved_wall_constraints`, `TENO::init_wall_constraints`).
 - <a id="zhang-shu-2010"></a>X. Zhang and C.-W. Shu, On maximum-principle-satisfying high order schemes for scalar conservation laws, *J. Comput. Phys.* 229, 3091–3120 (2010). [doi:10.1016/j.jcp.2009.12.030](https://doi.org/10.1016/j.jcp.2009.12.030)
   Used in: the scaling limiter of `bound_preserving = true`, which scales troubled-cell polynomials toward the cell average to keep density and pressure within the neighbors' range.
 - <a id="hu-adams-shu-2013"></a>X. Y. Hu, N. A. Adams and C.-W. Shu, Positivity-preserving method for high-order conservative schemes solving compressible Euler equations, *J. Comput. Phys.* 242, 169–180 (2013). [doi:10.1016/j.jcp.2013.01.024](https://doi.org/10.1016/j.jcp.2013.01.024)
-  Used in: the positivity limiter of the convective fluxes with `bound_preserving = true`, which blends each face flux toward the Lax-Friedrichs flux of the cell averages where the update would leave a cell without positive density or pressure (`limit_flux_positivity`, `src/solver/solver_rhs.cpp`).
+  Used in: the positivity limiter of the convective fluxes (`[numerics] positivity_limiter`, on by default with `bound_preserving = true`), which blends each face flux toward the Lax-Friedrichs flux of the cell averages where the update would leave a cell without positive density or pressure (`limit_flux_positivity`, `src/solver/solver_convective_flux.cpp`).
 
 ## Riemann solvers
 
@@ -131,6 +135,24 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: the central (KEEP) flux of `convective_flux = "hybrid"` (`riemann::KEEP`).
 - <a id="jameson-2008"></a>A. Jameson, Formulation of kinetic energy preserving conservative schemes for gas dynamics and direct numerical simulation of one-dimensional viscous compressible flow in a shock tube using entropy and kinetic energy preserving schemes, *J. Sci. Comput.* 34, 188–208 (2008). [doi:10.1007/s10915-007-9172-6](https://doi.org/10.1007/s10915-007-9172-6)
   Used in: the condition on the momentum flux under which the central flux changes the kinetic energy only by the pressure work (tested in `test/les_test.cpp`).
+- <a id="tadmor-2003"></a>E. Tadmor, Entropy stability theory for difference approximations of nonlinear conservation laws and related time-dependent problems, *Acta Numer.* 12, 451–512 (2003). [doi:10.1017/S0962492902000156](https://doi.org/10.1017/S0962492902000156)
+  Used in: the entropy-conservation condition of the two-point flux $[\![\mathbf{v}]\!]\cdot\hat{\mathbf{F}} = [\![\rho u_n]\!]$ (`[numerics.hybrid] two_point = "ranocha"`, tested in `test/entropy_flux_test.cpp`).
+- <a id="shima-2021"></a>N. Shima, Y. Kuya, Y. Tamaki and S. Kawai, Preventing spurious pressure oscillations in split convective form discretization for compressible flows, *J. Comput. Phys.* 427, 110060 (2021). [doi:10.1016/j.jcp.2020.110060](https://doi.org/10.1016/j.jcp.2020.110060)
+
+- <a id="terashima-2025"></a>H. Terashima, N. Ly and M. Ihme, Approximately pressure-equilibrium-preserving scheme for fully conservative simulations of compressible multi-species and real-fluid interfacial flows, *J. Comput. Phys.* 524, 113701 (2025). [doi:10.1016/j.jcp.2024.113701](https://doi.org/10.1016/j.jcp.2024.113701)
+
+- <a id="ranocha-2020-ec"></a>H. Ranocha, Entropy conserving and kinetic energy preserving numerical methods for the Euler equations using summation-by-parts operators, in *Spectral and High Order Methods for Partial Differential Equations ICOSAHOM 2018*, Lect. Notes Comput. Sci. Eng. 134, 525–535 (2020). [doi:10.1007/978-3-030-39647-3_42](https://doi.org/10.1007/978-3-030-39647-3_42)
+  Used in: `[numerics.hybrid] two_point = "ranocha"` (`riemann::Ranocha`), an entropy-conservative, kinetic-energy- and pressure-equilibrium-preserving central flux.
+- <a id="ismail-roe-2009"></a>F. Ismail and P. L. Roe, Affordable, entropy-consistent Euler flux functions II: Entropy production at shocks, *J. Comput. Phys.* 228, 5410–5436 (2009). [doi:10.1016/j.jcp.2009.04.021](https://doi.org/10.1016/j.jcp.2009.04.021)
+  Used in: the series for the logarithmic mean near equal arguments (`riemann::inv_ln_mean`).
+- <a id="ranocha-2023"></a>H. Ranocha, M. Schlottke-Lakemper, J. Chan, A. M. Rueda-Ramírez, A. R. Winters, F. Hindenlang and G. J. Gassner, Efficient implementation of modern entropy stable and kinetic energy preserving discontinuous Galerkin methods for conservation laws, *ACM Trans. Math. Softw.* 49, 37 (2023). [doi:10.1145/3625559](https://doi.org/10.1145/3625559)
+  Used in: the form and threshold of the logarithmic mean's series (`riemann::inv_ln_mean`).
+- <a id="fjordholm-mishra-tadmor-2012"></a>U. S. Fjordholm, S. Mishra and E. Tadmor, Arbitrarily high-order accurate entropy stable essentially nonoscillatory schemes for systems of conservation laws, *SIAM J. Numer. Anal.* 50, 544–573 (2012). [doi:10.1137/110836961](https://doi.org/10.1137/110836961)
+  Used in: `[numerics.hybrid] dissipation = "entropy_stable"` (`riemann::EntropyStableDissipation`), dissipation of the reconstructed jump in scaled entropy variables with the sign of the cells' jump (TeCNO).
+- <a id="barth-1999"></a>T. J. Barth, Numerical methods for gasdynamic systems on unstructured meshes, in *An Introduction to Recent Developments in Theory and Numerics for Conservation Laws*, Lect. Notes Comput. Sci. Eng. 5, 195–285 (1999). [doi:10.1007/978-3-642-58535-7_5](https://doi.org/10.1007/978-3-642-58535-7_5)
+- <a id="gouasmi-2020"></a>A. Gouasmi, K. Duraisamy and S. M. Murman, Formulation of entropy-stable schemes for the multicomponent compressible Euler equations, *Comput. Methods Appl. Mech. Eng.* 363, 112912 (2020). [doi:10.1016/j.cma.2020.112912](https://doi.org/10.1016/j.cma.2020.112912)
+- <a id="chandrashekar-2013"></a>P. Chandrashekar, Kinetic energy preserving and entropy stable finite volume schemes for compressible Euler and Navier-Stokes equations, *Commun. Comput. Phys.* 14, 1252–1286 (2013). [doi:10.4208/cicp.170712.010313a](https://doi.org/10.4208/cicp.170712.010313a)
+  Used in: the scaling of the Euler eigenvectors with $\mathbf{R}\mathbf{T}\mathbf{R}^\mathsf{T} = \partial\mathbf{U}/\partial\mathbf{v}$ of the entropy-stable dissipation.
 - <a id="subbareddy-candler-2009"></a>P. K. Subbareddy and G. V. Candler, A fully discrete, kinetic energy consistent finite-volume scheme for compressible flows, *J. Comput. Phys.* 228, 1347–1364 (2009). [doi:10.1016/j.jcp.2008.10.026](https://doi.org/10.1016/j.jcp.2008.10.026)
   Used in: `[numerics.hybrid] central = "cell_averages"`, a kinetic-energy-consistent central flux on the cell values with upwind dissipation from the reconstructed states.
 - <a id="modesti-pirozzoli-2017"></a>D. Modesti and S. Pirozzoli, A low-dissipative solver for turbulent compressible flows on unstructured meshes, with OpenFOAM implementation, *Comput. Fluids* 152, 14–23 (2017). [doi:10.1016/j.compfluid.2017.04.012](https://doi.org/10.1016/j.compfluid.2017.04.012)
@@ -198,6 +220,8 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: the default `beta` and the vortex-outflow validation of `outlet_pressure` with `nscbc`.
 - <a id="moghadam-2011"></a>M. Esmaily Moghadam, Y. Bazilevs, T.-Y. Hsia, I. E. Vignon-Clementel and A. L. Marsden, A comparison of outlet boundary treatments for prevention of backflow divergence with relevance to blood flow simulations, *Comput. Mech.* 48, 277–291 (2011). [doi:10.1007/s00466-011-0599-0](https://doi.org/10.1007/s00466-011-0599-0)
   Used in: the backflow stabilization tried, and not adopted, for `outlet_pressure` with `nscbc` (docs/design/nscbc.md).
+- <a id="odier-2019"></a>N. Odier, M. Sanjosé, L. Gicquel, T. Poinsot, S. Moreau and F. Duchaine, A characteristic inlet boundary condition for compressible, turbulent, multispecies turbomachinery flows, *Comput. Fluids* 178, 41–55 (2019). [doi:10.1016/j.compfluid.2018.09.014](https://doi.org/10.1016/j.compfluid.2018.09.014)
+  Used in: the relaxation of the stagnation pressure of `inlet_stagnation` with `nscbc` (docs/design/nscbc.md).
 - <a id="bodony-2006"></a>D. J. Bodony, Analysis of sponge zones for computational fluid mechanics, *J. Comput. Phys.* 212, 681–702 (2006). [doi:10.1016/j.jcp.2005.07.014](https://doi.org/10.1016/j.jcp.2005.07.014)
   Used in: the sponge layers (`[[sponges]]`; `src/solver/solver_sponge.cpp`).
 - <a id="mani-2012"></a>A. Mani, Analysis and optimization of numerical sponge layers as a nonreflective boundary treatment, *J. Comput. Phys.* 231, 704–716 (2012). [doi:10.1016/j.jcp.2011.10.017](https://doi.org/10.1016/j.jcp.2011.10.017)
@@ -226,7 +250,7 @@ The numerical methods Mallard implements and the reference data it is validated 
 - <a id="keating-2004"></a>A. Keating, U. Piomelli, E. Balaras and H.-J. Kaltenbach, A priori and a posteriori tests of inflow conditions for large-eddy simulation, *Phys. Fluids* 16(12), 4696–4712 (2004). [doi:10.1063/1.1811672](https://doi.org/10.1063/1.1811672)
   Used in: the development length of synthetic inflow in a channel, against which the channel validation compares.
 - <a id="wu-2017"></a>X. Wu, Inflow turbulence generation methods, *Annu. Rev. Fluid Mech.* 49, 23–49 (2017). [doi:10.1146/annurev-fluid-010816-060322](https://doi.org/10.1146/annurev-fluid-010816-060322)
-  Used in: the comparison of inflow methods in [synthetic_inflow.md](design/synthetic_inflow.md).
+  Used in: the comparison of inflow methods in [synthetic_inflow.md](design/synthetic_inflow.md); precursor simulations, in [precursor inflow](theory/les.md#precursor-inflow) and [precursor_inflow.md](design/precursor_inflow.md).
 - <a id="comte-bellot-corrsin-1966"></a>G. Comte-Bellot and S. Corrsin, The use of a contraction to improve the isotropy of grid-generated turbulence, *J. Fluid Mech.* 25(4), 657–682 (1966). [doi:10.1017/S0022112066000338](https://doi.org/10.1017/S0022112066000338)
   Used in: the decay exponent of grid turbulence, against which the duct validation compares.
 - <a id="batchelor-townsend-1948"></a>G. K. Batchelor and A. A. Townsend, Decay of turbulence in the final period, *Proc. R. Soc. Lond. A* 194(1039), 527–543 (1948). [doi:10.1098/rspa.1948.0095](https://doi.org/10.1098/rspa.1948.0095)
@@ -237,7 +261,7 @@ The numerical methods Mallard implements and the reference data it is validated 
 - <a id="bailly-juve-1999"></a>C. Bailly and D. Juvé, A stochastic approach to compute subsonic noise using linearized Euler's equations, AIAA Paper 99-1872, 5th AIAA/CEAS Aeroacoustics Conference (1999). [doi:10.2514/6.1999-1872](https://doi.org/10.2514/6.1999-1872)
   Used in: the von Kármán-Pao spectrum of synthetic turbulence (`spectrum = "von_karman_pao"`) and its dissipation range.
 - <a id="pope-2000"></a>S. B. Pope, *Turbulent Flows*, Cambridge University Press (2000).
-  Used in: the integral length scale of synthetic turbulence (`length_scale`), from the energy spectrum (§6.5).
+  Used in: the integral length scale of synthetic turbulence (`length_scale`), from the energy spectrum (§6.5); the Langevin subgrid velocity of `subgrid_dispersion` (§12.3) and its constant C<sub>k</sub> = 0.094 (§13.4).
 
 ## Time integration and time step
 
@@ -260,7 +284,7 @@ The numerical methods Mallard implements and the reference data it is validated 
 - <a id="soderlind-wang-2006"></a>G. Söderlind and L. Wang, Adaptive time-stepping and computational stability, *J. Comput. Appl. Math.* 185, 225–243 (2006). [doi:10.1016/j.cam.2005.03.008](https://doi.org/10.1016/j.cam.2005.03.008)
   Used in: the step-ratio limiter `1 + atan(x - 1)` of the error controller.
 - <a id="ranocha-2020"></a>H. Ranocha, M. Sayyari, L. Dalcin, M. Parsani and D. I. Ketcheson, Relaxation Runge–Kutta methods: fully discrete explicit entropy-stable schemes for the compressible Euler and Navier–Stokes equations, *SIAM J. Sci. Comput.* 42, A612–A638 (2020). [doi:10.1137/19M1263480](https://doi.org/10.1137/19M1263480)
-  Not implemented yet: relaxation needs an entropy-stable spatial discretization (#288) to make the step entropy-conservative or -dissipative ([time step](numerics/overview.md#time-integrators)).
+  Not implemented yet: relaxation needs an entropy-stable spatial discretization (#288) to make the step entropy-conservative or -dissipative ([time integration](theory/time_integration.md#runge-kutta-methods)).
 - <a id="blazek-2015"></a>J. Blazek, *Computational Fluid Dynamics: Principles and Applications*, 3rd ed., Butterworth-Heinemann (2015). [doi:10.1016/C2013-0-19038-1](https://doi.org/10.1016/C2013-0-19038-1)
   Used in: the local time step from convective and viscous spectral radii (`Solver::calc_dt_cfl1`), and the characteristic far-field condition (`type = "farfield"`), which takes the outgoing Riemann invariant from the interior and the incoming one from the free stream.
 
@@ -312,6 +336,9 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: SRI falloff reactions.
 - <a id="hairer-wanner-1996"></a>E. Hairer and G. Wanner, *Solving Ordinary Differential Equations II: Stiff and Differential-Algebraic Problems*, 2nd ed., Springer (1996). [doi:10.1007/978-3-642-05221-7](https://doi.org/10.1007/978-3-642-05221-7)
   Used in: the RODAS Rosenbrock integrator of the chemistry source and `mallard reactor`.
+- <a id="shampine-reichelt-1997"></a>L. F. Shampine and M. W. Reichelt, The MATLAB ODE suite, *SIAM J. Sci. Comput.* 18, 1–22 (1997). [doi:10.1137/S1064827594276424](https://doi.org/10.1137/S1064827594276424)
+- <a id="hindmarsh-2005"></a>A. C. Hindmarsh, P. N. Brown, K. E. Grant, S. L. Lee, R. Serban, D. E. Shumaker and C. S. Woodward, SUNDIALS: Suite of nonlinear and differential/algebraic equation solvers, *ACM Trans. Math. Softw.* 31, 363–396 (2005). [doi:10.1145/1089014.1089020](https://doi.org/10.1145/1089014.1089020)
+  Used in (these two): the variable-order BDF integrator of the chemistry, `[chemistry] integrator = "bdf"` (its backward-difference form and step changes from Shampine and Reichelt; CVODE's Newton iteration, Jacobian reuse and failure handling; `src/chemistry/bdf.h`).
 - <a id="strang-1968"></a>G. Strang, On the construction and comparison of difference schemes, *SIAM J. Numer. Anal.* 5, 506–517 (1968). [doi:10.1137/0705041](https://doi.org/10.1137/0705041)
   Used in: the Strang splitting of chemistry around the flow step.
 - <a id="wu-ma-ihme-2019"></a>H. Wu, P. C. Ma and M. Ihme, Efficient time-stepping techniques for simulating turbulent reactive flows with stiff chemistry, *Comput. Phys. Commun.* 243, 81–96 (2019). [doi:10.1016/j.cpc.2019.04.016](https://doi.org/10.1016/j.cpc.2019.04.016)
@@ -325,6 +352,19 @@ The numerical methods Mallard implements and the reference data it is validated 
 - <a id="barlow-2001"></a>R. S. Barlow, A. N. Karpetis, J. H. Frank and J.-Y. Chen, Scalar profiles and NO formation in laminar opposed-flow partially premixed methane/air flames, *Combust. Flame* 127, 2102–2118 (2001). [doi:10.1016/S0010-2180(01)00313-3](https://doi.org/10.1016/S0010-2180%2801%2900313-3)
 - <a id="grosshandler-1993"></a>W. L. Grosshandler, RADCAL: a narrow-band model for radiation calculations in a combustion environment, NIST Technical Note 1402 (1993). [doi:10.6028/NIST.TN.1402](https://doi.org/10.6028/NIST.TN.1402)
   Used in (these two): the optically thin radiation model of the TNF workshop, `[radiation]` (the Planck-mean absorption coefficients of H2O, CO2, CO and CH4 fitted to RADCAL; `src/chemistry/radiation.h`).
+- <a id="pierce-moin-2004"></a>C. D. Pierce and P. Moin, Progress-variable approach for large-eddy simulation of non-premixed turbulent combustion, *J. Fluid Mech.* 504, 73–97 (2004). [doi:10.1017/S0022112004008213](https://doi.org/10.1017/S0022112004008213)
+- <a id="ihme-pitsch-2008"></a>M. Ihme and H. Pitsch, Prediction of extinction and reignition in nonpremixed turbulent flames using a flamelet/progress variable model. 1. A priori study and presumed PDF closure, *Combust. Flame* 155, 70–89 (2008). [doi:10.1016/j.combustflame.2008.04.001](https://doi.org/10.1016/j.combustflame.2008.04.001)
+  Used in (these two): the flamelet/progress variable model, `physics.gas = "flamelet"` with `fpv` tables (`src/physics/flamelet.h`).
+- <a id="gicquel-2000"></a>O. Gicquel, N. Darabiha and D. Thévenin, Laminar premixed hydrogen/air counterflow flame simulations using flame prolongation of ILDM with differential diffusion, *Proc. Combust. Inst.* 28, 1901–1908 (2000). [doi:10.1016/S0082-0784(00)80594-9](https://doi.org/10.1016/S0082-0784%2800%2980594-9)
+  Used in: `fpi` tables of premixed flames for the flamelet gas.
+- <a id="saghafian-2015"></a>A. Saghafian, V. E. Terrapon and H. Pitsch, An efficient flamelet-based combustion model for compressible flows, *Combust. Flame* 162, 652–667 (2015). [doi:10.1016/j.combustflame.2014.08.007](https://doi.org/10.1016/j.combustflame.2014.08.007)
+  Used in: the compressible thermodynamics of flamelet tables (`saghafian2015`): $\gamma$ linear in $T$ about the tabulated state, and $T$ from the internal energy in closed form.
+- <a id="pierce-moin-1998"></a>C. D. Pierce and P. Moin, A dynamic model for subgrid-scale variance and dissipation rate of a conserved scalar, *Phys. Fluids* 10, 3041–3044 (1998). [doi:10.1063/1.869832](https://doi.org/10.1063/1.869832)
+  Used in: the algebraic subgrid variance of the mixture fraction of the flamelet gas (`physics.variance = "algebraic"`).
+- <a id="kaul-2013"></a>C. M. Kaul, V. Raman, E. Knudsen, E. S. Richardson and J. H. Chen, Large eddy simulation of a lifted ethylene flame using a dynamic nonequilibrium model for subfilter scalar variance and dissipation rate, *Proc. Combust. Inst.* 34, 1289–1297 (2013). [doi:10.1016/j.proci.2012.06.079](https://doi.org/10.1016/j.proci.2012.06.079)
+  Used in: the transported second moment of the mixture fraction (`physics.variance = "transported"`).
+- <a id="ffcm2-2023"></a>Y. Zhang, W. Dong, L. A. Vandewalle, R. Xu, G. P. Smith and H. Wang, *Foundational Fuel Chemistry Model Version 2.0 (FFCM-2)*, https://web.stanford.edu/group/haiwanglab/FFCM2/ (2023).
+  Used in: `mechanisms/ffcm2.yaml` and `mechanisms/ffcm2_9999K.yaml`, the recommended C0-C4 mechanism.
 - <a id="franzelli-2012"></a>B. Franzelli, E. Riber, L. Y. M. Gicquel and T. Poinsot, Large Eddy Simulation of combustion instabilities in a lean partially premixed swirled flame, *Combust. Flame* 159, 621–637 (2012). [doi:10.1016/j.combustflame.2011.08.004](https://doi.org/10.1016/j.combustflame.2011.08.004)
   Used in: `mechanisms/ch4_bfer.yaml`, the two-step mechanism 2S-CH4-BFER (lean branch) of `examples/flame_vortex_quenching`.
 - <a id="kullback-1959"></a>S. Kullback, *Information Theory and Statistics*, Wiley (1959).
@@ -352,12 +392,45 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: the coefficient 1.615 of the `"saffman_lift"` force.
 - <a id="saffman-1965"></a>P. G. Saffman, The lift on a small sphere in a slow shear flow, *J. Fluid Mech.* 22, 385–400 (1965). [doi:10.1017/S0022112065000824](https://doi.org/10.1017/S0022112065000824)
   Used in: the `"saffman_lift"` force of solid particles.
+- <a id="boussinesq-1885"></a>J. Boussinesq, Sur la résistance qu'oppose un liquide indéfini en repos, sans pesanteur, au mouvement varié d'une sphère solide qu'il mouille sur toute sa surface, quand les vitesses restent bien continues et assez faibles pour que leurs carrés et produits soient négligeables, *C. R. Acad. Sci. Paris* 100, 935–937 (1885).
+- <a id="basset-1888"></a>A. B. Basset, *A Treatise on Hydrodynamics*, vol. 2, ch. 22, Deighton, Bell and Co., Cambridge (1888).
+  Used in (these two): the `"basset_history"` force of solid particles (`particles::Solid::history_integral`, `src/particles/particle_forces.h`).
+- <a id="beylkin-monzon-2010"></a>G. Beylkin and L. Monzón, Approximation by exponential sums revisited, *Appl. Comput. Harmon. Anal.* 28, 131–149 (2010). [doi:10.1016/j.acha.2009.08.011](https://doi.org/10.1016/j.acha.2009.08.011)
+  Used in: the sum of exponentials that approximates the Basset kernel $1/\sqrt{t}$ (`particles::basset_exponentials`), from the trapezoidal rule on its integral representation.
+- <a id="van-hinsberg-2011"></a>M. A. T. van Hinsberg, J. H. M. ten Thije Boonkkamp and H. J. H. Clercx, An efficient, second order method for the approximation of the Basset history force, *J. Comput. Phys.* 230, 1465–1478 (2011). [doi:10.1016/j.jcp.2010.11.014](https://doi.org/10.1016/j.jcp.2010.11.014)
+  Used in: the history force's tail as exponentials advanced recursively in time, which Mallard extends down to the step (its rates and the slip linear over each step: [numerics](numerics/particles.md#integration-in-time)).
+- <a id="mei-adrian-1992"></a>R. Mei and R. J. Adrian, Flow past a sphere with an oscillation in the free-stream velocity and unsteady drag at finite Reynolds number, *J. Fluid Mech.* 237, 323–341 (1992). [doi:10.1017/S0022112092003434](https://doi.org/10.1017/S0022112092003434)
+  Used in: the range of the Basset kernel, whose memory decays faster at finite $Re_p$.
+- <a id="talbot-1980"></a>L. Talbot, R. K. Cheng, R. W. Schefer and D. R. Willis, Thermophoresis of particles in a heated boundary layer, *J. Fluid Mech.* 101, 737–758 (1980). [doi:10.1017/S0022112080001905](https://doi.org/10.1017/S0022112080001905)
+  Used in: the `"thermophoresis"` force of solid particles (`src/particles/particle_forces.h`).
 - <a id="ranz-marshall-1952"></a>W. E. Ranz and W. R. Marshall, Evaporation from drops, *Chem. Eng. Prog.* 48, 141–146 and 173–180 (1952).
-  Used in: the Nusselt number of the heat transfer of solid particles (`specific_heat` in `[particles]`), and the Sherwood and Nusselt numbers of evaporating droplets.
+  Used in: the Nusselt number of the heat transfer of solid particles (`specific_heat` in `[particles]`), and the Sherwood and Nusselt numbers of evaporating droplets; their suspended water droplet is the experiment of the [single-droplet evaporation tutorial](tutorials/droplet_evaporation.md).
+- <a id="yu-zhang-2021"></a>Z. Yu and H. Zhang, Reaction front development from ignition spots in n-heptane/air mixtures: low-temperature chemistry effects induced by ultrafine water droplet evaporation, arXiv:2104.00823 (2021). [arXiv:2104.00823](https://arxiv.org/abs/2104.00823)
+  Used in: Ranz & Marshall's water-droplet measurements, replotted in its Fig. A2, read for the [single-droplet evaporation tutorial](tutorials/droplet_evaporation.md).
+- <a id="huang-zhao-xu-li-zhang-2021"></a>Z. Huang, M. Zhao, Y. Xu, G. Li and H. Zhang, Eulerian-Lagrangian modelling of detonative combustion in two-phase gas-droplet mixtures with OpenFOAM: validations and verifications, arXiv:2009.09596 (2021). [arXiv:2009.09596](https://arxiv.org/abs/2009.09596)
+  Used in: Ranz & Marshall's water-droplet measurements, replotted in its Fig. 11, read for the [single-droplet evaporation tutorial](tutorials/droplet_evaporation.md).
 - <a id="abramzon-sirignano-1989"></a>B. Abramzon and W. A. Sirignano, Droplet vaporization model for spray combustion calculations, *Int. J. Heat Mass Transfer* 32, 1605–1618 (1989). [doi:10.1016/0017-9310(89)90043-4](https://doi.org/10.1016/0017-9310(89)90043-4)
   Used in: `evaporation = "abramzon_sirignano"` of droplets: the film correction F(B), the heat transfer number B_T and the 1/3 rule (`src/particles/particle_evaporation.h`).
 - <a id="spalding-1953"></a>D. B. Spalding, The combustion of liquid fuels, *Proc. Combust. Inst.* 4, 847–864 (1953). [doi:10.1016/S0082-0784(53)80110-4](https://doi.org/10.1016/S0082-0784(53)80110-4)
   Used in: the mass transfer number B_M and the d^2 law of `evaporation = "d2_law"`.
+- <a id="adachi-1997"></a>M. Adachi, V. G. McDonell, D. Tanaka, J. Senda and H. Fujimoto, Characterization of fuel vapor concentration inside a flash boiling spray, SAE Technical Paper 970871 (1997). [doi:10.4271/970871](https://doi.org/10.4271/970871)
+  Used in: `flash_boiling = "adachi"` of droplets: the coefficient of the heat transfer from a superheated liquid to the bubbles inside it, $h(\Delta T)$ in three power laws of the superheat (`particles::flash_coefficient`, `src/particles/particle_evaporation.h`).
+- <a id="zuo-2000"></a>B. Zuo, A. M. Gomes and C. J. Rutland, Modelling superheated fuel sprays and vaporization, *Int. J. Engine Res.* 1, 321–336 (2000). [doi:10.1243/1468087001545218](https://doi.org/10.1243/1468087001545218)
+  Used in: the flash-boiling droplet whose evaporation adds the flash rate $\pi d^2 h(\Delta T)\,\Delta T / L$ to the surface evaporation of a boiling droplet, at the boiling temperature of the gas pressure.
+- <a id="orourke-amsden-1987"></a>P. J. O'Rourke and A. A. Amsden, The TAB method for numerical calculation of spray droplet breakup, SAE Technical Paper 872089 (1987). [doi:10.4271/872089](https://doi.org/10.4271/872089)
+  Used in: `model = "tab"` of `[particles.breakup]`: the Taylor analogy of the droplet's distortion, its constants, and the Sauter radius of the children (`src/particles/particle_breakup.h`).
+- <a id="reitz-1987"></a>R. D. Reitz, Modeling atomization processes in high-pressure vaporizing sprays, *Atomisation Spray Technol.* 3, 309–337 (1987).
+  Used in: `model = "kh_rt"` of `[particles.breakup]`: the wavelength and growth rate of the fastest Kelvin-Helmholtz wave and the stripping toward `B0` times the wavelength (`src/particles/particle_breakup.h`).
+- <a id="beale-reitz-1999"></a>J. C. Beale and R. D. Reitz, Modeling spray atomization with the Kelvin-Helmholtz/Rayleigh-Taylor hybrid model, *Atomization Sprays* 9, 623–650 (1999). [doi:10.1615/AtomizSpr.v9.i6.40](https://doi.org/10.1615/AtomizSpr.v9.i6.40)
+  Used in: `model = "kh_rt"` of `[particles.breakup]`: the Rayleigh-Taylor breakup of decelerating droplets and the constants `B1`, `C_RT`, and `C_tau` (`src/particles/particle_breakup.h`).
+- <a id="kawano-2004"></a>D. Kawano, Y. Goto, M. Odaka and J. Senda, Modeling atomization and vaporization processes of flash-boiling spray, SAE Technical Paper 2004-01-0534 (2004). [doi:10.4271/2004-01-0534](https://doi.org/10.4271/2004-01-0534)
+  Used in: `flash = "senda"` of `[particles.breakup]`: the critical void fraction 0.55 (`void_fraction`) at which a flashing droplet bursts and the diameter of its fragments, the spacing of its bubbles (`src/particles/particle_breakup.h`).
+- <a id="senda-1994"></a>J. Senda, Y. Hojyo and H. Fujimoto, Modeling of atomization process in flash boiling spray, SAE Technical Paper 941925 (1994). [doi:10.4271/941925](https://doi.org/10.4271/941925)
+  Used in: `flash = "senda"` of `[particles.breakup]`: the number of bubbles per volume of a superheated liquid, $5.757\times10^{12} \exp(-5.279/\Delta T)$ per m³ (`src/particles/particle_breakup.h`).
+- <a id="saha-2023"></a>A. Saha, A. Y. Deshmukh, T. Grenga and H. Pitsch, Physics-based reduced-order modeling of flash-boiling sprays in the context of internal combustion engines, arXiv:2307.03722 (2023). [doi:10.48550/arXiv.2307.03722](https://doi.org/10.48550/arXiv.2307.03722)
+  Used in: `flash = "senda"` of `[particles.breakup]`: the inertial growth of the bubbles, $\dot R = (2/3\,(p_{sat} - p)/\rho_l)^{1/2}$, to the critical void fraction (`src/particles/particle_breakup.h`).
+- <a id="bell-2014"></a>I. H. Bell, J. Wronski, S. Quoilin and V. Lemort, Pure and pseudo-pure fluid thermophysical property evaluation and the open-source thermophysical property library CoolProp, *Ind. Eng. Chem. Res.* 53, 2498–2508 (2014). [doi:10.1021/ie4033999](https://doi.org/10.1021/ie4033999)
+  Used in: the tables of the named liquids of droplets (`fluid` in `[particles.liquid]`, `src/particles/liquid_coolprop.cpp`), from CoolProp's equations of state and transport and surface tension correlations, whose sources the [guide's table](guide/particles.md#named-liquids) lists.
 - <a id="miller-harstad-bellan-1998"></a>R. S. Miller, K. Harstad and J. Bellan, Evaluation of equilibrium and non-equilibrium evaporation models for many-droplet gas-liquid flow simulations, *Int. J. Multiphase Flow* 24, 1025–1055 (1998). [doi:10.1016/S0301-9322(98)00028-7](https://doi.org/10.1016/S0301-9322(98)00028-7)
   Used in: the comparison of the equilibrium d^2 law and Abramzon-Sirignano models behind the droplets' default.
 - <a id="capecelatro-desjardins-2013"></a>J. Capecelatro and O. Desjardins, An Euler–Lagrange strategy for simulating particle-laden flows, *J. Comput. Phys.* 238, 1–31 (2013). [doi:10.1016/j.jcp.2012.12.015](https://doi.org/10.1016/j.jcp.2012.12.015)
@@ -366,6 +439,12 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: the size distributions of `[[particles.injectors]]` (Rosin-Rammler, log-normal, Nukiyama-Tanasawa) and their mean diameters.
 - <a id="steele-2014"></a>G. L. Steele, D. Lea and C. H. Flood, Fast splittable pseudorandom number generators, *Proc. 2014 ACM Int. Conf. on Object Oriented Programming Systems Languages & Applications (OOPSLA)*, 453–472 (2014). [doi:10.1145/2660193.2660195](https://doi.org/10.1145/2660193.2660195)
   Used in: the counter-based random numbers of `[[particles.injectors]]` (SplitMix64's finalizer, `particles::Random` in `src/particles/particle_injection.h`).
+- <a id="taylor-1922"></a>G. I. Taylor, Diffusion by continuous movements, *Proc. London Math. Soc.* s2-20, 196–212 (1922). [doi:10.1112/plms/s2-20.1.196](https://doi.org/10.1112/plms/s2-20.1.196)
+  Used in: the long-time diffusivity σ² T of the subgrid velocity of `subgrid_dispersion`, set to the LES's ν<sub>t</sub> / Sc<sub>t</sub>.
+- <a id="gillespie-1996"></a>D. T. Gillespie, Exact numerical simulation of the Ornstein-Uhlenbeck process and its integral, *Phys. Rev. E* 54, 2084–2091 (1996). [doi:10.1103/PhysRevE.54.2084](https://doi.org/10.1103/PhysRevE.54.2084)
+  Used in: the exact joint sampling over a step of the subgrid velocity and displacement of `subgrid_dispersion` (`src/particles/particle_dispersion.h`).
+- <a id="thomson-1987"></a>D. J. Thomson, Criteria for the selection of stochastic models of particle trajectories in turbulent flows, *J. Fluid Mech.* 180, 529–556 (1987). [doi:10.1017/S0022112087001940](https://doi.org/10.1017/S0022112087001940)
+  Used in: the well-mixed condition, whose drift for inhomogeneous turbulence `subgrid_dispersion` leaves out.
 - <a id="maxey-1987"></a>M. R. Maxey, The gravitational settling of aerosol particles in homogeneous turbulence and random flow fields, *J. Fluid Mech.* 174, 441–465 (1987). [doi:10.1017/S0022112087000193](https://doi.org/10.1017/S0022112087000193)
 - <a id="ferry-balachandar-2001"></a>J. Ferry and S. Balachandar, A fast Eulerian method for disperse two-phase flow, *Int. J. Multiphase Flow* 27, 1199–1226 (2001). [doi:10.1016/S0301-9322(00)00069-0](https://doi.org/10.1016/S0301-9322%2800%2900069-0)
   Used in (these two): the expansion of a small particle's velocity in its relaxation time, whose first term is the equilibrium velocity toward which particles faster than the step relax.
@@ -374,9 +453,11 @@ The numerical methods Mallard implements and the reference data it is validated 
 - <a id="balachandar-eaton-2010"></a>S. Balachandar and J. K. Eaton, Turbulent dispersed multiphase flow, *Annu. Rev. Fluid Mech.* 42, 111–133 (2010). [doi:10.1146/annurev.fluid.010908.165243](https://doi.org/10.1146/annurev.fluid.010908.165243)
   Used in (these three): the regimes of particle-laden flow (one-way coupling of dilute suspensions, Stokes numbers) in the [theory manual](theory/particles.md) and the [user guide](guide/particles.md#which-particles).
 - <a id="crowe-2011"></a>C. T. Crowe, J. D. Schwarzkopf, M. Sommerfeld and Y. Tsuji, *Multiphase Flows with Droplets and Particles*, 2nd ed., CRC Press (2011). [doi:10.1201/b11103](https://doi.org/10.1201/b11103)
-  Used in: the forces on a particle that Mallard leaves out, and their magnitudes.
+  Used in: the magnitudes of the forces on a particle, among them those Mallard leaves out, and the motion of a sphere with the Basset force from rest, against which the tests check it.
 - <a id="haselbacher-2007"></a>A. Haselbacher, F. M. Najjar and J. P. Ferry, An efficient and robust particle-localization algorithm for unstructured grids, *J. Comput. Phys.* 225, 2198–2213 (2007). [doi:10.1016/j.jcp.2007.03.018](https://doi.org/10.1016/j.jcp.2007.03.018)
   Used in: the location of particles by walking across faces (`Walker`, `src/particles/particles.h`).
+- <a id="ireland-2016"></a>P. J. Ireland, A. D. Bragg and L. R. Collins, The effect of Reynolds number on inertial particle dynamics in isotropic turbulence. Part 1. Simulations without gravitational effects, *J. Fluid Mech.* 796, 617–658 (2016). [doi:10.1017/jfm.2016.238](https://doi.org/10.1017/jfm.2016.238)
+  Used in: `examples/particle_clustering` and its `particle_clustering.py` (the exponent c1 of the particles' radial distribution function against the Stokes number, `examples/particle_clustering/reference/ireland2016_c1.csv`, read from figure 22(b)).
 
 ## Derived output fields
 
@@ -414,6 +495,10 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: the integrated autocorrelation time with the automatic window M >= 5 tau (`src/solver/statistical_convergence.h`).
 - <a id="abramowitz-stegun-1964"></a>M. Abramowitz and I. A. Stegun, *Handbook of Mathematical Functions*, National Bureau of Standards (1964), 26.7.3–4.
   Used in: Student's t distribution for integer degrees of freedom (`src/solver/statistical_convergence.cpp`).
+- <a id="mckay-1979"></a>M. D. McKay, R. J. Beckman and W. J. Conover, A comparison of three methods for selecting values of input variables in the analysis of output from a computer code, *Technometrics* 21, 239–245 (1979). [doi:10.1080/00401706.1979.10489755](https://doi.org/10.1080/00401706.1979.10489755)
+  Used in: Latin-hypercube designs of campaigns (`tools/mallard/campaign/spec.py`).
+- <a id="joe-kuo-2008"></a>S. Joe and F. Y. Kuo, Constructing Sobol sequences with better two-dimensional projections, *SIAM J. Sci. Comput.* 30, 2635–2654 (2008). [doi:10.1137/070709359](https://doi.org/10.1137/070709359)
+  Used in: the direction numbers of campaigns' Sobol designs (`tools/mallard/campaign/sobol.py`).
 
 ## Validation cases and reference data
 
@@ -445,6 +530,8 @@ The numerical methods Mallard implements and the reference data it is validated 
 - <a id="daru-tenaud-2009"></a>V. Daru and C. Tenaud, Numerical simulation of the viscous shock tube problem by using a high resolution monotonicity-preserving scheme, *Comput. Fluids* 38, 664–676 (2009). [doi:10.1016/j.compfluid.2008.06.008](https://doi.org/10.1016/j.compfluid.2008.06.008)
 - <a id="zhou-xu-liu-2018"></a>G. Zhou, K. Xu and F. Liu, Grid-converged solution and analysis of the unsteady viscous flow in a two-dimensional shock tube, *Phys. Fluids* 30, 016102 (2018). [doi:10.1063/1.4998300](https://doi.org/10.1063/1.4998300)
   Used in: `examples/viscous_shock_tube` and the reference wall density of `examples/viscous_shock_tube/plot_viscous_shock_tube.py`.
+- <a id="williamson-1988"></a>C. H. K. Williamson, Defining a universal and continuous Strouhal–Reynolds number relationship for the laminar vortex shedding of a circular cylinder, *Phys. Fluids* 31, 2742–2744 (1988). [doi:10.1063/1.866978](https://doi.org/10.1063/1.866978)
+  Used in: the Strouhal number against the Reynolds number of the campaigns tutorial (`tutorials/campaign/plot_campaign.py`).
 - <a id="williamson-1996"></a>C. H. K. Williamson, Vortex dynamics in the cylinder wake, *Annu. Rev. Fluid Mech.* 28, 477–539 (1996). [doi:10.1146/annurev.fl.28.010196.002401](https://doi.org/10.1146/annurev.fl.28.010196.002401)
 - <a id="liu-zheng-sung-1998"></a>C. Liu, X. Zheng and C. H. Sung, Preconditioned multigrid methods for unsteady incompressible flows, *J. Comput. Phys.* 139, 35–57 (1998). [doi:10.1006/jcph.1997.5859](https://doi.org/10.1006/jcph.1997.5859)
 - <a id="park-kwon-choi-1998"></a>J. Park, K. Kwon and H. Choi, Numerical solutions of flow past a circular cylinder at Reynolds numbers up to 160, *KSME Int. J.* 12, 1200–1205 (1998). [doi:10.1007/BF02942594](https://doi.org/10.1007/BF02942594)
@@ -472,6 +559,8 @@ The numerical methods Mallard implements and the reference data it is validated 
 - <a id="subramaniam-2019"></a>A. Subramaniam, M. L. Wong and S. K. Lele, A high-order weighted compact high resolution scheme with boundary closures for compressible turbulent flows with shocks, *J. Comput. Phys.* 397, 108822 (2019). [doi:10.1016/j.jcp.2019.07.021](https://doi.org/10.1016/j.jcp.2019.07.021)
 - <a id="samtaney-2001"></a>R. Samtaney, D. I. Pullin and B. Kosović, Direct numerical simulation of decaying compressible turbulence and shocklet statistics, *Phys. Fluids* 13, 1415–1430 (2001). [doi:10.1063/1.1355682](https://doi.org/10.1063/1.1355682)
   Used in: `examples/isotropic_turbulence` and `examples/isotropic_turbulence/plot_isotropic_turbulence.py`: the decaying isotropic turbulence case of Johnsen et al. and their filtered 256³ reference (read from the same figure in Lele's report), the filtered 512³ DNS and spectra of Subramaniam et al. (whose appendix F gives the post-processing of both references), and the regime of Samtaney et al.; also `viscosity_model = "power_law"`.
+- <a id="reveillon-vervisch-2005"></a>J. Réveillon and L. Vervisch, Analysis of weakly turbulent dilute-spray flames and spray combustion regimes, *J. Fluid Mech.* 537, 317–347 (2005). [doi:10.1017/S0022112005005227](https://doi.org/10.1017/S0022112005005227)
+  Used in: droplet statistics on the mixture fraction, `[[statistics.conditional]]` with `particles = true` (`src/solver/conditional_statistics.cpp`).
 - <a id="ruetsch-1995"></a>G. R. Ruetsch, L. Vervisch and A. Liñán, Effects of heat release on triple flames, *Phys. Fluids* 7, 1447–1454 (1995). [doi:10.1063/1.868531](https://doi.org/10.1063/1.868531)
 - <a id="veynante-1994"></a>D. Veynante, L. Vervisch, T. Poinsot, A. Liñán and G. Ruetsch, Triple flame structure and diffusion flame stabilization, *Proceedings of the Summer Program 1994*, Center for Turbulence Research, Stanford University (1994). [oa.upm.es/1537](https://oa.upm.es/1537/)
   Used in (these two): `examples/triple_flame` and `examples/triple_flame/triple_flame_analysis.py` (the propagation speed U<sub>F</sub> / S<sub>L</sub> against the mixing thickness at the flame, D<sub>TF</sub>, and the weak-gradient limit √(ρ<sub>u</sub> / ρ<sub>b</sub>)).

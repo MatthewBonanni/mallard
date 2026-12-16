@@ -1,8 +1,10 @@
 {
+ "description": "Condition: a kexpr expression of `t`, `step`, `dt`, `wall` (seconds since the solver started) and the latest monitored values, `integrals_<column>`, `forces_<zone>_<column>`, `<probe>_<REDUCTION>_<variable>`, for probes of one point `<probe>_<variable>`, and the values of `[statistics.convergence]`, `convergence_<column>`, and reductions over a region, `<reduction>(<field>, \"<region>\")` (`integral`, `mean`, `favre`, `min`, `max`, `rms`), e.g. `max(T, \"domain\")`; true when not 0. Required",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#triggers",
  "required": true,
  "set_in": [
   "examples/forced_isotropic_turbulence/input.toml",

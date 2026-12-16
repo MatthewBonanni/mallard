@@ -18,8 +18,10 @@
 #include <regex>
 #include <sstream>
 #include <stdexcept>
+#include <tuple>
 
 #include "log.h"
+#include "run_control.h"
 
 namespace {
 
@@ -182,8 +184,71 @@ std::vector<Triggers::RegionReduction> Triggers::region_reductions(const Input &
 }
 
 const std::vector<std::string> & Triggers::built_in() {
-    static const std::vector<std::string> names = {"t", "step", "dt", "wall"};
+    static const std::vector<std::string> names = {"t",    "step",          "dt",
+                                                   "wall", "residuals_RHO", "residuals_MOMENTUM",
+                                                   "residuals_ENERGY"};
     return names;
+}
+
+std::vector<Triggers::Entry> Triggers::read(const Input & input) {
+    std::vector<Entry> out;
+    if (!contains_optional(input, "triggers")) return out;
+    const std::vector<Input> entries = find_value<std::vector<Input>>(input, "triggers");
+    for (size_t i = 0; i < entries.size(); i++) {
+        const Input & entry = entries[i];
+        const std::string where = "triggers[" + std::to_string(i) + "]";
+        Entry e;
+        e.input = entry;
+        e.where = where;
+        e.name = find_value_or<std::string>(entry, "name", "trigger_" + std::to_string(i));
+        if (!is_name(e.name)) {
+            throw InputError({.key = where + ".name",
+                              .line = line_of(entry, "name"),
+                              .message = "\"" + e.name + "\" is not a name of letters, digits and _",
+                              .fix = "Name the trigger with letters, digits and _ only, e.g. \"hot_spot\"",
+                              .docs = "docs/guide/running.md#triggers"});
+        }
+        for (const auto & other : out) {
+            if (other.name == e.name) {
+                throw InputError({.key = where + ".name",
+                                  .line = line_of(entry, "name"),
+                                  .message = "two triggers are named \"" + e.name + "\"",
+                                  .fix = "Give each trigger its own name",
+                                  .docs = "docs/guide/running.md#triggers"});
+            }
+        }
+        if (!entry.contains("when")) {
+            throw missing_key(entry, where + ".when", "Add when = \"...\": the condition, e.g. \"t > 0.5\"");
+        }
+        e.when = find_value<std::string>(entry, "when");
+        if (!entry.contains("do")) {
+            throw missing_key(entry, where + ".do", "Add do = \"stop\" (or \"checkpoint\", \"write <prefix>\", "
+                                                    "\"start statistics\", \"log <message>\", ..., or a list of them)");
+        }
+        if (entry.at("do").is_array()) {
+            e.actions = find_value<std::vector<std::string>>(entry, "do");
+        } else {
+            e.actions = {find_value<std::string>(entry, "do")};
+        }
+        if (e.actions.empty()) {
+            throw InputError({.key = where + ".do",
+                              .line = line_of(entry, "do"),
+                              .message = "the list of actions is empty",
+                              .valid = ACTIONS,
+                              .docs = "docs/guide/running.md#triggers"});
+        }
+        e.hold = static_cast<double>(find_real_or(entry, "for", dim::time, 0.0_r));
+        if (!(e.hold >= 0.0)) {
+            throw InputError({.key = where + ".for",
+                              .line = line_of(entry, "for"),
+                              .message = "the time the condition must hold is negative",
+                              .fix = "Give a duration of zero or more, e.g. for = 0.01",
+                              .docs = "docs/guide/running.md#triggers"});
+        }
+        e.repeat = find_value_or<bool>(entry, "repeat", false);
+        out.push_back(std::move(e));
+    }
+    return out;
 }
 
 void Triggers::init(const Input & input, const std::vector<std::string> & monitored,
@@ -242,31 +307,11 @@ void Triggers::init(const Input & input, const std::vector<std::string> & monito
         }
         return out + text.substr(at);
     };
-    const std::vector<Input> entries = find_value<std::vector<Input>>(input, "triggers");
-    for (size_t i = 0; i < entries.size(); i++) {
-        const Input & entry = entries[i];
-        const std::string where = "triggers[" + std::to_string(i) + "]";
-        const std::string name = find_value_or<std::string>(entry, "name", "trigger_" + std::to_string(i));
-        if (!is_name(name)) {
-            throw InputError({.key = where + ".name",
-                              .line = line_of(entry, "name"),
-                              .message = "\"" + name + "\" is not a name of letters, digits and _",
-                              .fix = "Name the trigger with letters, digits and _ only, e.g. \"hot_spot\"",
-                              .docs = "docs/guide/running.md#triggers"});
-        }
-        for (const auto & other : triggers) {
-            if (other.name == name) {
-                throw InputError({.key = where + ".name",
-                                  .line = line_of(entry, "name"),
-                                  .message = "two triggers are named \"" + name + "\"",
-                                  .fix = "Give each trigger its own name",
-                                  .docs = "docs/guide/running.md#triggers"});
-            }
-        }
-        if (!entry.contains("when")) {
-            throw missing_key(entry, where + ".when", "Add when = \"...\": the condition, e.g. \"t > 0.5\"");
-        }
-        const std::string when = find_value<std::string>(entry, "when");
+    for (const Entry & r : read(input)) {
+        const Input & entry = r.input;
+        const std::string & where = r.where;
+        const std::string & name = r.name;
+        const std::string & when = r.when;
         std::optional<kexpr::Program> condition;
         try {
             condition.emplace(where + ".when", resolve(when, entry, where + ".when"), names);
@@ -274,8 +319,8 @@ void Triggers::init(const Input & input, const std::vector<std::string> & monito
             Diagnostic d{.key = where + ".when",
                          .line = line_of(entry, "when"),
                          .message = e.what(),
-                         .fix = "Use t, step, dt, wall and the monitored values ([integrals], [[forces]] and the "
-                                "reductions of [[probes]]) named as the guide lists them",
+                         .fix = "Use t, step, dt, wall, the residuals (residuals_RHO, ...) and the monitored values "
+                                "([integrals], [[forces]] and the reductions of [[probes]]) named as the guide lists them",
                          .docs = "docs/guide/running.md#triggers"};
             const std::string what = e.what();
             const size_t at = what.find("unknown symbol '");
@@ -293,25 +338,8 @@ void Triggers::init(const Input & input, const std::vector<std::string> & monito
             }
             throw InputError(d);
         }
-        if (!entry.contains("do")) {
-            throw missing_key(entry, where + ".do", "Add do = \"stop\" (or \"checkpoint\", \"write <prefix>\", "
-                                                    "\"start statistics\", \"log <message>\", ..., or a list of them)");
-        }
-        std::vector<std::string> texts;
-        if (entry.at("do").is_array()) {
-            texts = find_value<std::vector<std::string>>(entry, "do");
-        } else {
-            texts = {find_value<std::string>(entry, "do")};
-        }
-        if (texts.empty()) {
-            throw InputError({.key = where + ".do",
-                              .line = line_of(entry, "do"),
-                              .message = "the list of actions is empty",
-                              .valid = ACTIONS,
-                              .docs = "docs/guide/running.md#triggers"});
-        }
         std::vector<Act> actions;
-        for (const auto & raw : texts) {
+        for (const auto & raw : r.actions) {
             const std::string text = trimmed(raw);
             Act act;
             if (text == "stop") {
@@ -387,20 +415,12 @@ void Triggers::init(const Input & input, const std::vector<std::string> & monito
             }
             actions.push_back(act);
         }
-        const double hold = static_cast<double>(find_real_or(entry, "for", dim::time, 0.0_r));
-        if (!(hold >= 0.0)) {
-            throw InputError({.key = where + ".for",
-                              .line = line_of(entry, "for"),
-                              .message = "the time the condition must hold is negative",
-                              .fix = "Give a duration of zero or more, e.g. for = 0.01",
-                              .docs = "docs/guide/running.md#triggers"});
-        }
         std::vector<double> times = time_comparisons(*condition).first;
         Trigger trigger{.name = name,
                         .when = when,
                         .actions = actions,
-                        .repeat = find_value_or<bool>(entry, "repeat", false),
-                        .hold = hold,
+                        .repeat = r.repeat,
+                        .hold = r.hold,
                         .condition = std::move(*condition),
                         .used = {},
                         .armed = true,
@@ -670,4 +690,73 @@ std::vector<std::pair<std::string, std::string>> Triggers::states() const {
         items.emplace_back(trigger.name, state);
     }
     return items;
+}
+
+void Triggers::read_limits(const Input & input) {
+    limit.n_steps = find_optional<uint64_t>(input, "run", "n_steps", "no step limit");
+    limit.t_stop = find_real_optional(input, "run", "t_stop", dim::time, "no simulated-time limit");
+    limit.t_wall_stop = find_real_optional(input, "run", "t_wall_stop", dim::time, "no wall-clock limit");
+    for (const auto & [key, value, none] :
+         {std::tuple{"n_steps", limit.n_steps ? rtype(*limit.n_steps) : 1.0_r, "step limit"},
+          {"t_stop", limit.t_stop.value_or(1.0_r), "simulated-time limit"},
+          {"t_wall_stop", limit.t_wall_stop.value_or(1.0_r), "wall-clock limit"}}) {
+        if (!(value > 0.0_r)) {
+            throw InputError({.key = std::string("run.") + key,
+                              .line = line_of(input.at("run"), key),
+                              .message = "must be positive",
+                              .fix = std::string("Leave ") + key + " out for no " + none +
+                                     " (before 0.12.0, 0 or a negative value meant that)"});
+        }
+    }
+}
+
+std::optional<Triggers::Stop> Triggers::reached(const uint64_t step, const rtype t, const bool wall_reached) const {
+    if (limit.n_steps && step >= *limit.n_steps) {
+        return Stop{"finished", "n_steps", "n_steps = " + logging::count(*limit.n_steps) + " reached"};
+    }
+    if (limit.t_stop && t >= t_stop_reached()) {
+        return Stop{"finished", "t_stop", "t_stop = " + logging::real(double(*limit.t_stop)) + " reached"};
+    }
+    if (wall_reached && limit.t_wall_stop) {
+        return Stop{"wall_time_limit", "", "t_wall_stop = " + logging::duration(double(*limit.t_wall_stop)) + " reached"};
+    }
+    return std::nullopt;
+}
+
+std::pair<bool, std::string> Triggers::set_limit(const std::string & key, const std::string & value, const bool apply) {
+    const auto rejected = [&](const std::string & why) { return std::make_pair(false, key + ": " + why); };
+    Limits next = limit;
+    std::string old;
+    if (key == "n_steps") {
+        uint64_t n = 0;
+        if (!run_control::parse_count(value, n)) return rejected("expected a non-negative integer (0: no step limit)");
+        old = limit.n_steps ? std::to_string(*limit.n_steps) : "none";
+        next.n_steps = n > 0 ? std::optional(n) : std::nullopt;
+    } else {
+        double x = 0.0;
+        if (!run_control::parse_time(value, x)) return rejected("expected a time in seconds or with a unit, e.g. 2h (0 or less: no limit)");
+        std::optional<rtype> & target = key == "t_stop" ? next.t_stop : next.t_wall_stop;
+        old = target ? logging::real(double(*target)) : "none";
+        target = x > 0.0 ? std::optional(static_cast<rtype>(x)) : std::nullopt;
+    }
+    const bool none = !next.n_steps && !next.t_stop && !next.t_wall_stop;
+    // Checked at the time it applies, as another setting may have added a limit by then
+    if (none && apply) return rejected("at least one of n_steps, t_stop and t_wall_stop must remain");
+    if (apply) limit = next;
+    return {true, key + " = " + value + " (was " + old + ")"};
+}
+
+std::string Triggers::stop_conditions() const {
+    std::string text;
+    if (limit.n_steps) text += "n_steps = " + std::to_string(*limit.n_steps);
+    if (limit.t_stop) text += (text.empty() ? "" : ", ") + std::string("t_stop = ") + logging::real(double(*limit.t_stop));
+    if (limit.t_wall_stop) {
+        text += (text.empty() ? "" : ", ") + std::string("t_wall_stop = ") + logging::real(double(*limit.t_wall_stop)) + " s";
+    }
+    for (const Trigger & trigger : triggers) {
+        const bool stops = std::any_of(trigger.actions.begin(), trigger.actions.end(),
+                                       [](const Act & a) { return a.action == Action::STOP; });
+        if (stops) text += (text.empty() ? "" : ", ") + std::string("trigger ") + trigger.name + " (" + trigger.when + ")";
+    }
+    return text;
 }

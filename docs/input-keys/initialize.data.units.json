@@ -1,6 +1,8 @@
 {
+ "description": "Units of columns, e.g. `{x = \"mm\"}` (default: the file's metadata, else SI)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#initializedata",
  "set_in": []
 }

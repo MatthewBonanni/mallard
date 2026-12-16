@@ -1,9 +1,11 @@
 {
  "default": "300.0",
+ "description": "Background temperature [K] (default 300)",
  "dimension": "temperature (K)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#radiation",
  "set_in": [],
  "type": "number"
 }

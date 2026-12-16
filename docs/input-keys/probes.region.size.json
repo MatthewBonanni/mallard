@@ -1,0 +1,15 @@
+{
+ "description": "Edge lengths [m] of a `box` or `rectangle`",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#regions",
+ "expression": {
+  "variables": [
+   "t"
+  ]
+ },
+ "set_in": [
+  "examples/hydrogen_slab/input.toml"
+ ]
+}

@@ -1,9 +1,11 @@
 {
+ "description": "Duration of a batch (time), at least 10 integrated autocorrelation times: adds the [confidence intervals](docs/guide/statistics.md#confidence-intervals) `CI_MEAN_<A>` and `CI_COV_<A>_<B>` by batch means",
  "dimension": "time (s)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#statistics",
  "set_in": [
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ],

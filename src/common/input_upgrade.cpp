@@ -189,6 +189,19 @@ auto & entries_of(V & node) {
     }
 }
 
+/** @brief Removes a key and keeps the order of the rest; toml11 before 4.4 has no ordered_map::erase. */
+template <typename Map>
+void erase_key(Map & entries, const std::string & key) {
+    if constexpr (requires { entries.pop_back(); }) {
+        const auto it = entries.find(key);
+        if (it == entries.end()) return;
+        std::rotate(it, std::next(it), entries.end());
+        entries.pop_back();
+    } else {
+        entries.erase(key);
+    }
+}
+
 template <typename V>
 void find_keys(V & node, const Path & path, size_t k, Concrete & at, std::vector<Concrete> & out) {
     if (!node.is_table() || !entries_of(node).contains(path[k].key)) return;
@@ -455,7 +468,7 @@ std::vector<Finding> transform(V & root, const Rules & table, const std::string 
                 }
                 entries_of(*new_parent)[to.back().first] = value;
             }
-            entries_of(*at(root, parent(key))).erase(key.back().first);
+            erase_key(entries_of(*at(root, parent(key))), key.back().first);
         }
     }
     findings.insert(findings.end(), option_findings.begin(), option_findings.end());
@@ -479,7 +492,7 @@ std::vector<Finding> transform(V & root, const Rules & table, const std::string 
                 element[rule.key] = V(names);
                 array.as_array().push_back(V(element));
             }
-            entries_of(*at(root, parent(key))).erase(key.back().first);
+            erase_key(entries_of(*at(root, parent(key))), key.back().first);
         }
     }
     return findings;
@@ -740,6 +753,20 @@ bool rewrite_one_array(std::vector<std::string> & lines, const ArrayRule & rule,
     }
     lines.insert(lines.begin() + static_cast<long>(*end), block.begin(), block.end());
     return true;
+}
+
+/** @brief Whether the input reconstructs with TENO: its [numerics.face_reconstruction] type, or else its preset's. */
+bool runs_teno(const Input & input) {
+    const auto string_at = [](const Input & table, const char * key, const std::string & fallback) {
+        return table.is_table() && table.contains(key) && table.at(key).is_string() ? table.at(key).as_string() : fallback;
+    };
+    const Input empty(Input::table_type{});
+    const Input & numerics = input.contains("numerics") ? input.at("numerics") : empty;
+    if (numerics.is_table() && numerics.contains("face_reconstruction")) {
+        return string_at(numerics.at("face_reconstruction"), "type", "FO") == "TENO";
+    }
+    const std::string preset = string_at(numerics, "preset", "high_order");
+    return preset == "high_order" || preset == "accurate";
 }
 
 // ---------------------------------------------------------------- uppercase particle quantity names
@@ -1098,6 +1125,21 @@ std::vector<std::string> notices(const std::string & text) {
             out.push_back("[[write_data]] \"" + prefix + "\" has no series: VTKHDF output writes the series file " + prefix +
                           ".vtkhdf over a file per snapshot by default; add series = false for each snapshot whole, " +
                           prefix + "_<n>.vtkhdf, indexed by " + prefix + ".vtkhdf.series");
+        }
+    }
+    if (input.contains("write_data") && input.at("write_data").is_array() && runs_teno(input)) {
+        for (const auto & entry : input.at("write_data").as_array()) {
+            if (!entry.is_table() || entry.contains("high_order") || entry.contains("region") || entry.contains("regions")) {
+                continue;
+            }
+            const std::string format =
+                entry.contains("format") && entry.at("format").is_string() ? entry.at("format").as_string() : "vtkhdf";
+            if (format != "vtkhdf" && format != "vtu") continue;
+            const std::string prefix =
+                entry.contains("prefix") && entry.at("prefix").is_string() ? entry.at("prefix").as_string() : "PREFIX";
+            out.push_back("[[write_data]] \"" + prefix + "\" has no high_order: since 0.11.0 a TENO run's whole-mesh "
+                          "snapshots also write the high-order view, " + prefix + "_high_order...; add high_order = false "
+                          "to write the cell values alone");
         }
     }
     if (has("numerics", "preset") && input.at("numerics").at("preset").is_string() &&

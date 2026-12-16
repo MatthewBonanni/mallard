@@ -4,11 +4,13 @@ import ctypes
 import fnmatch
 import json
 import os
+import re
 from dataclasses import dataclass
 
 import numpy as np
 
 from . import _lib
+from .vtu import _outline
 
 
 @dataclass(frozen=True)
@@ -80,7 +82,7 @@ class Geometry:
         return sums / counts[:, None]
 
     def triangles(self):
-        """A triangle fan of each 2D cell, of its outline for quadratic cells (corners and edge points in turn):
+        """A triangle fan of each 2D cell, of its outline for Lagrange cells of any order (corners and edge points in turn):
         `(triangles, cell)`, the `(n_triangles, 3)` point indices and the cell of each triangle, for
         matplotlib's `tripcolor(points[:, 0], points[:, 1], triangles, facecolors=values[cell])`. Raises
         `ValueError` for 3D cells."""
@@ -90,8 +92,8 @@ class Geometry:
         tris, cells = [], []
         for t, n in sorted(set(zip(self.types.tolist(), sizes.tolist()))):
             sel = np.nonzero((self.types == t) & (sizes == n))[0]
-            outline = self.connectivity[starts[sel, None] + np.array(_OUTLINE.get(t, range(n)))]
-            for k in range(1, n - 1):
+            outline = self.connectivity[starts[sel, None] + np.array(_outline(t, n))]
+            for k in range(1, outline.shape[1] - 1):
                 tris.append(outline[:, [0, k, k + 1]])
                 cells.append(sel)
         if not tris:
@@ -100,7 +102,6 @@ class Geometry:
 
 
 _VOLUME_TYPES = {10, 12, 13, 14, 27, 71, 72, 73}
-_OUTLINE = {69: [0, 3, 1, 4, 2, 5], 70: [0, 4, 1, 5, 2, 6, 3, 7]}
 
 
 class _Result:
@@ -231,6 +232,40 @@ class File:
                         result.array(op, n[1].value, np.int64), result.array(cp, n[2].value, np.int64),
                         result.array(tp, n[3].value, np.uint8))
 
+    def to_xarray(self, fields=None):
+        """The file as an [xarray](https://docs.xarray.dev) `Dataset`, one variable per field (`fields`, a list
+        of names, selects some): over `time` and `cell` (`point` for probe files), and `component` (`x`, `y`,
+        `z`) for vectors; a table's columns over `row`. Each variable has its field's `units` and `long_name`
+        as attributes, where the file records them; the coordinate `time` is the snapshots' times, in s, and
+        `step` their steps where the file records them. The values are `read_all`'s, without a copy. Needs
+        xarray: `uv pip install "mallard-python[xarray]"`. Raises `ValueError` for mesh files, which hold no
+        values, and for series whose snapshots differ in size."""
+        try:
+            import xarray as xr
+        except ImportError:
+            raise ImportError('File.to_xarray() needs xarray: uv pip install "mallard-python[xarray]"') from None
+        if self.kind == "mesh":
+            raise ValueError(f"{self.path} is a mesh file, which holds no values; read it with geometry()")
+        table = self.kind == "table"
+        coords = {}
+        if not table:
+            coords["time"] = ("time", self.times, {"units": "s", "long_name": "time"})
+            steps = [s.step for s in self.snapshots]
+            if None not in steps:
+                coords["step"] = ("time", np.array(steps, np.int64))
+        variables = {}
+        for name in self.fields if fields is None else fields:
+            field = self.fields[name]
+            dims = ("row",) if table else ("time", "point" if field.location == "point" else "cell")
+            if field.components > 1:
+                dims += ("component",)
+                coords["component"] = ("component", ["x", "y", "z"][:field.components])
+            attrs = {k: v for k, v in (("units", field.units), ("long_name", field.long_name)) if v}
+            variables[name] = xr.Variable(dims, self.read_all(name), attrs)
+        attrs = {k: getattr(self, k) for k in ("path", "format", "kind", "dim", "precision", "version")
+                 if getattr(self, k) is not None}
+        return xr.Dataset(variables, coords=coords, attrs=attrs)
+
     def __getitem__(self, field):
         """`f["RHO"]` is `f.read("RHO")`: the last snapshot."""
         return self.read(field)
@@ -287,15 +322,25 @@ def run_files(directory):
         lib.lib.mallard_array_free(array)
 
 
+HIGH_ORDER_VIEW = re.compile(r"_high_order(_\d+)?\.(vtkhdf|vtkhdf\.series|pvd|pvtu|vtu)$")
+
+
+def is_high_order_view(path, pattern="*"):
+    """Whether a file of a directory is a snapshot's high-order view (`PREFIX_high_order...`) that `pattern`
+    does not name: another view of the snapshots beside it, which listing a directory leaves out."""
+    return "high_order" not in pattern and HIGH_ORDER_VIEW.search(os.path.basename(path)) is not None
+
+
 def series(path, pattern="*"):
     """The snapshots of a series, as `(File, index)` pairs in time order (then step): of a series index or
     snapshot file, or of every series index and snapshot file in a directory (not its subdirectories) whose
-    name matches `pattern`, as `run_files` lists them, but files still being written. `file.read(field, index)`
-    reads one."""
+    name matches `pattern`, as `run_files` lists them, but files still being written and high-order views
+    (`PREFIX_high_order...`, unless `pattern` names them). `file.read(field, index)` reads one."""
     path = os.fspath(path)
     if os.path.isdir(path):
         paths = [p for p in run_files(path) if os.path.samefile(os.path.dirname(p), path)
-                 and fnmatch.fnmatch(os.path.basename(p), pattern) and not p.endswith(".partial")]
+                 and fnmatch.fnmatch(os.path.basename(p), pattern) and not p.endswith(".partial")
+                 and not is_high_order_view(p, pattern)]
     else:
         paths = [path]
     pairs = []

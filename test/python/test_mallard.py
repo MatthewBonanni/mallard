@@ -6,6 +6,7 @@ import gc
 import os
 import shutil
 import subprocess
+import sys
 import tarfile
 
 import numpy as np
@@ -78,6 +79,21 @@ def test_series_of_a_directory_is_every_snapshot_in_time_order(run):
     np.testing.assert_array_equal(f.read("RHO", i), mallard.open(run / "snapshots_vtkhdf_000001.vtkhdf")["RHO"])
 
 
+def test_pure_python_listing_reads_each_snapshot_of_a_series_index_once(run):
+    from mallard.vtu import read_vtu_cells, series
+    snaps = series(str(run), "snapshots_series*.vtkhdf")
+    assert [read_vtu_cells(s)[4]["TIME"] for s in snaps] == [s.t for s in mallard.open(run / "snapshots_series.vtkhdf").snapshots]
+
+
+def test_listing_a_directory_leaves_out_high_order_views():
+    from mallard.reader import is_high_order_view
+    for name in ["flow_high_order.vtkhdf", "flow_high_order.vtkhdf.series", "flow_high_order_000010.vtkhdf",
+                 "flow_high_order.pvd", "flow_high_order_000010.vtu", "flow_high_order_000010.pvtu"]:
+        assert is_high_order_view(name) and not is_high_order_view(name, "flow_high_order*")
+    for name in ["flow.vtkhdf", "flow_000010.vtu", "high_order.vtkhdf", "flow_high_order_000010.restart"]:
+        assert not is_high_order_view(name)
+
+
 def test_triangles_cover_each_cell_once(run):
     g = mallard.open(run / "snapshots_series.vtkhdf").geometry()
     triangles, cell = g.triangles()
@@ -87,6 +103,33 @@ def test_triangles_cover_each_cell_once(run):
     cell_area = np.bincount(cell, weights=area)
     corners = [g.points[g.connectivity[a:b]] for a, b in zip(g.offsets[:-1], g.offsets[1:])]
     np.testing.assert_allclose(cell_area, [np.ptp(c[:, 0]) * np.ptp(c[:, 1]) for c in corners], rtol=1e-12)
+
+
+def lagrange_nodes(vtk_type, p):
+    """The nodes of a straight-sided Lagrange triangle (unit right triangle) or quadrilateral (unit square) of order p,
+    in VTK's order: corners, edge nodes edge by edge (triangle 0-1, 1-2, 2-0; quadrilateral 0-1, 1-2, 3-2, 0-3), interior."""
+    t = np.arange(1, p) / p
+    if vtk_type == 69:
+        corners = [(0, 0), (1, 0), (0, 1)]
+        edges = [np.c_[t, 0 * t], np.c_[1 - t, t], np.c_[0 * t, 1 - t]]
+        interior = [(i / p, j / p) for j in range(1, p) for i in range(1, p - j)]
+    else:
+        corners = [(0, 0), (1, 0), (1, 1), (0, 1)]
+        edges = [np.c_[t, 0 * t], np.c_[1 + 0 * t, t], np.c_[t, 1 + 0 * t], np.c_[0 * t, t]]
+        interior = [(i / p, j / p) for j in range(1, p) for i in range(1, p)]
+    xy = np.vstack([corners, *edges, np.reshape(interior, (-1, 2))])
+    return np.c_[xy, np.zeros(len(xy))]
+
+
+@pytest.mark.parametrize("vtk_type, p, area", [(69, 2, 0.5), (69, 3, 0.5), (69, 4, 0.5), (70, 2, 1.0), (70, 3, 1.0)])
+def test_triangles_of_lagrange_cells_fan_their_outline(vtk_type, p, area):
+    points = lagrange_nodes(vtk_type, p)
+    g = mallard.reader.Geometry(points, np.array([0, len(points)]), np.arange(len(points)), np.array([vtk_type]))
+    triangles, cell = g.triangles()
+    q = points[triangles]
+    signed = 0.5 * np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])[:, 2]
+    assert np.all(cell == 0) and np.all(signed >= -1e-14)
+    np.testing.assert_allclose(signed.sum(), area, rtol=1e-12)
 
 
 def test_restart_files(run):
@@ -113,6 +156,57 @@ def test_mesh_files():
     g = f.geometry()
     assert f.kind == "mesh" and g.n_cells == f.mesh["cells"]
     assert np.all(g.points[:, 2] == 0) and g.offsets[-1] == g.connectivity.size
+
+
+def test_to_xarray_gives_each_field_its_dimensions_and_cf_attributes(run):
+    pytest.importorskip("xarray")
+    f = mallard.open(run / "snapshots_series.vtkhdf")
+    ds = f.to_xarray()
+    assert list(ds.data_vars) == list(f.fields)
+    assert ds["RHO"].dims == ("time", "cell") and ds["RHO"].attrs == {"units": "kg m-3", "long_name": "density"}
+    assert ds["U"].dims == ("time", "cell", "component") and list(ds["component"].values) == ["x", "y", "z"]
+    np.testing.assert_array_equal(ds["time"], f.times)
+    assert ds["time"].attrs["units"] == "s" and list(ds["step"].values) == [0, 1]
+    np.testing.assert_array_equal(ds["U"].isel(time=0), f.read("U", 0))
+    np.testing.assert_array_equal(ds["RHO"].sel(time=f.times[-1]), f.read("RHO"))
+    assert ds.attrs["kind"] == "snapshot" and list(f.to_xarray(["P"]).data_vars) == ["P"]
+
+
+def test_to_xarray_of_probes_tables_and_meshes(run):
+    pytest.importorskip("xarray")
+    probe = mallard.open(run / "snapshots_probe.h5")
+    assert probe.to_xarray()["RHO"].dims == ("time", "point")
+    table = mallard.open(run / "snapshots_probe.csv")
+    ds = table.to_xarray()
+    assert ds["RHO"].dims == ("row",) and "time" not in ds.coords
+    np.testing.assert_array_equal(ds["RHO"], table.read_all("RHO"))
+    with pytest.raises(ValueError, match="mesh file"):
+        mallard.open(os.path.join(FORMATS, "v0.8.0", "mesh.h5"), dim=2).to_xarray()
+
+
+def test_to_xarray_without_xarray_names_the_extra(run, monkeypatch):
+    monkeypatch.setitem(sys.modules, "xarray", None)
+    with pytest.raises(ImportError, match=r"mallard-python\[xarray\]"):
+        mallard.open(run / "snapshots_series.vtkhdf").to_xarray()
+
+
+def test_without_mallard_errors_name_the_wheels_and_pure_readers_still_work(monkeypatch):
+    from mallard import vtu
+    monkeypatch.delenv("MALLARD_LIBRARY", raising=False)
+    monkeypatch.delenv("MALLARD_EXECUTABLE", raising=False)
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr(mallard._lib, "_search_dirs", lambda: [])
+    mallard._lib.libraries.cache_clear()
+    try:
+        d = os.path.join(FORMATS, "v0.10.0")
+        with pytest.raises(RuntimeError, match="uv pip install mallard-python"):
+            mallard.open(os.path.join(d, "snapshots_series.vtkhdf"))
+        with pytest.raises(RuntimeError, match="uv pip install mallard-solver"):
+            mallard.info(os.path.join(d, "snapshots_series.vtkhdf"))
+        points = vtu.read_vtu_cells(os.path.join(d, "snapshots_vtu_000000.vtu"))[0]
+        assert points.shape[1] == 3 and len(points) > 0
+    finally:
+        mallard._lib.libraries.cache_clear()
 
 
 def test_reads_view_the_readers_memory(run):
@@ -211,6 +305,23 @@ def test_post_average(run, tmp_path):
                                output=tmp_path / "one", threads=2, cwd=run)
     assert [s["snapshot"]["step"] for s in one["snapshots"]] == [1]
     assert one["window"]["start"] == 0 and one["snapshots"][0]["weight"] == pytest.approx(one["window"]["end"])
+
+
+def test_post_signal(tmp_path):
+    t = 0.05 * np.arange(2000)
+    path = tmp_path / "probe.csv"
+    with open(path, "w") as f:
+        f.write("step,t,U_Y\n# units: 1,s,m s-1\n")
+        for i, ti in enumerate(t):
+            f.write(f"{i},{float(ti)!r},{float(0.4 * np.sin(2 * np.pi * 0.5 * ti))!r}\n")
+    report = mallard.post.signal(path, "U_Y", segment=20, strouhal="1,2")
+    assert report["schema"] == "mallard-signal" and report["units"] == "m s-1"
+    assert report["spectrum"]["peak"]["f"] == pytest.approx(0.5, abs=1e-3)
+    assert report["spectrum"]["peak"]["St"] == pytest.approx(0.25, abs=1e-3)
+    assert report["spectrum"]["units"]["psd"] == "m2 s-1"
+    with pytest.raises(mallard.CommandError) as error:
+        mallard.post.signal(path, "U_X")
+    assert error.value.returncode == 1 and "did you mean" in error.value.stderr
 
 
 def test_report(logged_run, tmp_path):

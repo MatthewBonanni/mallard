@@ -1,9 +1,11 @@
 {
  "default": "\"least_squares\"",
+ "description": "(`navier_stokes`) Face gradients of the viscous stress and heat flux: `least_squares` (default; the mean of the two cells' least-squares gradients, second order) or `reconstruction` (`TENO` of order 4 or more, no flamelet gases or curved faces; the viscous time-step limit is 2.05 times as strict): on faces between cells TENO finds smooth, the gradients of the two cells' central polynomials at each face quadrature point, averaged, plus the jump of their values over the distance of the cell centers by 4/3 (Nishikawa 2010), so order `order - 1`; cells whose stencils mirror cells across a wall take one-sided fits with the wall's velocity and isothermal temperature instead, which also give the wall faces' gradients; symmetry faces take the cell's polynomial; gas mixtures also take the temperature and mole fraction gradients of the species diffusion fluxes from the polynomials of `W` and the mass fractions (walls of mixtures keep `least_squares`); other faces keep `least_squares`; derived fields, statistics and resolution diagnostics take the same polynomials' gradients at the cell centroids (wall fits in wall cells, species polynomials for mixtures), and so do the LES models (`les.gradients`). See [Numerics: viscous gradients](docs/guide/numerics.md#viscous-gradients)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#numerics",
  "set_in": [],
  "type": "string",
  "values": [

@@ -86,10 +86,10 @@ model = "sigma"
 
 [les.combustion]
 model = "tfles"
-delta_L = 4.71e-4
-s_L = 0.2091
+delta_L = 5.87e-4
+s_L = 0.167
 T_unburnt = 288.0
-T_burnt = 1766.0
+T_burnt = 1772.0
 efficiency = "charlette"
 subgrid_velocity = "eddy_viscosity"
 

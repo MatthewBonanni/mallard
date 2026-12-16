@@ -1,0 +1,10 @@
+{
+ "description": "As in `[[particles.crossings]]`: a boundary zone (by name) or a surface of regions of shapes that does not move; its pieces count toward the 8 of `[[particles.crossings]]`. Required",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#particlesfluxes",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/solid_particles.toml"
+ ]
+}

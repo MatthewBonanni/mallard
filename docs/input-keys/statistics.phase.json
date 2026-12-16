@@ -1,8 +1,11 @@
 {
+ "description": "Per-cell means over the samples whose phase in a cycle falls in each of `bins` equal bins, output as `PHASE_<bin>_<field>`; the phase comes from a fixed `period` or from a probe's level crossings ([guide](docs/guide/statistics.md#phase-averages-statisticsphase)).",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#statisticsphase",
+ "form": "table",
  "set_in": [
   "tools/dev/catalog_inputs/2d/mesh_file.toml",
   "tools/dev/catalog_inputs/2d/statistics.toml"

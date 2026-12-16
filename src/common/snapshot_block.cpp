@@ -141,6 +141,7 @@ std::string Block::json() const {
     if (!reconstruction.method.empty()) {
         b.raw("reconstruction", reconstruction.json());
     }
+    if (!continuity.empty()) b.add("continuity", continuity);
     std::string list = "[";
     bool any_average = false, any_phase = false;
     for (const Field & f : fields) {
@@ -209,6 +210,7 @@ Block parse(std::string_view text) {
             for (const json::Value & m : fallback->array) b.reconstruction.fallback.push_back(m.string);
         }
     }
+    b.continuity = string(v, "continuity");
     if (const json::Value * fields = v.find("fields")) {
         for (const json::Value & f : fields->array) {
             Field field{string(f, "name"), string(f, "units"), string(f, "long_name"), string(f, "stored"), 0.0,

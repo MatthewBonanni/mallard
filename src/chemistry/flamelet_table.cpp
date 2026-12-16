@@ -36,11 +36,15 @@ namespace {
 
 enum class Bound { ANY, NON_NEGATIVE, POSITIVE, ABOVE_ONE, FRACTION };
 
+// A field's axes: the table's first `axes`, or all of them (ALL_AXES), or all but the last (BOUNDS_AXES, those
+// of the bounds of the last axis)
+constexpr uint32_t ALL_AXES = 0, BOUNDS_AXES = ~0u;
+
 struct Need {
     std::string name;
     const char * units;
     Bound bound;
-    uint32_t axes = 0;  // on the table's first `axes` axes; 0: on all of them
+    uint32_t axes = ALL_AXES;
 };
 
 struct AxisNeed {
@@ -55,23 +59,65 @@ struct Contract {
     const char * tag;
     std::vector<AxisNeed> axes;  // in order, each from 0, units "1"; empty: any
     std::vector<Need> fields;
+    std::vector<Need> optional = {};  // read and checked when present
+    bool heat_loss = false;           // takes the optional axis H_NORM before its last axis
 };
 
-const Contract & fpv_contract() {
-    static const Contract c{"fpv",
-                            {{"Z", "Z", "identity", "", true},
-                             {"SZ", "ZVAR", "normalized-variance", "Z", false},
-                             {"LAMBDA", "C", "bounds", "", true}},
-                            {{"C_MIN", "1", Bound::NON_NEGATIVE, 2},
-                             {"C_MAX", "1", Bound::NON_NEGATIVE, 2},
-                             {"OMEGA_C", "kg m-3 s-1", Bound::ANY},
-                             {"RHO0", "kg m-3", Bound::POSITIVE}}};
-    return c;
+const std::vector<AxisNeed> & progress_axes() {
+    static const std::vector<AxisNeed> a = {{"Z", "Z", "identity", "", true},
+                                            {"SZ", "ZVAR", "normalized-variance", "Z", false},
+                                            {"LAMBDA", "C", "bounds", "", true}};
+    return a;
+}
+
+const std::vector<Need> & progress_fields() {
+    static const std::vector<Need> f = {{"C_MIN", "1", Bound::NON_NEGATIVE, BOUNDS_AXES},
+                                        {"C_MAX", "1", Bound::NON_NEGATIVE, BOUNDS_AXES},
+                                        {"OMEGA_C", "kg m-3 s-1", Bound::ANY},
+                                        {"RHO0", "kg m-3", Bound::POSITIVE}};
+    return f;
 }
 
 const std::vector<const Contract *> & model_contracts() {
-    static const std::vector<const Contract *> m = {&fpv_contract()};
+    static const Contract fpv{"fpv", progress_axes(), progress_fields(), {}, true};
+    static const Contract fpi{"fpi",
+                              progress_axes(),
+                              progress_fields(),
+                              {{"SL", "m s-1", Bound::NON_NEGATIVE, 2}, {"DELTA_L", "m", Bound::POSITIVE, 2}},
+                              true};
+    static const std::vector<const Contract *> m = {&fpv, &fpi};
     return m;
+}
+
+// The heat-loss axis: the enthalpy between its bounds H_MIN and H_MAX on the axes before it
+const AxisNeed & heat_loss_axis() {
+    static const AxisNeed a = {"H_NORM", "H", "bounds", "", true};
+    return a;
+}
+
+const std::vector<Need> & heat_loss_fields() {
+    static const std::vector<Need> f = {{"H_MIN", "J kg-1", Bound::ANY, 2}, {"H_MAX", "J kg-1", Bound::ANY, 2}};
+    return f;
+}
+
+bool has_axis(const std::vector<Table::Axis> & axes, const std::string & name) {
+    return std::any_of(axes.begin(), axes.end(), [&](const Table::Axis & a) { return a.name == name; });
+}
+
+/** The axes with H_NORM before the last one. */
+std::vector<AxisNeed> with_heat_loss(const std::vector<AxisNeed> & axes) {
+    std::vector<AxisNeed> out;
+    out.reserve(axes.size() + 1);
+    for (size_t a = 0; a < axes.size(); a++) {
+        if (a + 1 == axes.size()) out.push_back(heat_loss_axis());
+        out.push_back(axes[a]);
+    }
+    return out;
+}
+
+/** The axes a model's map reads on a table: the model's, with H_NORM before the last if the table has it. */
+std::vector<AxisNeed> model_axes(const Contract & model, const std::vector<Table::Axis> & axes) {
+    return model.heat_loss && has_axis(axes, heat_loss_axis().name) ? with_heat_loss(model.axes) : model.axes;
 }
 
 const std::vector<const Contract *> & thermo_contracts() {
@@ -156,6 +202,11 @@ bool is_sha256(const std::string & s) {
 const std::vector<std::string> & transport_models() {
     static const std::vector<std::string> t = {"unity-lewis", "mixture-averaged", "multicomponent"};
     return t;
+}
+
+const std::vector<std::string> & premixed_flames() {
+    static const std::vector<std::string> f = {"free", "burner"};
+    return f;
 }
 #endif
 
@@ -292,12 +343,24 @@ void Table::check_contract() const {
     const std::string & where = m_where;
     const Contract & model = *supported(model_contracts(), "model", m_model, where);
     const Contract & thermo = *supported(thermo_contracts(), "thermodynamics", m_thermodynamics, where);
-    if (m_axes.size() != model.axes.size()) {
-        fail(where, "a table of model \"" + m_model + "\" has " + std::to_string(model.axes.size()) + " axes");
+    const std::vector<AxisNeed> model_axes_needed = model_axes(model, m_axes);
+    if (m_axes.size() != model_axes_needed.size()) {
+        auto names = [](const std::vector<AxisNeed> & axes) {
+            std::string s;
+            for (const AxisNeed & a : axes) s += (s.empty() ? "" : ", ") + std::string(a.name);
+            return s;
+        };
+        std::string expected = std::to_string(model.axes.size()) + " axes (" + names(model.axes) + ")";
+        if (model.heat_loss) {
+            const std::vector<AxisNeed> heated = with_heat_loss(model.axes);
+            expected += ", or with heat loss " + std::to_string(heated.size()) + " (" + names(heated) + ")";
+        }
+        fail(where, "a table of model \"" + m_model + "\" has " + expected + ", where this one has " +
+                        std::to_string(m_axes.size()));
     }
-    for (size_t a = 0; a < model.axes.size(); a++) {
+    for (size_t a = 0; a < model_axes_needed.size(); a++) {
         const Axis & axis = m_axes[a];
-        const AxisNeed & need = model.axes[a];
+        const AxisNeed & need = model_axes_needed[a];
         const double last = axis.nodes.back();
         if (axis.name != need.name || axis.units != "1" || axis.nodes.front() != 0.0 ||
             (need.to_one ? last != 1.0 : !(last > 0.0 && last <= 1.0))) {
@@ -312,11 +375,14 @@ void Table::check_contract() const {
         }
     }
     std::vector<Need> needs = model.fields;
+    if (heat_loss()) needs.insert(needs.end(), heat_loss_fields().begin(), heat_loss_fields().end());
     needs.insert(needs.end(), thermo.fields.begin(), thermo.fields.end());
     needs.insert(needs.end(), transport_fields().begin(), transport_fields().end());
     for (const auto & s : m_species) needs.push_back({"Y_" + s, "1", Bound::FRACTION});
-    for (const Need & need : optional_fields()) {
-        if (field(need.name) != nullptr) needs.push_back(need);
+    for (const std::vector<Need> * optional : {&optional_fields(), &model.optional}) {
+        for (const Need & need : *optional) {
+            if (field(need.name) != nullptr) needs.push_back(need);
+        }
     }
     for (const Need & need : needs) {
         const Field * f = field(need.name);
@@ -325,7 +391,9 @@ void Table::check_contract() const {
             fail(where, "the field \"" + need.name + "\" is in \"" + f->units + "\", where Mallard reads \"" + need.units + "\"");
         }
         std::vector<std::string> axes;
-        for (size_t a = 0; a < (need.axes == 0 ? m_axes.size() : need.axes); a++) axes.push_back(m_axes[a].name);
+        const size_t n_axes =
+            need.axes == ALL_AXES ? m_axes.size() : (need.axes == BOUNDS_AXES ? m_axes.size() - 1 : need.axes);
+        for (size_t a = 0; a < n_axes; a++) axes.push_back(m_axes[a].name);
         if (f->axes != axes) {
             fail(where, "the field \"" + need.name + "\" is on the axes (" + list(f->axes) + "), where Mallard reads it on (" +
                             list(axes) + ")");
@@ -401,6 +469,18 @@ struct Reader {
         if ((c != H5T_INTEGER && c != H5T_FLOAT) || H5Sget_simple_extent_npoints(space) != 1) missing(name, on);
         double v = 0.0;
         if (H5Aread(a, H5T_NATIVE_DOUBLE, &v) < 0) missing(name, on);
+        return v;
+    }
+
+    /** The numbers of a one-dimensional integer or floating-point attribute. */
+    std::vector<double> numbers(const hid_t object, const std::string & name, const std::string & on) const {
+        const Handle a = attribute(object, name, on);
+        const Handle type(H5Aget_type(a), H5Tclose, "H5Aget_type");
+        const Handle space(H5Aget_space(a), H5Sclose, "H5Aget_space");
+        const H5T_class_t c = H5Tget_class(type);
+        if ((c != H5T_INTEGER && c != H5T_FLOAT) || H5Sget_simple_extent_ndims(space) > 1) missing(name, on);
+        std::vector<double> v(points(space, "attribute \"" + name + "\" on " + on));
+        if (!v.empty() && H5Aread(a, H5T_NATIVE_DOUBLE, v.data()) < 0) missing(name, on);
         return v;
     }
 
@@ -491,7 +571,7 @@ std::vector<std::string> member_names(const hid_t group) {
 Table Table::read(const std::string & file) {
 #ifndef Mallard_HAS_HDF5
     throw InputError(file + ": tabulated chemistry reads tables from HDF5 files, and this build has no HDF5. Rebuild "
-                            "with -DMallard_ENABLE_HDF5=ON (add -DUSE_SYSTEM_HDF5=OFF to build the bundled HDF5). See "
+                            "with -DMallard_ENABLE_HDF5=ON (which builds HDF5 from source when none is installed). See "
                             "docs/design/table_format.md.");
 #else
     if (!std::ifstream(file, std::ios::binary)) throw cannot_read("table file", file);
@@ -521,6 +601,10 @@ Table Table::read(const std::string & file) {
                        "generator's input is in its /provenance/input)");
         }
         t.m_model = r.text(h5, "model", "/");
+        if (t.m_model == "fpv-h") {
+            fail(file, "its model \"fpv-h\" is the retired tag of heat-loss tables, which are \"fpv\" tables with the "
+                       "axis H_NORM: regenerate it with a generator that writes them so");
+        }
         t.m_thermodynamics = r.text(h5, "thermodynamics", "/");
         const Contract & model = *supported(model_contracts(), "model", t.m_model, file);
         const Contract & thermo = *supported(thermo_contracts(), "thermodynamics", t.m_thermodynamics, file);
@@ -571,7 +655,20 @@ Table Table::read(const std::string & file) {
             fail(file, "its attribute \"transport\" on /model_data is \"" + t.m_transport + "\", which is not a transport "
                        "model of the format (" + list(transport_models()) + ")");
         }
-        if (t.m_model == "fpv") {
+        if (t.m_model == "fpi") {
+            t.m_flame = r.text(model_data, "flame", "/model_data");
+            if (std::find(premixed_flames().begin(), premixed_flames().end(), t.m_flame) == premixed_flames().end()) {
+                fail(file, "its attribute \"flame\" on /model_data is \"" + t.m_flame + "\", which is not a premixed "
+                           "flame of the format (" + list(premixed_flames()) + ")");
+            }
+            const std::vector<double> limits = r.numbers(model_data, "flammability", "/model_data");
+            if (limits.size() != 2 || !(0.0 < limits[0] && limits[0] < limits[1] && limits[1] < 1.0)) {
+                fail(file, "its attribute \"flammability\" on /model_data is not two increasing mixture fractions in "
+                           "(0, 1)");
+            }
+            t.m_flammability = {limits[0], limits[1]};
+        }
+        if (t.m_model == "fpv" || t.m_model == "fpi") {
             const double Z_st = r.number(model_data, "stoichiometric_mixture_fraction", "/model_data");
             if (!(Z_st > 0.0 && Z_st < 1.0)) r.missing("stoichiometric_mixture_fraction", "/model_data");
             const Handle weights = r.group(model_data, "progress_variable", "/model_data/progress_variable");
@@ -604,9 +701,11 @@ Table Table::read(const std::string & file) {
         }
         const Handle provenance = r.group(h5, "provenance", "/provenance");
         const Handle generator = r.group(provenance, "generator", "/provenance/generator");
-        t.m_generator = r.text(generator, "name", "/provenance/generator") + " " +
-                        r.text(generator, "version", "/provenance/generator");
-        r.text(provenance, "created", "/provenance");
+        Provenance & p = t.m_provenance;
+        p.generator = r.text(generator, "name", "/provenance/generator");
+        p.generator_version = r.text(generator, "version", "/provenance/generator");
+        t.m_generator = p.generator + " " + p.generator_version;
+        p.created = r.text(provenance, "created", "/provenance");
         const Handle input = r.dataset(provenance, "input", "/provenance/input");
         if (r.strings(input, false, "dataset /provenance/input").size() != 1) r.missing("dataset /provenance/input");
         const Handle mechanism = r.group(provenance, "mechanism", "/provenance/mechanism");
@@ -614,13 +713,18 @@ Table Table::read(const std::string & file) {
         if (!is_sha256(sha)) {
             fail(file, "its attribute \"sha256\" on /provenance/mechanism is not 64 lowercase hexadecimal digits");
         }
-        t.m_mechanism = r.text(mechanism, "name", "/provenance/mechanism") + " sha256:" + sha;
+        p.mechanism = r.text(mechanism, "name", "/provenance/mechanism");
+        p.mechanism_sha256 = sha;
+        t.m_mechanism = p.mechanism + " sha256:" + sha;
         const Handle dependencies = r.group(provenance, "dependencies", "/provenance/dependencies");
-        for (const auto & name : Reader::attribute_names(dependencies)) r.text(dependencies, name, "/provenance/dependencies");
+        for (const auto & name : Reader::attribute_names(dependencies)) {
+            p.dependencies.emplace_back(name, r.text(dependencies, name, "/provenance/dependencies"));
+        }
 
         // The fields Mallard reads: the contract's, the optional ones, the species block and the bounds of the axes
         std::unordered_set<std::string> wanted;
-        for (const std::vector<Need> * needs : {&model.fields, &thermo.fields, &transport_fields(), &optional_fields()}) {
+        for (const std::vector<Need> * needs :
+             {&model.fields, &model.optional, &thermo.fields, &transport_fields(), &optional_fields()}) {
             for (const Need & n : *needs) wanted.insert(n.name);
         }
         for (const auto & s : t.m_species) wanted.insert("Y_" + s);
@@ -686,7 +790,7 @@ Table Table::read(const std::string & file) {
     }
     t.finish();
     t.check_contract();
-    if (t.m_model == "fpv") t.check_definitions();
+    if (t.m_model == "fpv" || t.m_model == "fpi") t.check_definitions();
     return t;
 #endif
 }
@@ -709,7 +813,7 @@ void Table::check_definitions() const {
         single = single || f->single();
     }
     // C = C_MIN + LAMBDA (C_MAX - C_MIN) is the weighted sum of the stored mass fractions, to the rounding of the values
-    const std::vector<double> & Lambda = m_axes[2].nodes;
+    const std::vector<double> & Lambda = m_axes.back().nodes;
     const double tolerance = single ? 1e-6 : 1e-9;
     double scale = 0.0;
     for (uint64_t k = 0; k < hi.size(); k++) scale = std::max({scale, std::abs(lo.value(k)), std::abs(hi.value(k))});
@@ -765,9 +869,28 @@ std::vector<uint32_t> Table::record_axes(const std::vector<std::string> & names,
     return field_axes(m_where, first->name, first->axes, m_axes);
 }
 
+std::string transport_warning(const Table & table, const std::string & file) {
+    if (table.transport() == "unity-lewis") return "";
+    return file + ": its flamelets were computed with \"" + table.transport() +
+           "\" transport, while the flamelet gas diffuses Z, C and enthalpy at unity Lewis number. Generate the table "
+           "with unity-lewis transport, unless differential diffusion in the flamelets is what is studied";
+}
+
+bool Table::heat_loss() const { return has_axis(m_axes, heat_loss_axis().name); }
+
 void Table::require_fpv() const {
     check_contract();
-    if (m_model != "fpv") fail(m_where, "its model is \"" + m_model + "\", not \"fpv\"");
+    if (m_model != "fpv" && m_model != "fpi") {
+        fail(m_where, "its model is \"" + m_model + "\", where the FPV map reads \"fpv\" and \"fpi\"");
+    }
+    if (heat_loss()) {
+        fail(m_where, "it has the heat-loss axis H_NORM, where this map of (Z, Zvar, C) has no enthalpy to locate it");
+    }
+}
+
+void Table::require_heat_loss() const {
+    check_contract();
+    if (!heat_loss()) fail(m_where, "it has no heat-loss axis H_NORM, which the map of (Z, Zvar, H, C) locates");
 }
 
 } // namespace flamelet

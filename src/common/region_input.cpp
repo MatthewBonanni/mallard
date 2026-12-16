@@ -21,6 +21,8 @@
 #include <map>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 #include "comm.h"
@@ -28,6 +30,7 @@
 #include "expression.h"
 #include "log.h"
 #include "mesh.h"
+#include "region_motion.h"
 #include "region_surface.h"
 #include "units.h"
 
@@ -536,7 +539,10 @@ class Parser {
         /** @brief A value of the key that may be an expression of t (program set, else -1). */
         double scalar(const Input & v, const std::string & key, const Dimension & dimension, int32_t & program) {
             program = -1;
-            if (!v.is_string() || has_unit(v.as_string())) return as_double(v, key, dimension);
+            if (!v.is_string() || has_unit(v.as_string())) {
+                record_expression(key, {"t"});
+                return as_double(v, key, dimension);
+            }
             kexpr::Program p = compile_expression(key, line_of(v), quantity_or_expression(v, key, dimension), {"t"});
             const double t0 = 0.0;
             const double value = p(&t0);
@@ -630,8 +636,10 @@ class Parser {
             if (!(names && names->as_table().entries().contains(name))) {
                 std::vector<std::string> automatic;
                 if (mesh) automatic = mesh->names();
-                if (std::find(automatic.begin(), automatic.end(), name) != automatic.end()) {
-                    if (!is_identity(parent)) {
+                if (std::find(automatic.begin(), automatic.end(), name) != automatic.end() ||
+                    (mesh && mesh->any_cell_zone)) {
+                    // Without the mesh the name may be a misspelled one of [regions]: the mesh tells
+                    if (!is_identity(parent) && !mesh->any_cell_zone) {
                         fail(where, line_of(value), "\"" + name + "\" is a region of the mesh, which transforms do not move",
                              "Transform the other regions instead", "docs/guide/geometry.md#regions-of-the-mesh");
                     }
@@ -709,6 +717,8 @@ class Parser {
                 c.key = where + ".field";
                 c.line = line_of(t, "field");
                 c.text = field + " = " + logging::real(value);
+                c.field = field;
+                c.value = value;
                 std::ostringstream exact;
                 exact << std::setprecision(17) << value;
                 c.level = "(" + field + ") - (" + exact.str() + ")";
@@ -736,6 +746,10 @@ class Parser {
             f.cells = true;
             if (name == "domain") {
                 f.kind = Filled::Kind::ALL;
+            } else if (mesh->any_cell_zone && std::find(mesh->boundary_zones.begin(), mesh->boundary_zones.end(),
+                                                        name) == mesh->boundary_zones.end()) {
+                f.kind = Filled::Kind::CELL_ZONE;
+                f.zones = {name};
             } else if (std::find(mesh->cell_zones.begin(), mesh->cell_zones.end(), name) != mesh->cell_zones.end()) {
                 f.kind = Filled::Kind::CELL_ZONE;
                 f.zones = {name};
@@ -1136,6 +1150,11 @@ class Parser {
         /** @brief The frame of a flat region (3D) at center with rows e1, e2 and normal (e1: reference, projected). */
         static Frame plane_frame(const Input & t, const std::string & where, const Frame & frame, const Vec & center,
                                  const Vec & n) {
+            return frame.then(plane_basis(t, where, n), center);
+        }
+
+        /** @brief Rows: the plane's first axis (reference, or the axis least aligned with n), its second, and n. */
+        static std::array<double, 9> plane_basis(const Input & t, const std::string & where, const Vec & n) {
             Vec a = {0.0, 0.0, 0.0};
             if (t.contains("reference")) {
                 a = vec(t, "reference", where, std::nullopt, dim::none);
@@ -1151,7 +1170,7 @@ class Parser {
             if (!(length > 1e-12)) fail(where + ".reference", line_of(t, "reference"), "must not be parallel to the normal", "", "docs/input.md#regions");
             for (double & v : a) v /= length;
             const Vec e2 = cross(n, a);
-            return frame.then({a[0], a[1], a[2], e2[0], e2[1], e2[2], n[0], n[1], n[2]}, center);
+            return {a[0], a[1], a[2], e2[0], e2[1], e2[2], n[0], n[1], n[2]};
         }
 
         Parsed curve(const Input & t, const std::string & where, const std::string & type, const Frame & frame) {
@@ -1162,17 +1181,19 @@ class Parser {
             p.text = type;
             Frame f = frame;
             Piece piece;
+            Motion motion;
             if (N_DIM == 3) {
-                f = plane_frame(t, where, frame, vec(t, "center", where), direction(t, "normal", where));
+                f = moved(frame, plane_basis(t, where, direction(t, "normal", where)), t, "center", where);
                 Node plane;
                 plane.kind = Kind::HALF_SPACE;
                 piece.carriers.push_back(place_node(node_of(plane, f), where));
             } else {
-                f = frame.then({1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0}, vec(t, "center", where));
+                f = moved(frame, {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0}, t, "center", where);
             }
             if (type == "circle") {
                 ring.kind = N_DIM == 2 ? Kind::SPHERE : Kind::CYLINDER;
-                ring.p[0] = positive(t, "radius", where);
+                ring.p[0] = size(t, "radius", where, motion, 0);
+                if (!(ring.p[0] > 0.0)) throw InputError(where + ".radius must be positive.");
                 ring.p[2] = INF;
             } else {
                 ring.kind = Kind::ELLIPSOID;
@@ -1186,7 +1207,7 @@ class Parser {
                 ring.p[2] = N_DIM == 2 ? 1.0 : INF;
                 ring.p[3] = std::min(ring.p[0], ring.p[1]);
             }
-            piece.carriers.push_back(place_node(node_of(ring, f), where));
+            piece.carriers.push_back(place_node(node_of(ring, f, motion), where));
             if (N_DIM == 2) p.bounds = static_cast<int32_t>(piece.carriers[0]);
             p.pieces = {piece};
             return p;
@@ -1195,6 +1216,7 @@ class Parser {
         Parsed flat(const Input & t, const std::string & where, const std::string & type, const Frame & frame) {
             Node mask;
             Frame f;
+            Motion motion;
             if (type == "polygon") {
                 if (!t.contains("vertices") || !t.at("vertices").is_array() || t.at("vertices").as_array().size() < 3) {
                     fail(where, line_of(t, "type"), "needs vertices = [[x, y, z], ...] (at least 3, in one plane)", "", "docs/input.md#regions");
@@ -1230,7 +1252,7 @@ class Parser {
                     vertices.push_back(local.M[3] * x[0] + local.M[4] * x[1] + local.M[5] * x[2] + local.d[1]);
                 }
             } else {
-                f = plane_frame(t, where, frame, vec(t, "center", where), direction(t, "normal", where));
+                f = moved(frame, plane_basis(t, where, direction(t, "normal", where)), t, "center", where);
                 if (type == "rectangle") {
                     mask.kind = Kind::BOX;
                     if (!t.contains("size") || !t.at("size").is_array() || t.at("size").as_array().size() != 2) {
@@ -1244,10 +1266,11 @@ class Parser {
                     mask.p[2] = INF;
                 } else {
                     mask.kind = Kind::CYLINDER;
-                    mask.p[0] = positive(t, "radius", where);
+                    mask.p[0] = size(t, "radius", where, motion, 0);
+                    if (!(mask.p[0] > 0.0)) throw InputError(where + ".radius must be positive.");
                     // A disk may have a hole (inner_radius, default 0); an annulus must
                     if (type == "annulus" || t.contains("inner_radius")) {
-                        mask.p[1] = number(t, "inner_radius", where);
+                        mask.p[1] = size(t, "inner_radius", where, motion, 1);
                         if (mask.p[1] < 0.0 || mask.p[1] >= mask.p[0] || (type == "annulus" && mask.p[1] == 0.0)) {
                             fail(where + ".inner_radius", line_of(t, "inner_radius"),
                                  type == "annulus" ? "must be in (0, radius)" : "must be in [0, radius)", "",
@@ -1261,7 +1284,7 @@ class Parser {
             plane.kind = Kind::HALF_SPACE;
             Piece piece;
             piece.carriers = {place_node(node_of(plane, f), where)};
-            piece.inside = {place_node(node_of(mask, f), where)};
+            piece.inside = {place_node(node_of(mask, f, motion), where)};
             Parsed p;
             p.dimension = 2;
             p.flat = true;
@@ -1278,27 +1301,37 @@ class Parser {
             const char * const docs = "docs/guide/geometry.md#regions-from-cad-surfaces";
             const std::string example = "e.g. {type = \"" + type + "\", file = \"body." + type + "\", units = \"mm\"}";
             if (!t.contains("file")) fail(where, line_of(t, "type"), "needs file, the path of the " + type + " file", example, docs);
-            if (!t.contains("units")) {
+            const std::string file = find_value<std::string>(t, "file");
+            const ::region::surface::Where at{where, line_of(t, "file")};
+            const auto meters = [](const std::string & unit) {
+                try {
+                    const Quantity q = parse_quantity("1 " + unit);
+                    if (q.has_unit && !q.absolute && q.dimension.same_as(dim::length)) return q.value;
+                } catch (const UnitError &) {
+                }
+                return 0.0;
+            };
+            std::string stated = ::region::surface::stated_units(file, type, at);
+            if (!(meters(stated) > 0.0)) stated.clear();
+            if (!t.contains("units") && stated.empty()) {
                 fail(where, line_of(t, "type"),
-                     "needs units, the unit of length of the file's coordinates, which " + type + " files do not state",
+                     "needs units, the unit of length of the file's coordinates, which " + file + " does not state",
                      example + "; the unit is \"m\", \"mm\", \"in\", ... as the CAD tool exported it", docs);
             }
-            const std::string file = find_value<std::string>(t, "file");
-            const std::string units = find_value<std::string>(t, "units");
-            double factor = 0.0;
-            try {
-                const Quantity q = parse_quantity("1 " + units);
-                if (q.has_unit && !q.absolute && q.dimension.same_as(dim::length)) factor = q.value;
-            } catch (const UnitError &) {
-            }
+            const std::string units = t.contains("units") ? find_value<std::string>(t, "units") : stated;
+            const double factor = meters(units);
             if (!(factor > 0.0)) {
                 fail(where + ".units", line_of(t, "units"), "\"" + units + "\" is not a unit of length",
                      "Give the unit of the file's coordinates: \"m\", \"cm\", \"mm\", \"um\", \"in\" or \"ft\"", docs);
             }
+            if (!stated.empty() && meters(stated) != factor) {
+                fail(where + ".units", line_of(t, "units"),
+                     "is \"" + units + "\", but " + file + " states its units are \"" + stated + "\"",
+                     "Remove units to take the file's, or correct the units the file states", docs);
+            }
             uint64_t bits = 0;
             std::memcpy(&bits, &factor, sizeof bits);
             const std::string id = type + "\n" + file + "\n" + std::to_string(bits);
-            const ::region::surface::Where at{where, line_of(t, "file")};
             auto it = surfaces.find(id);
             if (it == surfaces.end()) {
                 ::region::surface::Packed packed = ::region::surface::pack(::region::surface::read(file, type, factor, at), file, at);
@@ -1569,7 +1602,17 @@ std::vector<std::string> MeshRegions::names() const {
 }
 
 
+MeshRegions MeshRegions::without_mesh(std::vector<std::string> boundary_zones) {
+    MeshRegions out;
+    std::sort(boundary_zones.begin(), boundary_zones.end());
+    boundary_zones.erase(std::unique(boundary_zones.begin(), boundary_zones.end()), boundary_zones.end());
+    out.boundary_zones = std::move(boundary_zones);
+    out.any_cell_zone = true;
+    return out;
+}
+
 bool MeshRegions::closed(const std::vector<std::string> & zones) const {
+    if (mesh == nullptr) return true;
     // Closed: every node (2D) or edge (3D) of the faces belongs to exactly two of them
     const bool distributed = mesh->n_global_cells > 0;
     auto key = [&](const uint32_t n) { return distributed ? mesh->h_global_node_id[n] : uint64_t(n); };
@@ -1840,12 +1883,12 @@ Definition parse(const Input & value, const std::string & where, const Input * n
         d.summary += ", wrapped across periodic boundaries (" + std::to_string(wraps.size()) + " images)";
     }
     if (value.is_string()) d.name = value.as_string();
-    if (d.dimension < N_DIM && Region(Definition(d)).moving()) {
+    if (const Region r{Definition(d)}; d.dimension < N_DIM && r.moving() && r.solution()) {
         throw InputError(Diagnostic{.key = where,
                                     .line = line_of(value),
-                                    .message = "moves (it has expressions of t), and moving surfaces, curves and "
-                                               "points are not supported yet: only filled regions move",
-                                    .fix = "Give a fixed region, or a filled one",
+                                    .message = "is a surface, curve or points that both moves (it has expressions of "
+                                               "t) and follows the solution, which is not supported yet",
+                                    .fix = "Give a fixed region with the solution's, or a moving one without",
                                     .docs = "docs/guide/geometry.md#moving-regions"});
     }
     const bool named = value.is_string() && names && names->as_table().entries().contains(value.as_string());
@@ -1950,14 +1993,10 @@ bool conditions_read_gradients(const Input & input) {
     return false;
 }
 
-void require_fixed(const Region & region, const Input & value, const std::string & where, const std::string & what) {
-    if (!region.moving()) return;
-    fail(where, line_of(value), "moves (it has expressions of t), and " + what + " of moving regions are not supported yet",
-         "Give a fixed region", "docs/guide/geometry.md#moving-regions");
-}
+Regions::Regions(const Input & input, const Mesh & mesh) : Regions(input, MeshRegions(mesh)) { m_mesh = &mesh; }
 
-Regions::Regions(const Input & input, const Mesh & mesh) :
-    m_names(named_regions(input)), m_mesh(mesh), m_automatic(mesh) {
+Regions::Regions(const Input & input, MeshRegions automatic) :
+    m_names(named_regions(input)), m_mesh(nullptr), m_automatic(std::move(automatic)) {
     if (!m_names) return;
     for (const auto & [name, value] : m_names->as_table().entries()) {
         const auto & zones = m_automatic.boundary_zones;
@@ -1994,11 +2033,116 @@ std::vector<std::pair<std::string, const Region *>> Regions::used() const {
     return out;
 }
 
+namespace {
+
+/** @brief The bytes of what MovingFractions reads of a filled region, which the same definition gives anywhere. */
+std::string definition(const Region & r) {
+    std::string out;
+    auto put = [&](const auto v) {
+        if constexpr (std::is_enum_v<decltype(v)>) {
+            const auto u = static_cast<std::underlying_type_t<decltype(v)>>(v);
+            out.append(reinterpret_cast<const char *>(&u), sizeof(u));
+        } else {
+            out.append(reinterpret_cast<const char *>(&v), sizeof(v));
+        }
+    };
+    auto put_all = [&](const auto & values) {
+        put(values.size());
+        for (const auto & v : values) put(v);
+    };
+    auto put_text = [&](const std::string & text) {
+        put(text.size());
+        out += text;
+    };
+    auto put_programs = [&](const std::vector<kexpr::Program> & programs) {
+        put(programs.size());
+        for (const kexpr::Program & p : programs) {
+            put(p.code().size());
+            for (const kexpr::Instr & i : p.code()) {
+                put(i.value);
+                put(i.index);
+                put(i.op);
+            }
+        }
+    };
+    put(r.dimension());
+    put(r.root());
+    put(r.edge());
+    put(r.bounded());
+    put(r.solution());
+    put(r.filled().size());
+    for (const Filled & f : r.filled()) {
+        put(f.kind);
+        put(f.first);
+        put(f.count);
+        put(f.zones.size());
+        for (const std::string & z : f.zones) put_text(z);
+        put_all(f.parts);
+        put(f.cells);
+    }
+    put(r.nodes().size());
+    for (const Node & n : r.nodes()) {
+        put(n.kind);
+        put(n.first);
+        put(n.count);
+        for (const double v : n.m) put(v);
+        for (const double v : n.d) put(v);
+        put(n.scale);
+        for (const double v : n.p) put(v);
+    }
+    put_all(r.vertices());
+    put_programs(r.programs());
+    put_programs(r.times());
+    put(r.motions().size());
+    for (const Motion & m : r.motions()) {
+        put(m.node);
+        put(m.first);
+        put(m.count);
+        for (const int32_t v : m.program) put(v);
+        for (const double v : m.factor) put(v);
+    }
+    put(r.steps().size());
+    for (const Step & s : r.steps()) {
+        put(s.kind);
+        for (const double v : s.L) put(v);
+        for (const double v : s.o) put(v);
+        put(s.s);
+        for (const double v : s.axis) put(v);
+        for (const double v : s.c) put(v);
+        for (const int32_t v : s.program) put(v);
+    }
+    put(r.conditions().size());
+    for (const Condition & c : r.conditions()) {
+        put_text(c.level);
+        put_text(c.key);
+        put_text(c.text);
+        put(c.line);
+        put_text(c.field);
+        put(c.value);
+    }
+    return out;
+}
+
+} // namespace
+
 const Region & Regions::get(const Input & value, const std::string & where) { return entry(value, where).region; }
+
+std::shared_ptr<const MovingFractions> Regions::moving(const Mesh & mesh, const Region & region,
+                                                       const std::vector<std::string> & species,
+                                                       const CellFields & fields) {
+    std::shared_ptr<const MovingFractions> & shared = m_moving[{&mesh, definition(region)}];
+    if (!shared) {
+        std::shared_ptr<const SolutionLevels> levels;
+        if (region.solution()) levels = std::make_shared<SolutionLevels>(mesh, region.conditions(), species, fields);
+        shared = std::make_shared<MovingFractions>(mesh, region, levels);
+    }
+    return shared;
+}
 
 const std::vector<double> & Regions::fractions(const Input & value, const std::string & where) {
     Entry & e = entry(value, where);
-    if (e.fractions.empty()) e.fractions = cell_fractions(m_mesh, e.region);
+    if (m_mesh == nullptr) throw std::logic_error("region fractions need the mesh");
+    if (e.fractions.empty()) e.fractions = cell_fractions(*m_mesh, e.region);
     return e.fractions;
 }
 

@@ -180,9 +180,9 @@ Options Options::from_input(const Input & initialize) {
     Options o;
     if (!contains_optional(initialize, "convert")) return o;
     const Input & c = initialize.at("convert");
-    o.mechanism = find_value_or<std::string>(c, "mechanism", "");
-    o.table = find_value_or<std::string>(c, "table", "");
-    o.accept = find_value_or<std::string>(c, "accept", "");
+    o.mechanism = find_optional<std::string>(c, "mechanism", "the run block's").value_or("");
+    o.table = find_optional<std::string>(c, "table", "the run block's").value_or("");
+    o.accept = find_optional<std::string>(c, "accept", "exact conversions only").value_or("");
     if (!o.accept.empty() && o.accept != CompositionMap::RULE) {
         throw not_accepted(c, std::string(KEY) + ".accept", o.accept, {CompositionMap::RULE});
     }

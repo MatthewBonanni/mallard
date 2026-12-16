@@ -52,8 +52,8 @@ $E = e + \tfrac12\lvert\mathbf{u}\rvert^2$ is the specific total energy. For
 mixtures $e$ includes the enthalpies of formation of the species, so heat
 release appears as a change of composition at constant $\rho E$ and the
 energy equation has no chemical source. The source $\mathbf{S}$ collects the
-momentum and energy sources $\mathbf{s}_u$, $s_E$ of gravity, mass-flow
-forcing, user expressions, sponge layers and radiation, and the production
+momentum and energy sources $\mathbf{s}_u$, $s_E$ of gravity, a
+[rotating frame](#rotating-frame), mass-flow forcing, user expressions, sponge layers and radiation, and the production
 rates $\dot\omega_k$ ([Boundary conditions and sources](boundaries_sources.md#sources),
 [Chemistry and radiation](chemistry_radiation.md)).
 
@@ -168,3 +168,60 @@ $\overline{\mathbf{U}} = \int_\Omega \mathbf{U}\,r\,\mathrm{d}A \big/ \int_\Omeg
 the discretization is in [Finite-volume discretization and reconstruction](finite_volume.md#axisymmetric-cells) and
 the design in [Axisymmetric flows](../design/axisymmetric.md). All integral
 outputs (forces, integrals, conserved totals) are per radian.
+
+## Rotating frame
+
+With `[frame]`, Mallard solves the equations in a frame that rotates at the
+constant angular velocity $\boldsymbol{\Omega}$ about the axis through the
+point $\mathbf{x}_0$. The mesh is at rest in that frame, and the unknowns
+are the density, the momentum $\rho\mathbf{u}$ of the velocity
+$\mathbf{u}$ relative to the frame, and the relative total energy
+$\rho E$ with $E = e + \tfrac12\lvert\mathbf{u}\rvert^2$. The absolute velocity
+is $\mathbf{u}_a = \mathbf{u} + \boldsymbol{\Omega}\times\mathbf{r}$ with
+$\mathbf{r} = \mathbf{x} - \mathbf{x}_0$. Density, pressure, temperature,
+composition and the viscous stress do not depend on the frame: the
+rigid rotation has no strain. The equations of
+eq. $\eqref{eq:conservation-laws-2}$ keep their fluxes and gain the
+apparent forces, the Coriolis force $-2\rho\,\boldsymbol{\Omega}\times\mathbf{u}$
+and the centrifugal force $\rho\,\mathbf{a}_c$:
+
+$$
+\begin{equation}
+\mathbf{s}_u = -2\rho\,\boldsymbol{\Omega}\times\mathbf{u} + \rho\,\mathbf{a}_c, \qquad
+s_E = \rho\,\mathbf{u}\cdot\mathbf{a}_c, \qquad
+\mathbf{a}_c = -\boldsymbol{\Omega}\times(\boldsymbol{\Omega}\times\mathbf{r})
+= \lvert\boldsymbol{\Omega}\rvert^2\mathbf{r} - (\boldsymbol{\Omega}\cdot\mathbf{r})\,\boldsymbol{\Omega}.
+\label{eq:rotating-frame-1}
+\end{equation}
+$$
+
+The Coriolis force is normal to $\mathbf{u}$ and does no work. The
+centrifugal acceleration is the gradient of the potential
+$\phi = \tfrac12\lvert\boldsymbol{\Omega}\times\mathbf{r}\rvert^2$, the
+square of the frame's speed at $\mathbf{x}$ over two, so its work
+$\rho\,\mathbf{u}\cdot\nabla\phi$ moves energy between $\rho E$ and the
+potential. Combined with the mass equation, the energy equation becomes a
+conservation law for $\rho(E - \phi)$:
+
+$$
+\begin{equation}
+\frac{\partial\big(\rho(E - \phi)\big)}{\partial t} + \nabla\cdot\big(\rho\,\mathbf{u}\,(H - \phi)\big)
+= \nabla\cdot(\boldsymbol{\tau}\cdot\mathbf{u} - \mathbf{q}), \qquad H = E + \frac{p}{\rho}.
+\label{eq:rotating-frame-2}
+\end{equation}
+$$
+
+In steady inviscid adiabatic flow the rothalpy
+$I = H - \phi = h + \tfrac12\lvert\mathbf{u}\rvert^2 - \tfrac12\lvert\boldsymbol{\Omega}\times\mathbf{r}\rvert^2$
+is therefore constant along streamlines of the relative flow, the
+turbomachinery counterpart of the total enthalpy; equivalently
+$I = h + \tfrac12\lvert\mathbf{u}_a\rvert^2 - (\boldsymbol{\Omega}\times\mathbf{r})\cdot\mathbf{u}_a$,
+Euler's turbine equation. Gas at rest in the frame is in equilibrium
+when $\nabla p = \rho\,\mathbf{a}_c$: for a uniform density
+$p = p_0 + \rho\,\phi$, a pressure that grows with the square of the distance
+from the axis.
+
+In 2D builds the frame rotates about the $z$ axis, $\boldsymbol{\Omega} = \Omega\,\mathbf{e}_z$:
+$\mathbf{a}_c = \Omega^2\mathbf{r}$ and
+$-2\boldsymbol{\Omega}\times\mathbf{u} = 2\Omega\,(u_y, -u_x)$. The
+discretization is in [Boundary conditions and sources](boundaries_sources.md#rotating-frame).

@@ -1,8 +1,11 @@
 {
  "default": "1",
+ "description": "Integer seed of the modes' wavevectors, directions and phases (default 1)",
  "dims": [
-  2
+  2,
+  3
  ],
+ "docs": "docs/input.md#initializeturbulence",
  "set_in": [],
  "type": "integer"
 }

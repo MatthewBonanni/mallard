@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstdlib>
 #include <numeric>
 #include <random>
 #include <set>
@@ -189,6 +190,34 @@ TEST(StructuredBlocks, AShuffledBoxWithRotatedCellsIsOneBlock) {
     ASSERT_EQ(blocks.size(), 1u);
     EXPECT_EQ(block_cells.size(), box.cells.size());
     expect_boxes(box.cells, blocks, block_cells, 3);
+}
+
+/**
+ * @brief A shuffled box takes every position of its lattice once, and cells
+ *        across a face are one of N_DIM strides apart; cells that are not
+ *        hexahedra (quadrilaterals) take none.
+ */
+TEST(StructuredBlocks, LatticePositionsAreOneStrideApartAcrossEachFace) {
+    std::array<uint32_t, N_DIM> n;
+    for (size_t d = 0; d < N_DIM; d++) n[d] = uint32_t(5 + d);
+    Box box = make_box(n, natural());
+    std::mt19937 rng(7);
+    std::shuffle(box.cells.begin(), box.cells.end(), rng);
+    const uint32_t n_box = count(box.cells);
+    box.cells.push_back(std::vector<uint32_t>(box.cells[0].begin(), box.cells[0].begin() + N_DIM + 1));
+    std::vector<int32_t> position;
+    EXPECT_EQ(structured_lattice(nodes_of(box.cells), count(box.cells), position), n_box);
+    EXPECT_EQ(position.back(), -1);
+    std::set<int32_t> taken(position.begin(), position.end() - 1);
+    EXPECT_EQ(taken.size(), n_box);
+    EXPECT_EQ(*taken.begin(), 0);
+    std::set<int32_t> steps;
+    for (uint32_t a = 0; a < n_box; a++) {
+        for (uint32_t b = a + 1; b < n_box; b++) {
+            if (shared_nodes(box.cells[a], box.cells[b]) == N_CORNERS / 2) steps.insert(std::abs(position[a] - position[b]));
+        }
+    }
+    EXPECT_EQ(steps.size(), size_t(N_DIM));
 }
 
 /** @brief Boxes shorter than min_extent along an axis stay unstructured; only cells [0, n_cells) are considered. */

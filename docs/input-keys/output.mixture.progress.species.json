@@ -1,6 +1,8 @@
 {
+ "description": "The species whose mass fractions sum to the progress variable",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#outputmixture",
  "set_in": []
 }

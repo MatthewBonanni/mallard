@@ -60,13 +60,86 @@ $$
 
 Its trajectory is a pathline of the flow: in a steady flow, a streamline.
 
+### Subgrid dispersion
+
+In an LES, $\mathbf{u}$ is the filtered velocity, and a tracer that moves with
+it alone misses the subgrid eddies. With `subgrid_dispersion`, a tracer moves
+with $\mathbf{u} + \mathbf{u}'$, its subgrid velocity $\mathbf{u}'$ an
+Ornstein-Uhlenbeck process, the simplest Langevin model
+([Pope 2000](../references.md#pope-2000), §12.3), in each component:
+
+$$
+\begin{equation}
+\mathrm{d}u'_i = -\frac{u'_i}{T}\,\mathrm{d}t + \sqrt{\frac{2\sigma^2}{T}}\,\mathrm{d}W_i,
+\qquad
+\sigma^2 = \frac{2}{3}k,
+\qquad
+T = \frac{\nu_t}{Sc_t\,\sigma^2},
+\label{eq:subgrid-dispersion}
+\end{equation}
+$$
+
+with $W_i$ independent Wiener processes. Its variance $\sigma^2$ is that of
+isotropic subgrid turbulence of kinetic energy
+$k = (\nu_t / (C_k \Delta))^2$, from the eddy viscosity $\nu_t$ of the cell
+and its filter width $\Delta$ (those of `[les]`) and $C_k = 0.094$, the
+constant of $\nu_t = C_k \Delta \sqrt{k}$ for a Kolmogorov spectrum cut at
+$\Delta$ with Lilly's Smagorinsky constant ([Pope 2000](../references.md#pope-2000), §13.4). Its time scale
+$T = 3 C_k \Delta / (2 Sc_t \sqrt{k})$ makes the long-time diffusivity of a
+cloud, $\sigma^2 T$ ([Taylor 1922](../references.md#taylor-1922)), the subgrid
+diffusivity $\nu_t / Sc_t$ that `[les]` gives the resolved scalars, so that
+tracers seeded with a scalar spread as it does. Over a time $t$ from
+$\mathbf{u}' = 0$, the variance of a tracer's displacement per component is
+
+$$
+\begin{equation}
+\langle x'^2 \rangle = \sigma^2 T^2 \left( \frac{2t}{T} - 3 + 4 e^{-t/T} - e^{-2t/T} \right),
+\label{eq:subgrid-variance}
+\end{equation}
+$$
+
+ballistic, $\frac{2}{3} \sigma^2 t^3 / T$, for $t \ll T$, and diffusive,
+$2 (\nu_t / Sc_t) t$, for $t \gg T$.
+
+Over each step $h$, Mallard samples the new $\mathbf{u}'$ and the
+displacement it adds jointly from their exact Gaussian distribution given
+the step's start ([Gillespie 1996](../references.md#gillespie-1996)), with
+$a = e^{-h/T}$:
+
+$$
+\begin{aligned}
+u'_i(t + h) &= a\,u'_i + \sigma\sqrt{1 - a^2}\;z_i, \\
+\delta x_i &= T (1 - a)\,u'_i + T \tanh\frac{h}{2T}\;\sigma\sqrt{1 - a^2}\;z_i + \sigma T \sqrt{r}\;z'_i, \\
+r &= \frac{2h}{T} - 3 + 4a - a^2 - \frac{(1 - a)^3}{1 + a},
+\end{aligned}
+$$
+
+$z_i$, $z'_i$ independent standard normal numbers ($r$ from its series
+$\tau^3/6 - \tau^5/60 + 17\tau^7/10080$, $\tau = h/T$, below $\tau = 0.05$, where
+the closed form cancels). The statistics of eq. $\eqref{eq:subgrid-variance}$
+therefore hold whatever $h / T$, with $\nu_t$ and $\Delta$ of the tracer's
+cell at the step's start. The integrator advances
+$\mathbf{u}'$ and the position with these increments as constant rates
+$\delta x_i / h$ and $(u'_i(t+h) - u'_i) / h$ over its stages, which every
+Runge-Kutta method integrates exactly. The normal numbers are Box-Muller
+transforms of the counter-based uniforms of the injectors
+([Injection](#injection)), keyed by `seed`, the tracer's id and the count of
+steps taken, which restart files carry, so they do not depend on the ranks,
+the thread schedule or a restart.
+
+The model is that of homogeneous turbulence: with $k$ varying in space it
+lacks the drift of [Thomson (1987)](../references.md#thomson-1987)'s
+well-mixed condition, so tracers gather slowly where $\nu_t$ is low. Inertial
+particles, which see the subgrid velocity along their own paths, are not
+covered.
+
 ### Solid particles
 
 A solid particle has a velocity $\mathbf{v}$ of its own, set by the forces
 on it. Of the Maxey-Riley equation for a small sphere in a nonuniform flow
 ([Maxey & Riley 1983](../references.md#maxey-riley-1983)), Mallard keeps the
-drag, gravity and buoyancy always, and adds the pressure-gradient,
-added-mass and Saffman lift forces on request (`forces`). Per unit particle
+drag, gravity, and buoyancy always, and adds the pressure-gradient,
+added-mass, Saffman lift, Basset history, and thermophoretic forces on request (`forces`). Per unit particle
 volume $V_p = \pi d^3 / 6$,
 
 $$
@@ -76,7 +149,9 @@ $$
 + \underbrace{\rho_p\,\mathbf{g}}_{\text{gravity}}
 + \underbrace{\mathbf{f}_b}_{\text{buoyancy}}
 + \underbrace{C_A\left(\rho\,\mathbf{g}_s - \nabla p\right)}_{\text{added mass}}
-+ \underbrace{\mathbf{f}_L}_{\text{lift}}, \qquad
++ \underbrace{\mathbf{f}_L}_{\text{lift}}
++ \underbrace{\mathbf{f}_H}_{\text{history}}
++ \underbrace{\mathbf{f}_T}_{\text{thermophoresis}}, \qquad
 \frac{\mathrm{d}\mathbf{x}_p}{\mathrm{d}t} = \mathbf{v},
 \label{eq:momentum}
 \end{equation}
@@ -107,7 +182,7 @@ $$
 \frac{\mathrm{d}\mathbf{v}}{\mathrm{d}t} = \frac{\mathbf{u}(\mathbf{x}_p, t) - \mathbf{v}}{\tau} + \mathbf{a},
 \qquad
 \tau = \frac{(\rho_p + C_A\rho)\, d^2}{18\,\mu f(Re_p, \dots)}, \qquad
-\mathbf{a} = \frac{\rho_p\,\mathbf{g} + \mathbf{f}_b + C_A(\rho\,\mathbf{g}_s - \nabla p) + \mathbf{f}_L}{\rho_p + C_A\rho},
+\mathbf{a} = \frac{\rho_p\,\mathbf{g} + \mathbf{f}_b + C_A(\rho\,\mathbf{g}_s - \nabla p) + \mathbf{f}_L + \mathbf{f}_H + \mathbf{f}_T}{\rho_p + C_A\rho},
 \label{eq:solid}
 \end{equation}
 $$
@@ -313,8 +388,8 @@ which in gas at rest under gravity is the buoyancy $-\rho\,\mathbf{g}$:
   adds $(\rho/\rho_p)\,\mathrm{D}\mathbf{u}/\mathrm{D}t$ to the
   acceleration.
 
-$\nabla p$ is the least-squares gradient of the particle's cell
-([numerics](../numerics/particles.md#gradients-for-the-forces)).
+$\nabla p$ is the gradient at the particle of the polynomial its gas is read
+from ([numerics](../numerics/particles.md#gradients-for-the-forces)).
 
 ### Added mass
 
@@ -358,7 +433,7 @@ $$
 \end{equation}
 $$
 
-with the vorticity from the cell's least-squares velocity gradient (in 2D,
+with the vorticity from the velocity gradient at the particle (in 2D,
 $\boldsymbol{\omega} = \omega_z\,\mathbf{e}_z$), and no lift where
 $\boldsymbol{\omega} = 0$. Saffman's analysis assumes
 $Re_p \ll Re_G^{1/2} \ll 1$, with the shear Reynolds number
@@ -370,15 +445,100 @@ scales as $(\rho/\rho_p)^{1/2}$ relative to the drag at fixed $Re_G$, so it
 matters for particles near walls in boundary layers and in strong shear
 layers.
 
+### Basset history force
+
+When the slip $\mathbf{w} = \mathbf{u} - \mathbf{v}$ changes, the vorticity
+it sheds diffuses away from the sphere over the viscous time $d^2 / \nu$,
+and the drag lags behind its quasi-steady value. In creeping flow this
+memory is the force of
+[Boussinesq 1885](../references.md#boussinesq-1885) and
+[Basset 1888](../references.md#basset-1888), the last term of the
+Maxey-Riley equation
+([Maxey & Riley 1983](../references.md#maxey-riley-1983)):
+
+$$
+\begin{equation}
+\mathbf{f}_H = \frac{9}{d}\sqrt{\frac{\rho\,\mu}{\pi}}\;\mathbf{I}(t), \qquad
+\mathbf{I}(t) = \int_{t_0^-}^{t} \frac{\mathrm{d}\mathbf{w}(s)}{\sqrt{t - s}},
+\label{eq:basset}
+\end{equation}
+$$
+
+per particle volume ($\tfrac{3}{2} d^2 \sqrt{\pi\rho\mu}$ times
+$\mathbf{I}$ per particle), with $\mathrm{d}\mathbf{w}/\mathrm{d}s$ taken
+along the particle's path, $\rho$ and $\mu$ of the gas at the particle, and
+the history starting at the particle's first step $t_0$. A particle seeded
+with a `velocity` other than the gas's starts impulsively: its slip jumps from
+0 at $t_0$, and $\mathbf{I}$ holds $\mathbf{w}(t_0) / \sqrt{t - t_0}$.
+`"basset_history"` adds it. Relative to the drag it scales as
+$(\rho / \rho_p)^{1/2} (\tau / T)^{1/2}$ for a slip that changes over a time
+$T$: it matters for $\rho_p / \rho$ of order 1 and in rapid accelerations
+(shocks, impulsive starts), and changes the settling of heavy particles in
+gas by a few percent at most
+([Crowe et al. 2011](../references.md#crowe-2011)). The kernel
+$1 / \sqrt{t - s}$ is that of creeping flow, $Re_p \ll 1$; at finite $Re_p$
+the memory decays faster at long times
+([Mei & Adrian 1992](../references.md#mei-adrian-1992)), so the force is an
+upper bound there, as for the Stokes drag it accompanies.
+
+The kernel is a sum of exponentials,
+$1 / \sqrt{t} \approx \sum_k a_k e^{-\lambda_k t}$, the trapezoidal rule on
+$1/\sqrt{t} = \pi^{-1/2} \int e^{s/2} \exp(-e^s t)\,\mathrm{d}s$
+([Beylkin & Monzón 2010](../references.md#beylkin-monzon-2010)): 29 rates,
+two per decade, within $7.3 \times 10^{-4}$ of $1/\sqrt{t}$ from
+$10^{-6}\,t_{ref}$ to $10^{3}\,t_{ref}$, with $t_{ref}$ the particle's
+Stokes relaxation time at its first step. Then
+$\mathbf{I} = \sum_k a_k \mathbf{z}_k$ with
+$\mathbf{z}_k = \int e^{-\lambda_k (t - s)}\,\mathrm{d}\mathbf{w}(s)$,
+which each particle carries in place of its whole path: the cost and memory
+per particle are bounded, and restarts and migration carry the history. The
+memory older than $10^{3}\,t_{ref}$ fades, and the last $10^{-6}\,t_{ref}$
+is missed, an error of about $10^{-3}\,\lvert\mathbf{I}\rvert$. How the
+$\mathbf{z}_k$ advance in time:
+[numerics](../numerics/particles.md#integration-in-time).
+### Thermophoresis
+
+Gas molecules arriving from the hotter side carry more momentum than those
+from the colder side, which pushes a particle down the temperature gradient.
+`"thermophoresis"` adds the force of
+[Talbot et al. 1980](../references.md#talbot-1980), which spans the
+continuum and free-molecular limits:
+
+$$
+\begin{equation}
+\mathbf{F}_T = -6\pi d\,\mu\nu\,
+\frac{C_s\,(K + C_t\,Kn)}{(1 + 3 C_m Kn)(1 + 2K + 2 C_t Kn)}\,\frac{\nabla T}{T}, \qquad
+\mathbf{f}_T = \frac{\mathbf{F}_T}{V_p},
+\label{eq:thermophoresis}
+\end{equation}
+$$
+
+with $\nu = \mu / \rho$, the conductivity ratio $K = k / k_p$ of the gas
+($k = \mu c_p / Pr$) and the particle (`conductivity`), the Knudsen number
+$Kn = 2\lambda / d$ of the mean free path
+$\lambda = \nu \sqrt{\pi / (2 R T)}$, $C_s = 1.17$, $C_t = 2.18$ and
+$C_m = 1.14$. The gradient $\nabla T / T = \nabla p / p - \nabla\rho / \rho$
+comes from the gradients of $p$ and $\rho$ at the particle, those of the polynomial
+its gas is read from. Against
+Stokes drag the force gives the thermophoretic velocity
+$-2 C_s \nu (K + C_t Kn) / ((1 + 3 C_m Kn)(1 + 2K + 2 C_t Kn))\,\nabla T / T$;
+against the free-molecular drag of `"singh"` it tends to
+$-0.553\,\nu\nabla T / T$ at large $Kn$, within 3% of Waldmann's kinetic-theory
+$-0.538\,\nu\nabla T / T$ for diffuse reflection. Use `"singh"` drag with it
+for particles near the mean free path, where the slip of the gas at the
+surface matters to both. The thermophoretic velocity depends little on the
+diameter, while the settling velocity grows as $d^2$: thermophoresis
+matters for small particles in strong temperature gradients, such as soot
+and dust near cooled or heated walls.
+
 ### Forces left out
 
-- The **Basset history force**, the viscous memory of the particle's past
-  accelerations, a convolution over its path: it matters for $\rho_p / \rho$
-  of order 1 and rapidly accelerating particles, and is small for heavy
-  particles in gas ([Crowe et al. 2011](../references.md#crowe-2011)).
+- The **compressible unsteady force** of a shock passing a particle, which
+  dominates its first few acoustic times $d / c$, and the history force at
+  finite $Re_p$ ([#1462](https://github.com/MatthewBonanni/mallard/issues/1462)).
 - The **Magnus lift** of a rotating sphere: particles have no rotation.
-- **Thermophoresis**, **Brownian motion** and electrostatic forces, which
-  matter for sub-micron particles.
+- **Brownian motion** and electrostatic forces, which matter for sub-micron
+  particles.
 - **Collisions** between particles and the forces of other particles' wakes
   (dense suspensions).
 
@@ -485,7 +645,8 @@ averages:
 The derived values the particle reads (the temperature, the viscosity, the
 sound speed, the particle expressions of the quantities) are computed from
 this $\mathbf{W}$; the gradients the pressure-gradient, added-mass and lift
-forces read are the cell's least-squares gradients. Every stage of a step
+forces read are those of the same polynomial at the particle, an error
+$O(h^{k-1})$ with TENO and $O(h)$ with the linear fit. Every stage of a step
 evaluates the polynomial of the cell that held the particle at the start of
 the step, so that the right-hand side is one smooth function of the position
 within the step:
@@ -589,6 +750,36 @@ $$
 
 with $\mathbf{r}_\perp$ the part of $\mathbf{r}$ normal to $\mathbf{a}$, so the
 turns are unwrapped by construction. Both converge at the integrator's order.
+
+**Crossings** (`[[particles.crossings]]`) are located within the step on the
+particle's straight path from its position $\mathbf{x}_0$ at the step's start
+to its end position $\mathbf{x}_1$ before relocation, which is continuous
+across periodic faces (`Particles::detect_crossings`,
+`src/particles/particle_crossings.cpp`). A surface is the zero of a region's
+signed distance $\phi$; a particle with $\phi(\mathbf{x}_0)$ and
+$\phi(\mathbf{x}_1)$ of opposite signs crosses it at the fraction $\alpha$ of
+the step where
+
+$$
+\begin{equation}
+\phi\left(\mathbf{x}_0 + \alpha\,(\mathbf{x}_1 - \mathbf{x}_0)\right) = 0,
+\label{eq:crossing}
+\end{equation}
+$$
+
+found by the Illinois variant of regula falsi in at most 12 iterations (to
+$10^{-15}$ of the step), and is recorded at time $t_n + \alpha\,\Delta t$ if the
+point lies on the surface's piece (inside or outside each clipping region),
+with the direction of the sign change. A particle removed at a recorded
+boundary zone is recorded where its path meets the face's plane,
+$\alpha = \delta_0 / (\delta_0 - \delta_1)$ from its signed distances to the
+plane at the two ends; after a periodic face or a bounce within the step, at
+the point of the plane nearest its end position, $\alpha = 1$. The straight
+path is the chord of the trajectory over the step: a particle accelerating at
+$\mathbf{a}$ strays from it by up to $\lvert\mathbf{a}\rvert\Delta t^2 / 8$, so
+the crossing point and time are second order in the step, and a path that
+crosses a surface twice within a step (a grazing pass) is not recorded.
+
 Extrema and first times sample the accepted state at the start of every step
 ([Per-particle quantities](../guide/particles.md#per-particle-quantities)).
 
@@ -667,22 +858,33 @@ over a Gaussian of standard deviation $\sigma$
     nearest double: the result does not depend on the order of the slots,
     which differs between rank counts and migrations. The start cell is
     always owned, so no deposit lands in a halo.
-2. **First moments** (with a width). Spreading from the cell centers would
-    place every particle at its cell's center, an error of half a cell in the
-    kernel's center. The cells also sum each source's first moment about
-    their centers, $\mathbf{m}_c = \sum_p q_p(\mathbf{x}_p - \mathbf{x}_c)$, and
-    move each sum by minus the divergence of the moment density
-    $\boldsymbol{\mu} = \mathbf{m} / V$, face averaged, in flux form,
+2. **First and second moments** (with a width). Spreading from the cell
+    centers would place every particle at its cell's center, an error of half
+    a cell in the kernel's center. The cells also sum each source's first and
+    second moments about their centers, $\mathbf{m}_c = \sum_p q_p(\mathbf{x}_p - \mathbf{x}_c)$
+    and $\mathbf{M}_c = \sum_p q_p(\mathbf{x}_p - \mathbf{x}_c)(\mathbf{x}_p - \mathbf{x}_c)^T$,
+    and correct each sum by the next two terms of the Taylor series of a point
+    source about the cell center,
+    $q\,\delta(\mathbf{x} - \mathbf{x}_c - \mathbf{d}) \approx q\,\delta - \nabla\cdot(q\mathbf{d}\,\delta) + \tfrac12\nabla\nabla : (q\mathbf{d}\mathbf{d}^T\delta)$,
+    with the moment densities $\boldsymbol{\mu} = \mathbf{m} / V$ and
+    $\boldsymbol{\Pi} = \mathbf{M} / V$ and one face-averaged divergence in
+    flux form, applied once to $\boldsymbol{\Pi}$ and once to the corrected
+    first moments,
 
     $$
     \begin{equation}
-    q_c \leftarrow q_c - \sum_{f} \tfrac12\left(\boldsymbol{\mu}_c + \boldsymbol{\mu}_n\right)\cdot\mathbf{n}_f A_f,
+    \tilde{\boldsymbol{\mu}}_c = \boldsymbol{\mu}_c - \frac{1}{2 V_c}\sum_{f} \tfrac12\left(\boldsymbol{\Pi}_c + \boldsymbol{\Pi}_n\right)\mathbf{n}_f A_f,
+    \qquad
+    q_c \leftarrow q_c - \sum_{f} \tfrac12\left(\tilde{\boldsymbol{\mu}}_c + \tilde{\boldsymbol{\mu}}_n\right)\cdot\mathbf{n}_f A_f,
     \label{eq:coupling-moments}
     \end{equation}
     $$
 
-    which gives the deposit the particles' first moments: the spread then
-    converges at second order in the cell size rather than first.
+    so that $q - \nabla\cdot\boldsymbol{\mu} + \tfrac12\nabla\cdot\nabla\cdot\boldsymbol{\Pi}$
+    is discretized with a Hessian built from the same divergence, on any mesh.
+    The deposit then has the particles' first and second moments: the spread
+    converges at second order in the cell size rather than first, and its
+    error does not depend on where the particles sit in their cells.
 3. **Spreading by diffusion**, following
     [Capecelatro & Desjardins 2013](../references.md#capecelatro-desjardins-2013):
     $\sigma^2 / 2$ of diffusion with unit diffusivity, whose continuum limit
@@ -713,27 +915,38 @@ not converge under refinement and, with cells comparable to the particles,
 the gas a particle reads carries its own disturbance, which the
 point-particle drag does not expect. A width in physical units makes the
 deposit independent of the mesh, so it converges as the mesh is refined at
-fixed $\sigma$: the volume fraction of a single particle against the Gaussian
-of $\sigma = 0.08$ has L1 errors $5.6 \times 10^{-2}$, $1.1 \times 10^{-2}$,
-$2.5 \times 10^{-3}$ and $6.1 \times 10^{-4}$ on 16, 32, 64 and 128 cells per
-side (orders 2.4, 2.1 and 2.0), where the cell-center deposit's error did not
-converge. The error's constant depends on where the particle sits in its
-cell: the first moments are exact, but a particle at offset $\mathbf{d}$ from
-its cell's center starts with covariance $-\mathbf{d}\mathbf{d}^T$ rather
-than zero (the cell sum and its moment correction, eq.
-$\eqref{eq:coupling-moments}$), so the spread kernel's covariance is
-$\sigma^2 \mathbf{I} - \mathbf{d}\mathbf{d}^T$, an $O(h^2)$ error that is
-largest for a particle near a cell's corner and vanishes at its center. Over
-all offsets the L1 error is between $8 h^2$ and $37 h^2$ at $\sigma = 0.08$,
-each bound at second order; a particle at a fixed physical position sits at a
-different offset on each mesh, so its error stays within second-order bounds
-without decreasing by 4 on every mesh, and a study at a fixed position can appear to stall from one mesh to
-the next (64 to 128 cells for a particle at $(0.4137, 0.5862)$, near a center
-on one and a corner on the other). The study below keeps
-$|\mathbf{d}| = h / 6$ on every mesh. Each cell adds its faces in the order
+fixed $\sigma$: the volume fraction of a single particle at $(0.4137, 0.5862)$
+against the Gaussian of $\sigma = 0.08$ has L1 errors $5.2 \times 10^{-2}$,
+$1.1 \times 10^{-2}$, $2.1 \times 10^{-3}$ and $5.3 \times 10^{-4}$ on 16, 32,
+64 and 128 cells per side (orders 2.3, 2.4 and 2.0), where the cell-center
+deposit's error did not converge. The second moments make the error
+independent of where the particle sits in its cell. With the first moments
+alone, a particle at offset $\mathbf{d}$ from its cell's center starts with
+covariance $-\mathbf{d}\mathbf{d}^T$ rather than zero, so the spread kernel's
+covariance is $\sigma^2 \mathbf{I} - \mathbf{d}\mathbf{d}^T$: still second
+order, but with a constant from $8 h^2$ at a cell's center to $34 h^2$ near a
+corner at $\sigma = 0.08$, so that a particle at a fixed position, which sits
+at a different offset on each mesh, converged unevenly (with the same
+particle, $2.1 \times 10^{-3}$ on 64 cells and $1.9 \times 10^{-3}$ on 128).
+On a uniform Cartesian mesh eq. $\eqref{eq:coupling-moments}$ gives the
+pre-spread deposit the particle's integral and first and second moments
+exactly, and the face-flux Laplacian adds exactly $2\,\Delta s$ to the second
+moment per direction and step, so the spread's covariance is $\sigma^2
+\mathbf{I}$ wherever the particle sits; what remains of the offset dependence
+is of higher order ($8.3 h^2$ to $8.7 h^2$ on 128 cells). On other meshes
+the corrections are consistent rather than exact: the second moments still
+remove the leading offset dependence, but not to round-off. Each cell adds its faces in the order
 of its neighbors' global ids, and halo values come from their owners before
 each step, so the deposit, like the particles, is bitwise independent of the
 rank count; on one rank its kernels are captured in the step graph.
+
+![The L1 error over h squared of one particle's deposit against its offset from the cell center along the cell's diagonal, on 32 and 64 cells per side: flat with the second moments, rising fourfold toward the corner with the first moments alone](../images/theory/particle_deposition_offset-light.svg#gh-light-mode-only)
+![The L1 error over h squared of one particle's deposit against its offset from the cell center along the cell's diagonal, on 32 and 64 cells per side: flat with the second moments, rising fourfold toward the corner with the first moments alone](../images/theory/particle_deposition_offset-dark.svg#gh-dark-mode-only)
+
+*The $L_1$ error of one particle's deposit ($\sigma = 0.08$, as below)
+against where it sits in its cell, along the cell's diagonal from its
+center ($d = 0$) toward a corner ($d / h = 0.5$): Mallard runs, and the
+same steps with the first moments alone (dashed, NumPy).*
 
 ![Left: the volume fraction of one particle deposited over a Gaussian of width 0.08 on 16, 32, 64 and 128 cells per side, along the particle's row of cells, against the Gaussian. Right: its L1 error against the cell size, at second order](../images/theory/particle_deposition-light.svg#gh-light-mode-only)
 ![Left: the volume fraction of one particle deposited over a Gaussian of width 0.08 on 16, 32, 64 and 128 cells per side, along the particle's row of cells, against the Gaussian. Right: its L1 error against the cell size, at second order](../images/theory/particle_deposition-dark.svg#gh-dark-mode-only)
@@ -782,6 +995,9 @@ removed.
   ([Miller et al. 1998](../references.md#miller-harstad-bellan-1998)).
 - **Subcritical**: the saturation curve ends at the critical point, and
   real-fluid (supercritical) droplets are outside the model.
+- **Superheated droplets** boil from inside at the rate of a nucleate-boiling
+  correlation (flash boiling), without resolving their bubbles; they do not
+  break up.
 - The gas composition at a droplet is its cell's average.
 
 ### The liquid
@@ -946,15 +1162,87 @@ by $\ln(1 + B_T)/B_T$, already by 30% at $B_T = 1$.*
 pressure, or whose surface would be pure vapor ($Y_s \to 1$), boils: its
 surface is at $T_b(p)$, the heat it receives evaporates it, and its superheat
 relaxes to the boiling temperature on its heat-up time
-$\tau_h = \rho_l c_l d^2 / (6 k_f Nu_0)$:
+$\tau_h = \rho_l c_l d^2 / (6 k_f Nu_0)$ and, with `flash_boiling = "adachi"`
+(the default), by flash boiling:
 
 $$
 \begin{equation}
 Q = \pi d\,k_f\,Nu_0\,(T - T_s), \qquad
-\dot m = \frac{\max\left(Q + M c_l (T_p - T_s)/\tau_h,\; 0\right)}{L(T_s)}.
+\dot m = \frac{\max\left(Q + M c_l (T_p - T_s)/\tau_h + \pi d^2 h(\Delta T)\,\Delta T,\; 0\right)}{L(T_s)},
+\qquad \Delta T = T_p - T_b(p),
 \label{eq:droplet-boiling}
 \end{equation}
 $$
+
+the last term absent without flash boiling or below the boiling temperature.
+
+**Flash boiling.** A superheated liquid, $\Delta T > 0$, nucleates vapor
+bubbles inside it, which grow on its excess heat: this internal boiling takes
+heat from the liquid far faster than its surface can lose it to the gas.
+[Adachi et al. (1997)](../references.md#adachi-1997) model it as a heat flux
+$h(\Delta T)\,\Delta T$ from the liquid to the vapor across the droplet's
+surface, with a coefficient of nucleate boiling that grows with the
+superheat, and [Zuo et al. (2000)](../references.md#zuo-2000) add the
+evaporation it drives to the surface evaporation of a boiling droplet, as eq.
+$\eqref{eq:droplet-boiling}$ does. In W/m²/K, with $\Delta T$ in K,
+
+$$
+\begin{equation}
+h(\Delta T) = \max\left(760\,\Delta T^{0.26},\; \min\left(27\,\Delta T^{2.33},\; 13800\,\Delta T^{0.39}\right)\right),
+\label{eq:droplet-flash}
+\end{equation}
+$$
+
+Adachi et al.'s three branches, for $\Delta T$ below 5 K, from 5 to 25 K and
+above, each taken where it applies: they cross at 5.01 and 24.9 K, so the max
+and min join them continuously there instead of switching at 5 and 25 K, where
+they jump by 0.6% and 0.8%. The flash rate $\pi d^2 h\,\Delta T / L$
+therefore vanishes continuously, as $\Delta T^{1.26}$, at the boiling
+temperature: the switch from surface evaporation to flash boiling is smooth in
+the superheat, and a droplet below the boiling temperature is computed exactly
+as without it. The vapor leaves at the surface, at the boiling temperature, so
+the heat into the liquid, eq. $\eqref{eq:droplet-energy}$, is
+$M c_l\,\mathrm{d}T_p/\mathrm{d}t = Q - \dot m\,L(T_b)$: in gas that gives
+no heat ($T = T_b(p)$) the droplet's energy balance alone fixes its mass at
+every temperature,
+
+$$
+\begin{equation}
+\frac{M}{M_0} = \exp\left(-\frac{c_l\,(T_{p,0} - T_p)}{L(T_b)}\right),
+\label{eq:droplet-flash-fraction}
+\end{equation}
+$$
+
+whatever the rate, so that a droplet that flashes to the boiling temperature
+loses the adiabatic flash fraction $1 - e^{-c_l \Delta T_0 / L}$ of its mass
+(about $c_l \Delta T_0 / L$: 1.7% per 10 K for water, 8% for liquid oxygen).
+The flash rate relaxes the superheat on the time
+$\tau_{fl} = \rho_l c_l d / (6 h)$, linear in $d$ where $\tau_h$ is
+quadratic: $\tau_h / \tau_{fl} = h d / (k_f Nu_0)$, 0.7 at 1 K of superheat
+for a 50 µm water droplet at rest at 5 kPa, 5.4 at 10 K and 54 at 40 K.
+
+![Left: Adachi et al.'s flash-boiling heat transfer coefficient against the superheat, its three branches and their continuous join, with the gas-side coefficient of droplets of 5, 50, and 500 micrometers at rest. Right: the adiabatic flash fraction against the superheat for water, n-heptane, liquid methane, and liquid oxygen](../images/theory/flash_boiling_coefficient-light.svg#gh-light-mode-only)
+![Left: Adachi et al.'s flash-boiling heat transfer coefficient against the superheat, its three branches and their continuous join, with the gas-side coefficient of droplets of 5, 50, and 500 micrometers at rest. Right: the adiabatic flash fraction against the superheat for water, n-heptane, liquid methane, and liquid oxygen](../images/theory/flash_boiling_coefficient-dark.svg#gh-dark-mode-only)
+
+*Left: Adachi et al.'s coefficient, eq. $\eqref{eq:droplet-flash}$ (blue),
+its three branches (gray) and the gas-side coefficient $k_f Nu_0 / d$ of
+droplets at rest ($Nu_0 = 2$, $k_f = 0.027$ W/m/K, the film of a water droplet
+boiling at 5 kPa): above a few kelvin of superheat the bubbles take heat
+faster than the gas gives it to any droplet larger than a few micrometers.
+Right: the adiabatic flash fraction, eq. $\eqref{eq:droplet-flash-fraction}$,
+with $c_l$ and $L$ at the normal boiling point: a kelvin of superheat flashes
+0.17% of water but 0.8% of n-heptane or liquid oxygen, whose $c_l / L$ happen
+to agree, so cryogens and light fuels flash a large part of their mass.*
+
+**What is not validated.** Adachi et al.'s coefficient comes from nucleate
+boiling and is applied to every liquid; it, and the superposition of flash
+and surface evaporation, are validated in the literature through sprays
+(liquid length, vapor penetration), not single droplets. Mallard checks the
+exact limits: eq. $\eqref{eq:droplet-flash-fraction}$ to $10^{-6}$, the flash
+rate against eq. $\eqref{eq:droplet-flash}$, and the untouched subcooled
+droplet (`test/particles_evaporation_test.cpp`). Breakup by the growing
+bubbles, which shatters strongly superheated droplets, is
+[flash breakup](#flash-breakup), below.
 
 Above the critical pressure the boiling temperature is the critical
 temperature, and a droplet driven past it is evaluated at it.
@@ -1034,6 +1322,264 @@ slot. The gas composition at the droplet is its cell's average, so it is first
 order in space where the velocity and pressure the droplet reads are of the
 reconstruction's order: reconstructing the species to the droplet's position
 would need their gradients at every stage.
+
+## Secondary breakup
+
+`[particles.breakup]` breaks droplets up by the gas's aerodynamic forces, with
+one of two models of the literature; both act on parcels, after each step.
+The gas is that of the step's last stage at the droplet: its density
+$\rho_g$, and the droplet's speed relative to it $U = \lvert\mathbf{u} -
+\mathbf{v}\rvert$. The liquid's density, viscosity $\mu_l$ and surface tension
+$\sigma$ are at the droplet's temperature, and $r = d/2$; the Weber number is
+$We = \rho_g U^2 r / \sigma$.
+
+**Parcels.** A parcel of weight $w$ (droplets) whose droplets break up into
+children of radius $r_c < r$ becomes a parcel of the same droplets' mass
+fraction $f = (r_c/r)^3$: each droplet's mass, momentum and energy are
+multiplied by $f$ and the weight divided by it. Velocity and temperature are
+unchanged, and so are the parcel's mass, momentum and energy, to round-off
+(one product and one quotient). A child parcel that takes the fraction
+$\sigma$ of a parcel's mass in droplets of radius $r_c$ gets the parent's
+values times $(r_c/r)^3$ and the weight $w\sigma (r/r_c)^3$, while the
+parent's values are multiplied by $1 - \sigma$: the two together keep the
+parent's mass, momentum and energy to round-off, at its velocity and
+temperature. The gas receives nothing, so gas and droplets together conserve
+everything they did without breakup. Breakup after a rejected step
+(error-controlled steps) is skipped.
+
+**Taylor analogy breakup** ([O'Rourke and Amsden 1987](../references.md#orourke-amsden-1987)).
+The droplet's distortion $y = x / (C_b r)$, $x$ the displacement of its
+equator, is a forced, damped oscillator,
+
+$$
+\begin{equation}
+\ddot y = \frac{C_F}{C_b}\frac{\rho_g U^2}{\rho_l r^2} - \frac{C_k \sigma}{\rho_l r^3}\,y - \frac{C_d \mu_l}{\rho_l r^2}\,\dot y,
+\label{eq:tab}
+\end{equation}
+$$
+
+with $C_F = 1/3$, $C_k = 8$, $C_d = 5$, $C_b = 1/2$, which breaks up when
+$y$ reaches 1. Its equilibrium is $We_c = C_F We / (C_k C_b) = We / 12$; from
+rest it overshoots to $2 We_c$ undamped, so droplets break up above $We = 6$.
+Over a step the coefficients are frozen at the step's end and eq.
+$\eqref{eq:tab}$ is solved exactly,
+$y(t) = We_c + e^{-t/t_d}\left(a \cos\omega t + b \sin\omega t\right)$ with
+$1/t_d = C_d \mu_l / (2\rho_l r^2)$,
+$\omega^2 = C_k\sigma/(\rho_l r^3) - 1/t_d^2$, $a = y_0 - We_c$ and
+$b = (\dot y_0 + a/t_d)/\omega$: stable for any step, and exact for a droplet
+in a steady stream. The largest $y$ within the step is at its end or at the
+first maximum; if it reaches 1, the time it does is found by bisection and
+$\dot y$ taken there. Droplets with $\omega^2 \le 0$ do not oscillate and are
+left at $y = 0$. The children's Sauter mean radius is set by the energy of
+the oscillation,
+
+$$
+\begin{equation}
+r_{32} = \frac{r}{1 + \dfrac{8K}{20} + \dfrac{\rho_l r^3 \dot y^2}{\sigma}\dfrac{6K - 5}{120}}, \quad K = \frac{10}{3},
+\label{eq:tab-r32}
+\end{equation}
+$$
+
+and their sizes follow a $\chi^2$ distribution of that Sauter mean radius
+(by number $\propto e^{-3 r_c / r_{32}}$). Each parcel draws its children's
+radius from the distribution by mass, $\propto r_c^3 e^{-3 r_c / r_{32}}$ (a
+gamma distribution of shape 4, the sum of four exponential draws), so that
+the parcels together carry the mass in the right sizes; draws above the
+parent's radius are drawn again. The random numbers are counter-based
+(SplitMix64) and keyed by `seed`, the parcel's id and the bits of its mass,
+so they do not depend on the rank, the thread or the order of kernels. After
+breakup $y = \dot y = 0$. O'Rourke and Amsden also give the children a
+velocity normal to the relative velocity, $C_b r \dot y$, in a random
+direction; Mallard leaves it out, since a parcel takes one direction for all
+its children and would gain momentum.
+
+**Kelvin-Helmholtz/Rayleigh-Taylor** ([Reitz 1987](../references.md#reitz-1987);
+[Beale and Reitz 1999](../references.md#beale-reitz-1999)). Reitz's fit of
+the wavelength $\Lambda$ and growth rate $\Omega$ of the fastest
+Kelvin-Helmholtz wave on a liquid column in gas,
+
+$$
+\begin{equation}
+\frac{\Lambda}{r} = 9.02\,\frac{(1 + 0.45\,Oh^{1/2})(1 + 0.4\,Ta^{0.7})}{(1 + 0.87\,We^{1.67})^{0.6}}, \qquad
+\Omega \sqrt{\frac{\rho_l r^3}{\sigma}} = \frac{0.34 + 0.38\,We^{1.5}}{(1 + Oh)(1 + 1.4\,Ta^{0.6})},
+\label{eq:kh}
+\end{equation}
+$$
+
+with $Oh = \sqrt{We_l}/Re_l$, $We_l = \rho_l U^2 r/\sigma$,
+$Re_l = \rho_l U r / \mu_l$ and $Ta = Oh\sqrt{We}$, strips the droplet
+toward children of radius $r_c = B_0 \Lambda$:
+$\mathrm{d}r/\mathrm{d}t = -(r - r_c)/\tau_{KH}$,
+$\tau_{KH} = 3.726\,B_1 r / (\Lambda\Omega)$. Over a step, with $r_c$ and
+$\tau_{KH}$ frozen, $r_s \leftarrow r_c + (r_s - r_c)\,e^{-\Delta t/\tau_{KH}}$,
+exact and stable, where $r_s$ is the radius the droplet would have after the
+stripping so far; a droplet with $r_c \ge r_s$ is not stripped. The stripped
+fraction $\sigma = 1 - (r_s/r)^3$ of the droplet's mass is kept per droplet
+and stays in it until $\sigma m \ge$ `shed_fraction` $\times\, m_0$, $m_0$ the
+droplet's mass when it began to be stripped; it then leaves as a child parcel
+of droplets of radius $r_c$ (above) and $\sigma$ restarts, as in Reitz's
+model, where the stripped mass forms new parcels once it is a few percent of
+the parent's (Beale and Reitz). Each parcel thus sheds at most
+$1/$`shed_fraction` child parcels. A child parcel's id is
+$2^{52} + 2^{16}\,\mathrm{id} + k$ for the parent's $k$-th child, unique and
+exact in the double of the restart files, so it depends on neither rank nor
+order; child parcels are stripped in place, $r \leftarrow r_s$ each step,
+rather than shed children of their own. The droplet's
+front, decelerated at $g = U/\tau$ ($\tau$ its velocity relaxation time at
+the step's start), carries Rayleigh-Taylor waves of fastest wave number and
+growth rate
+
+$$
+\begin{equation}
+K_{RT} = \sqrt{\frac{g(\rho_l - \rho_g)}{3\sigma}}, \qquad
+\Omega_{RT} = \sqrt{\frac{2}{3\sqrt3\,\sigma}\frac{\left(g(\rho_l - \rho_g)\right)^{3/2}}{\rho_l + \rho_g}}.
+\label{eq:rt}
+\end{equation}
+$$
+
+While their half wavelength $\pi C_{RT}/K_{RT}$ is below $r$, the time they
+have grown is counted (per droplet, kept across restarts); once it exceeds
+$C_\tau/\Omega_{RT}$ the droplet breaks up into children of that radius and
+the count restarts, and its stripped mass with it, instead of being stripped
+in that step.
+$B_0 = 0.61$, $C_{RT} = 0.1$ and $C_\tau = 1$ are the usual constants; $B_1$
+depends on the injector (about 1 to 60) and defaults to 40.
+
+### Flash breakup
+
+`flash = "senda"` bursts superheated droplets, $\Delta T = T_p - T_b(p) > 0$
+at the gas pressure $p$, by the bubbles growing inside them
+([Senda et al. 1994](../references.md#senda-1994);
+[Kawano et al. 2004](../references.md#kawano-2004);
+[Saha et al. 2023](../references.md#saha-2023)). The bubbles' number per
+volume of liquid is Senda et al.'s fit,
+
+$$
+\begin{equation}
+n = 5.757\times10^{12}\,\exp\left(-\frac{5.279\ \mathrm{K}}{\Delta T}\right)\ \mathrm{m^{-3}},
+\label{eq:flash-n}
+\end{equation}
+$$
+
+and their radius $R$, kept per droplet, grows from zero at the inertial
+(Rayleigh) rate of a bubble whose vapor is at the liquid's saturation
+pressure,
+
+$$
+\begin{equation}
+\dot R = \sqrt{\frac{2}{3}\frac{p_{sat}(T_p) - p}{\rho_l}}.
+\label{eq:flash-growth}
+\end{equation}
+$$
+
+When the bubbles' volume fraction $n V_b / (1 + n V_b)$,
+$V_b = \tfrac43\pi R^3$, reaches the critical void fraction $\epsilon_c$
+(`void_fraction`, 0.55 after Kawano et al.), at
+
+$$
+\begin{equation}
+R_c = \left(\frac{3\,\epsilon_c}{4\pi\, n\,(1 - \epsilon_c)}\right)^{1/3},
+\label{eq:flash-burst}
+\end{equation}
+$$
+
+the liquid between them breaks up into droplets of their spacing, of radius
+$r_c = R_c$ (diameter $(6\epsilon_c / (\pi n (1 - \epsilon_c)))^{1/3}$, the
+size Kawano et al. and Saha et al. give the fragments), as a parcel by the
+rule above. A droplet with $r \le R_c$ does not burst; below the boiling
+temperature the bubbles collapse ($R = 0$), and the children of a burst start
+without bubbles and without the aerodynamic model's state (but for its count
+of child parcels, which keeps their ids unique), which a burst replaces in its
+step. Over a step $\dot R$ and $R_c$ are taken at the step's
+end, so the burst time is resolved to a step.
+
+Eq. $\eqref{eq:flash-growth}$ is the inertia-limited growth, the fastest
+possible: at small superheat the heat conducted to the bubble limits it
+(Plesset-Zwick growth, $R \propto \sqrt t$), and the burst comes later than
+here. Eq. $\eqref{eq:flash-n}$ is a fit to flash-boiling sprays applied to
+every liquid. The bubbles' volume is not added to the droplet's, and the
+heat they take is Adachi et al.'s flash rate (above), not their growth: the
+two models share the superheat but not the bubbles.
+
+**What breakup here is not.** Child parcels leave at their parent's velocity,
+without the velocity normal to the relative velocity some implementations
+add, and TAB and Rayleigh-Taylor breakup create no parcels (a parcel's
+droplets all take one size). The breakup is that of isolated droplets: no collisions or coalescence, no
+primary atomization of a liquid core (the parcels start as droplets), and no
+effect of nearby droplets on the gas the breakup sees beyond the coupling's.
+
+![Left: the distortion of the Taylor analogy from rest, undamped, for Weber numbers 3.6 to 12; it reaches the breakup amplitude 1 only above We = 6. Right: Reitz's Kelvin-Helmholtz children's radius B0 Lambda / r and growth rate against the gas Weber number for Ohnesorge numbers 0, 0.1 and 1](../images/theory/particle_breakup_models-light.svg#gh-light-mode-only)
+![Left: the distortion of the Taylor analogy from rest, undamped, for Weber numbers 3.6 to 12; it reaches the breakup amplitude 1 only above We = 6. Right: Reitz's Kelvin-Helmholtz children's radius B0 Lambda / r and growth rate against the gas Weber number for Ohnesorge numbers 0, 0.1 and 1](../images/theory/particle_breakup_models-dark.svg#gh-dark-mode-only)
+
+*Left: eq. $\eqref{eq:tab}$ from rest without damping, $y = We_c(1 - \cos\omega t)$:
+it reaches 1 (crosses) only for $We > 6$, the sooner the larger $We$. Right:
+eq. $\eqref{eq:kh}$: children smaller than the droplet ($B_0\Lambda/r < 1$,
+below the dotted line) from $We \approx 3$, and a growth rate that rises as
+$We^{1.5}$; viscosity (the Ohnesorge number) lengthens the waves and slows
+them.*
+
+**Validation.** The tests check eq. $\eqref{eq:tab}$'s exact integration and
+breakup time against its closed form, and a run's breakup time against it
+(within 2%, the droplet accelerating meanwhile); the children's Sauter radius
+of 2025 parcels against that of the truncated distribution (within 5%, about
+1.6% statistical); the first child parcel's time against the stripping law
+(within 5% and a step), its droplets' radius against $B_0\Lambda$ of eq.
+$\eqref{eq:kh}$ to round-off and its mass against the parent's loss, and the
+later children's 3% each; the Rayleigh-Taylor breakup time and child radius against eq.
+$\eqref{eq:rt}$ (within 3%, from the deceleration over a step); and
+conservation of mass, momentum and energy of a two-way coupled closed box to
+round-off. For flash breakup, a run's burst time against
+$R_c/\dot R$ from eqs. $\eqref{eq:flash-n}$ to $\eqref{eq:flash-burst}$
+(within 1% and a step) and its fragments' diameter $2R_c$ to $10^{-6}$, at
+two void fractions; no burst below the boiling temperature or of droplets
+smaller than the spacing; and conservation, rank and step-graph independence
+and restarts with flash breakup and KH-RT together. Spray penetration and drop sizes against experiments are
+[#765](https://github.com/MatthewBonanni/mallard/issues/765)'s.
+
+## Statistics of the particles on the gas
+
+`[[statistics.conditional]]` with `particles = true` samples the particles
+in place of the cells ([guide](../guide/statistics.md#droplets-and-sprays)).
+A sample at time $t_n$ gives particle $p$ the weight $\Delta t_n\,w_p\,f_c$,
+where $\Delta t_n$ is the time since the previous sample, $w_p$ the particles
+of its parcel (or their mass $w_p m_p$), and $f_c$ the fraction of the
+region in the particle's cell $c$; the particle falls in the bin $b$ of its
+values of the conditioning variables $\eta$ (the mixture fraction $Z$ of its
+cell, its diameter, ...). Over the samples, the particles' PDF of $\eta$ and
+the conditional mean of a variable $\phi$ are
+
+$$
+P_p(\eta_b) = \frac{W_b}{W\,\Delta\eta},
+\qquad
+\langle \phi \mid \eta_b \rangle_p = \frac{1}{W_b}\sum_n \Delta t_n \sum_{p \in b} w_p f_c\,\phi_p,
+\qquad
+W_b = \sum_n \Delta t_n \sum_{p \in b} w_p f_c,
+$$
+
+with $W$ the total weight, outside the ranges included, and $\Delta\eta$ the
+bin's width; the conditional variance is accumulated by Chan et al.'s
+pairwise update as for the cells. When $\eta$ are fields of the gas, the
+cells are binned in the same samples by their volume,
+$V_b = \sum_n \Delta t_n \sum_{c \in b} f_c V_c$, and
+
+$$
+\langle n \mid \eta_b \rangle = \frac{W_b}{V_b}
+$$
+
+is the number of particles (or their mass) per volume of the gas in the bin:
+the conditional mean of the number density, which is
+$\langle n \mid \eta \rangle = N\,P_p(\eta) / (V\,P_V(\eta))$ with $N$ and $V$
+the time integrals of the particles and the volume and $P_V$ the volume PDF
+of the cells. For droplets $\phi$ may be the evaporation rate
+$\dot m_p$ of the film models above, in the gas of the cell (without the
+limit to the step's mass), and $\langle \dot m \mid Z \rangle_p \langle n
+\mid Z \rangle$ by number is the vapor released per volume and time at the
+mixture fraction $Z$: where the fuel enters the gas relative to the
+stoichiometric mixture, the measure of spray-flame structure of
+[Réveillon & Vervisch (2005)](../references.md#reveillon-vervisch-2005). The
+sums of a sample are exact in fixed point, as for the cells, so the
+statistics are the same bit for bit on any number of ranks and continue
+bitwise across restarts.
 
 ## Injection
 

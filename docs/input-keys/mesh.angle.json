@@ -1,15 +1,21 @@
 {
  "default": "360.0",
+ "description": "Sector angle in degrees, in (0, 360] (default 360, the full annulus)",
  "dimension": "angle (rad)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#mesh",
  "set_in": [
   "examples/rotational_sector/annulus.toml",
+  "examples/rotational_sector/annulus_3d.toml",
   "examples/rotational_sector/sector.toml",
   "examples/rotational_sector/sector_3d.toml",
+  "examples/taylor_couette_rotating/inertial.toml",
+  "examples/taylor_couette_rotating/input.toml",
   "tools/dev/catalog_inputs/2d/sector.toml",
+  "tools/dev/catalog_inputs/3d/rotating_frame.toml",
   "tools/dev/catalog_inputs/3d/sector.toml"
  ],
  "type": "number",

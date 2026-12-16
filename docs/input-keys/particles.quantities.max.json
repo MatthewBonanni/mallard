@@ -1,7 +1,9 @@
 {
+ "description": "Expression whose largest (smallest) value at the steps' starts it is",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesquantities",
  "set_in": [
   "examples/particle_vortex/input.toml",
   "examples/tracer_vortex/input.toml"

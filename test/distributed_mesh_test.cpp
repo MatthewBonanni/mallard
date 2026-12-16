@@ -16,6 +16,7 @@
 #include <memory>
 #include <random>
 #include <set>
+#include <span>
 #include <unordered_map>
 #include <string>
 #include <utility>
@@ -451,6 +452,177 @@ TEST(DistributedMeshTest, HilbertPartitionSplitsTheGlobalCurveOrderEvenly) {
     for (uint32_t c = 0; c < distributed.n_block_cells(); c++) {
         ASSERT_EQ(owner[c], expected[distributed.first_cell() + c]) << "cell " << distributed.first_cell() + c;
     }
+}
+
+namespace {
+
+/** @brief A box of quads (hexahedra in 3D) with heavy cells, 20 cells' weight each, in its corner x, y < 0.3. */
+struct WeightedBox {
+    DistributedMesh mesh;
+    std::vector<uint64_t> weights;
+    WeightedBox()
+        : mesh(read_mesh_block(parse_toml(N_DIM == 2 ? "[mesh]\ntype = \"cartesian\"\nNx = 60\nNy = 48\n"
+                                                     : "[mesh]\ntype = \"cartesian\"\nNx = 20\nNy = 16\nNz = 12\n"))) {
+        for (const auto & x : mesh.block_cell_centers()) weights.push_back(x[0] < 0.3 && x[1] < 0.3 ? 20 : 1);
+    }
+
+    /** @brief Largest over mean weight of the parts of a partition into n_parts. */
+    double imbalance(const std::vector<int> & owner, int n_parts) const {
+        std::vector<uint64_t> part(static_cast<size_t>(n_parts), 0);
+        for (size_t c = 0; c < owner.size(); c++) part[static_cast<size_t>(owner[c])] += weights[c];
+        comm::allreduce(std::span<uint64_t>(part), comm::Op::SUM);
+        uint64_t total = 0;
+        for (const uint64_t w : part) total += w;
+        return double(*std::max_element(part.begin(), part.end())) * n_parts / double(total);
+    }
+};
+
+} // namespace
+
+/**
+ * @brief Weighted, the curve splits at equal weight: the part of a cell is its weight before it along the
+ *        curve, scaled to the parts; equal weights are the unweighted partition.
+ */
+TEST(DistributedMeshTest, WeightedHilbertPartitionSplitsTheCurveAtEqualWeight) {
+    const int n_parts = 5;
+    WeightedBox box;
+    const std::vector<int> owner = partition_hilbert(box.mesh, n_parts, box.weights);
+    const std::vector<uint64_t> equal(box.weights.size(), CELL_WEIGHT);
+    EXPECT_EQ(partition_hilbert(box.mesh, n_parts, equal), partition_hilbert(box.mesh, n_parts));
+
+    // Every cell's key, center and weight, gathered (test-only: global arrays)
+    const auto centers = box.mesh.block_cell_centers();
+    std::vector<double> flat;
+    for (size_t c = 0; c < centers.size(); c++) {
+        flat.insert(flat.end(), centers[c].begin(), centers[c].end());
+        flat.push_back(double(box.weights[c]));
+    }
+    std::vector<double> all;
+    std::vector<std::vector<double>> send(static_cast<size_t>(comm::size()), flat);
+    for (const auto & from : comm::alltoallv(send)) all.insert(all.end(), from.begin(), from.end());
+    const uint64_t n = all.size() / (N_DIM + 1);
+    ASSERT_EQ(n, box.mesh.n_global_cells());
+    std::array<double, N_DIM> lo, hi;
+    lo.fill(1e300);
+    hi.fill(-1e300);
+    for (uint64_t c = 0; c < n; c++) {
+        FOR_I_DIM {
+            lo[i] = std::min(lo[i], all[c * (N_DIM + 1) + i]);
+            hi[i] = std::max(hi[i], all[c * (N_DIM + 1) + i]);
+        }
+    }
+    std::vector<std::pair<uint64_t, uint64_t>> order(n);
+    uint64_t total = 0;
+    for (uint64_t c = 0; c < n; c++) {
+        std::array<double, N_DIM> x;
+        FOR_I_DIM x[i] = all[c * (N_DIM + 1) + i];
+        order[c] = {hilbert_key(x, lo, hi), c};
+        total += uint64_t(all[c * (N_DIM + 1) + N_DIM]);
+    }
+    std::sort(order.begin(), order.end());
+    std::vector<int> expected(n);
+    uint64_t before = 0;
+    for (const auto & [key, c] : order) {
+        expected[c] = static_cast<int>(before * uint64_t(n_parts) / total);
+        before += uint64_t(all[c * (N_DIM + 1) + N_DIM]);
+    }
+    for (uint32_t c = 0; c < box.mesh.n_block_cells(); c++) {
+        ASSERT_EQ(owner[c], expected[box.mesh.first_cell() + c]) << "cell " << box.mesh.first_cell() + c;
+    }
+    EXPECT_GT(box.imbalance(partition_hilbert(box.mesh, n_parts), n_parts), 1.5);
+    EXPECT_LT(box.imbalance(owner, n_parts), 1.05);
+}
+
+/** @brief Weighted, the slabs of the multi-jagged partition hold equal weight; equal weights change nothing. */
+TEST(DistributedMeshTest, WeightedMultijaggedPartitionBalancesTheWeight) {
+    for (const int n_parts : {3, 4, 6}) {
+        WeightedBox box;
+        const std::vector<uint64_t> equal(box.weights.size(), CELL_WEIGHT);
+        const std::vector<int> unweighted = partition_multijagged(box.mesh, n_parts);
+        EXPECT_EQ(partition_multijagged(box.mesh, n_parts, equal), unweighted) << n_parts << " parts";
+        EXPECT_GT(box.imbalance(unweighted, n_parts), 1.5) << n_parts << " parts";
+        EXPECT_LT(box.imbalance(partition_multijagged(box.mesh, n_parts, box.weights), n_parts), 1.1)
+            << n_parts << " parts";
+    }
+}
+
+/** @brief Each particle adds its cost to its cell, up to 1/32 of the average part's weight; no cost, no weights. */
+TEST(DistributedMeshTest, ParticleWeightsAddEachParticlesCostToItsCellUpToACap) {
+    WeightedBox box;
+    const uint64_t n = box.mesh.n_global_cells();
+    // On 2 parts the capped weights sum to 64 times the cap: (n - 2) light cells, cell 0 and the capped cell
+    const uint64_t cap = ((n - 2) * CELL_WEIGHT + CELL_WEIGHT + 3 * CELL_WEIGHT / 2) / 63;
+    // Cell 0 holds 3 particles, the last cell more than the cap
+    std::vector<double> cells = {0.0, 0.0, 0.0};
+    for (uint64_t k = 0; k < 2 * n; k++) cells.push_back(double(n - 1));
+    EXPECT_TRUE(particle_weights(box.mesh, 2, cells, 0.0).empty());
+    EXPECT_TRUE(particle_weights(box.mesh, 2, {}, 0.5).empty());
+    const std::vector<uint64_t> w = particle_weights(box.mesh, 2, cells, 0.5);
+    ASSERT_EQ(w.size(), box.mesh.n_block_cells());
+    for (uint32_t c = 0; c < box.mesh.n_block_cells(); c++) {
+        const uint64_t g = box.mesh.first_cell() + c;
+        EXPECT_EQ(w[c], g == 0 ? CELL_WEIGHT + 3 * CELL_WEIGHT / 2 : g == n - 1 ? cap : CELL_WEIGHT) << "cell " << g;
+    }
+}
+
+/**
+ * @brief Each point goes to the block cell with the nearest vertex average, whichever rank holds it, ties to the lowest
+ *        global id; a point outside the box to the cell nearest it.
+ */
+TEST(DistributedMeshTest, NearestBlockCellsMatchASearchOfEveryCell) {
+    // Cells of power-of-two sizes, so that a point on a face is exactly as far from the centers of both its cells
+    const DistributedMesh mesh(read_mesh_block(parse_toml(
+        N_DIM == 2 ? "[mesh]\ntype = \"cartesian\"\nNx = 64\nNy = 32\n"
+                   : "[mesh]\ntype = \"cartesian\"\nNx = 32\nNy = 16\nNz = 8\n")));
+    std::vector<std::array<double, N_DIM>> points;
+    std::mt19937_64 random(7);
+    std::uniform_real_distribution<double> u(-0.1, 1.1);
+    for (int k = 0; k < 500; k++) {
+        std::array<double, N_DIM> x;
+        FOR_I_DIM x[i] = u(random);
+        points.push_back(x);
+    }
+    // On the face between the first two cells along x, and far outside the box
+    const std::array<double, 3> on_face = N_DIM == 2 ? std::array<double, 3>{1.0 / 64, 1.0 / 64, 0.0}
+                                                      : std::array<double, 3>{1.0 / 32, 1.0 / 32, 1.0 / 16};
+    std::array<double, N_DIM> face, far;
+    FOR_I_DIM {
+        face[i] = on_face[i];
+        far[i] = -50.0;
+    }
+    points.push_back(face);
+    points.push_back(far);
+
+    // Every cell's center, gathered (test-only: global arrays)
+    const auto centers = mesh.block_cell_centers();
+    std::vector<double> flat;
+    for (size_t c = 0; c < centers.size(); c++) {
+        flat.push_back(double(mesh.first_cell() + c));
+        flat.insert(flat.end(), centers[c].begin(), centers[c].end());
+    }
+    const std::vector<double> all = comm::allgatherv(flat);
+    std::vector<double> expected;
+    int ties = 0;
+    for (const auto & x : points) {
+        double best = 1e300, best_g = 0.0;
+        ties = 0;
+        for (size_t k = 0; k < all.size(); k += N_DIM + 1) {
+            double d2 = 0.0;
+            FOR_I_DIM d2 += (x[i] - all[k + 1 + i]) * (x[i] - all[k + 1 + i]);
+            if (d2 == best) ties++;
+            if (d2 < best || (d2 == best && all[k] < best_g)) {
+                if (d2 < best) ties = 1;
+                best = d2;
+                best_g = all[k];
+            }
+        }
+        expected.push_back(best_g);
+        if (&x == &points[points.size() - 2]) {
+            EXPECT_EQ(ties, 2);
+        }
+    }
+    EXPECT_EQ(nearest_block_cells(mesh, points), expected);
+    EXPECT_TRUE(nearest_block_cells(mesh, {}).empty());
 }
 
 TEST(DistributedMeshTest, OwnedCellsAndFacesNearThePartitionComeLast) {

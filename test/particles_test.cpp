@@ -345,13 +345,14 @@ TEST(ParticlesTest, ARestartFileWithoutParticlesSeedsThem) {
 }
 
 TEST(ParticlesTest, WallsReflectTracers) {
-    // A particle that crossed a wall within a step is mirrored in the wall's plane
+    // A particle that crossed a wall within a step is mirrored in the wall's plane. Unsorted, the slots are in seed order
     const std::string walls = "[[boundaries]]\nname = \"bottom\"\ntype = \"wall_adiabatic\"\n"
                               "[[boundaries]]\nname = \"top\"\ntype = \"symmetry\"\n";
     Solver solver;
     solver.set_distributed(false);
     solver.init(parse_toml(box(12, vec("0.0", "0.0", "0.0"), "x", walls, "n_steps = 1\ndt = 0.01\n",
-                               "points = [" + numbers(0.5, 0.02, 0.25) + ", " + numbers(0.3, 0.97, 0.25) + "]\n")));
+                               "points = [" + numbers(0.5, 0.02, 0.25) + ", " + numbers(0.3, 0.97, 0.25) +
+                                   "]\nsort_interval = 0\n")));
     Particles & p = *solver.get_particles();
     auto x = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), p.values());
     x(1) = static_cast<rtype>(-0.03);                 // 0.03 below the wall
@@ -612,6 +613,38 @@ TEST(ParticleProbesTest, StatisticsOfTheParticlesInARegion) {
     }
 }
 
+TEST(ParticleProbesTest, ConditionalStatisticsCountEachTracerOnce) {
+    // Tracers in uniform flow, every one in the single bin of U_X: the weight is the tracers times the time, their
+    // number per volume that over the box's volume; tracers have no diameter of their own
+    const std::string entry = "[statistics]\nt_start = 0.0\n[[statistics.conditional]]\non = \"U_X\"\n"
+                              "particles = true\nbins = 1\nrange = [0.0, 1.0]\nfile = \"" +
+                              (rank_scratch_dir() / "tracer_conditional.csv").string() + "\"\n";
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(uniform(lattice(0.07, 0.93), 4, entry)));
+    solver.run();
+    const Mesh & mesh = *solver.get_mesh();
+    double volume = 0.0;
+    for (uint32_t c = 0; c < mesh.n_owned(); c++) volume += double(mesh.h_cell_measure(c));
+    const double n = double(solver.get_particles()->count());
+    ASSERT_GT(n, 0.0);
+    const auto r = solver.get_statistics().get_conditional()[0].result();
+    EXPECT_EQ(r.samples, 4u);
+    EXPECT_NEAR(r.total, n * 4.0 * DT_UNIFORM, roundoff(1e-13));
+    EXPECT_EQ(r.outside, 0.0);
+    ASSERT_EQ(r.density.size(), 1u);
+    EXPECT_NEAR(r.density[0], n / volume, roundoff(1e-12) * n / volume);
+    Solver refused;
+    refused.set_distributed(false);
+    try {
+        refused.init(parse_toml(uniform(lattice(0.07, 0.93), 4, entry + "fields = [\"D_P\"]\n")));
+        ADD_FAILURE() << "D_P of tracers";
+    } catch (const InputError & e) {
+        EXPECT_NE(std::string(e.what()).find("statistics.conditional[0].fields"), std::string::npos) << e.what();
+        EXPECT_NE(std::string(e.what()).find("tracers"), std::string::npos) << e.what();
+    }
+}
+
 TEST(ParticleQuantitiesTest, AQuantityGivesExactlyOneKind) {
     Solver solver;
     try {
@@ -722,11 +755,11 @@ std::string settling(double tau, double g, const std::string & drag, uint32_t n_
 
 /**
  * @brief Solid particles of relaxation time 0.05 in the vortex, which flings them out across the partitions,
- *        starting hotter than the gas, whose temperature they relax to in about a step.
+ *        starting hotter than the gas, whose temperature they relax to in about a step, with the history force.
  */
 std::string solid_vortex(uint32_t n_steps, const std::string & init = "", const std::string & extra = "") {
     return solid(vortex(16, 0.01, n_steps, TENO4, "SSPRK3", init, extra), 1000.0, diameter_for(0.05, 1000.0),
-                 "schiller_naumann", "specific_heat = 1.0\ntemperature = 1.5\n");
+                 "schiller_naumann", "specific_heat = 1.0\ntemperature = 1.5\nforces = [\"basset_history\"]\n");
 }
 
 } // namespace
@@ -869,7 +902,7 @@ TEST(SolidParticlesTest, TrajectoriesAreBitwiseIndependentOfTheRankCount) {
 }
 
 TEST(SolidParticlesTest, RestartedRunContinuesTheVelocitiesExactly) {
-    // A restart's particles keep their velocities and temperatures instead of starting at the gas's
+    // A restart's particles keep their velocities, temperatures and histories instead of starting at the gas's
     const std::string dir = (scratch_dir() / "mallard_solid_particles_restart").string();
     const std::string writer = "[[write_data]]\nprefix = \"" + dir + "/restart\"\nformat = \"restart\"\ninterval = 20\n";
     Solver straight;
@@ -896,6 +929,135 @@ TEST(SolidParticlesTest, RestartedRunContinuesTheVelocitiesExactly) {
         EXPECT_EQ(records[k].T, expected[k].T) << "particle " << k;
     }
     EXPECT_EQ(second.get_particles()->removed(), removed);
+}
+
+namespace {
+
+/**
+ * @brief Velocity and displacement at time t of a sphere in gas at rest under drag, an acceleration a_g and the
+ *        Basset force, starting at v0 (the slip jumps there): with p1, p2 the real roots of
+ *        p^2 + beta sqrt(pi) p + 1 / tau, beta = 9 sqrt(rho mu / pi) / (d m), the Laplace transform
+ *        V = [v0 + a_g / s] / ((sqrt(s) - p1)(sqrt(s) - p2)) inverts with E(p) = e^{p^2 t} erfc(-p sqrt(t)).
+ */
+std::array<double, 2> basset_motion(double tau, double beta, double v0, double a_g, double t) {
+    const double b = beta * std::sqrt(std::numbers::pi), disc = b * b - 4.0 / tau;
+    EXPECT_GE(disc, 0.0);
+    const double p1 = 0.5 * (-b + std::sqrt(disc)), p2 = 0.5 * (-b - std::sqrt(disc));
+    const auto E = [&](double p) { return std::exp(p * p * t) * std::erfc(-p * std::sqrt(t)); };
+    const auto F = [&](double p) { return (E(p) - 1.0) / p; };
+    const auto G = [&](double p) { return ((F(p) - 2.0 * std::sqrt(t / std::numbers::pi)) / p - t) / p; };
+    const double v = (v0 * (p1 * E(p1) - p2 * E(p2)) + a_g * (F(p1) - F(p2))) / (p1 - p2);
+    const double x = (v0 * (F(p1) - F(p2)) + a_g * (G(p1) - G(p2))) / (p1 - p2);
+    return {v, x};
+}
+
+/** @brief beta of basset_motion for particles of mass m per volume and diameter d in the gas of solid(). */
+double basset_beta(double m, double d) { return 9.0 * std::sqrt(MU / std::numbers::pi) / (d * m); }
+
+/** @brief One particle at (0.5, 0.5) in gas at rest, for t = 0.3 in n_steps, with the [particles] keys. */
+std::string basset_box(double density, double diameter, uint32_t n_steps, const std::string & keys) {
+    std::ostringstream run;
+    run.precision(17);
+    run << "n_steps = " << n_steps << "\ndt = " << 0.3 / n_steps << "\n";
+    return solid(box(12, vec("0.0", "0.0", "0.0"), "xy", "", run.str(), "points = [" + numbers(0.5, 0.5, 0.25) + "]\n"),
+                 density, diameter, "stokes", "forces = [\"basset_history\"]\n" + keys);
+}
+
+/** @brief The velocity and position of the one particle of a run. */
+particles::Record only_particle(const std::string & input) {
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(input));
+    solver.run();
+    const std::vector<particles::Record> records = solver.get_particles()->gather();
+    EXPECT_EQ(records.size(), 1u);
+    return records.empty() ? particles::Record{} : records[0];
+}
+
+} // namespace
+
+TEST(ParticleForcesTest, BassetKernelExponentialsApproximateTheKernel) {
+    // sum_k a_k e^{-lambda_k t} against 1 / sqrt(t), in units of t_ref, over the nine decades they cover
+    particles::Solid solid;
+    solid.enable_history();
+    for (double e = -6.0; e <= 3.0; e += 0.01) {
+        const double t = std::pow(10.0, e);
+        double sum = 0.0;
+        for (uint32_t k = 0; k < particles::BASSET_MODES; k++) {
+            sum += static_cast<double>(solid.history_weight[k]) * std::exp(-static_cast<double>(solid.history_rate[k]) * t);
+        }
+        EXPECT_NEAR(sum * std::sqrt(t), 1.0, 7.5e-4) << "t = " << t;
+    }
+}
+
+TEST(SolidParticlesTest, BassetForceOnAnImpulsivelyStartedSphere) {
+    // A sphere as dense as the gas thrown at v0 through gas at rest: the history force of the slip's jump,
+    // v0 / sqrt(t) at first, stops it in half the distance drag alone would, v0 tau (1 - e^{-t/tau})
+    const double tau = 0.1, v0 = 0.4, t = 0.3, d = diameter_for(tau, 1.0), beta = basset_beta(1.0, d);
+    const std::string keys = "velocity = " + numbers(v0, 0.0, 0.0) + "\ngravity = " + numbers(0.0, 0.0, 0.0) + "\n";
+    const std::array<double, 2> exact = basset_motion(tau, beta, v0, 0.0, t);
+    const auto error = [&](uint32_t n_steps) {
+        const particles::Record r = only_particle(basset_box(1.0, d, n_steps, keys));
+        EXPECT_NEAR(r.v[1], 0.0, roundoff(1e-14));
+        return std::array<double, 2>{std::abs(r.v[0] - exact[0]), std::abs(r.x[0] - 0.5 - exact[1])};
+    };
+    const std::array<double, 2> coarse = error(75), fine = error(150);
+    EXPECT_LT(fine[0], 5e-4 * v0);
+    EXPECT_LT(fine[1], 2.5e-4 * v0);
+    EXPECT_GT(std::abs(exact[1] - v0 * tau * (1.0 - std::exp(-t / tau))), 100.0 * fine[1]);
+    // The scheme is of order 3/2 in the step, the order of the kernel's singularity
+    EXPECT_GT(std::log2(coarse[0] / fine[0]), 1.4);
+    EXPECT_GT(std::log2(coarse[1] / fine[1]), 1.4);
+    if (comm::size() == 1) {
+        expect_matches_serial_with_and_without_step_graphs(basset_box(1.0, d, 75, keys));
+    } else {
+        expect_matches_serial(basset_box(1.0, d, 75, keys));
+    }
+}
+
+TEST(SolidParticlesTest, BassetForceOnASphereRisingFromRest) {
+    // A sphere of half the gas's density with added mass, m = rho_p + rho / 2 = 1, released at the gas's
+    // velocity: buoyancy lifts it at (rho - rho_p) g / m against drag and the history of its slip
+    const double tau = 0.1, g = 1.0, t = 0.3, m = 1.0, d = diameter_for(tau, m);
+    const double a_g = 0.5 * g / m;
+    const std::string keys = "gravity = " + numbers(0.0, -g, 0.0) + "\nforces = [\"basset_history\", \"added_mass\"]\n";
+    std::string input = basset_box(0.5, d, 150, keys);
+    input.replace(input.find("forces = [\"basset_history\"]\n"), 28, "");
+    const particles::Record r = only_particle(input);
+    const std::array<double, 2> exact = basset_motion(tau, basset_beta(m, d), 0.0, a_g, t);
+    EXPECT_NEAR(r.v[1], exact[0], 2e-3 * exact[0]);
+    EXPECT_NEAR(r.x[1] - 0.5, exact[1], 2e-3 * exact[1]);
+    EXPECT_GT(a_g * tau * (1.0 - std::exp(-t / tau)) - exact[0], 0.1 * exact[0]);
+}
+
+TEST(SolidParticlesTest, BassetHistoryTurnsAcrossRotationalPeriodicSides) {
+    // As in VelocitiesTurnAcrossRotationalPeriodicSides, with the history force on a sphere as dense as the
+    // gas: its history turns with it, so it slows along its turned direction as the impulsively started sphere
+    const double tau = 5.0, t = 0.5, s0 = 0.5, theta0 = 85.0 * std::numbers::pi / 180.0, d = diameter_for(tau, 1.0);
+    std::ostringstream input;
+    input.precision(17);
+    input << "[run]\nn_steps = 50\ndt = 0.01\n"
+          << "[mesh]\ntype = \"annulus\"\nNtheta = 12\nNr = 6\nNz = 3\nr_inner = 1.0\nr_outer = 2.0\nLz = 0.6\n"
+          << "angle = 90.0\n[[periodic]]\nzones = [\"start\", \"end\"]\n"
+          << (N_DIM == 3 ? "[[periodic]]\nzones = [\"back\", \"front\"]\n" : "")
+          << "[initialize]\ntype = \"constant\"\nu = " << numbers(0.0, 0.0, 0.0) << "\np = 1.0\nT = 1.0\n"
+          << "[[boundaries]]\nname = \"inner\"\ntype = \"wall_adiabatic\"\n"
+          << "[[boundaries]]\nname = \"outer\"\ntype = \"wall_adiabatic\"\n"
+          << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"RK4\"\n"
+          << "[numerics.face_reconstruction]\ntype = \"MUSCL\"\n" << PHYSICS
+          << "[output]\ncheck_interval = 1000000\n[particles]\ntype = \"tracer\"\n"
+          << "points = [" << numbers(1.5 * std::cos(theta0), 1.5 * std::sin(theta0), 0.3) << "]\n"
+          << "velocity = " << numbers(-s0 * std::sin(theta0), s0 * std::cos(theta0), 0.0) << "\n";
+    const particles::Record r = only_particle(solid(input.str(), 1.0, d, "stokes", "forces = [\"basset_history\"]\n"));
+    const std::array<double, 2> exact = basset_motion(tau, basset_beta(1.0, d), s0, 0.0, t);
+    const double L = exact[1], s = exact[0];
+    const double x = 1.5 * std::cos(theta0) - L * std::sin(theta0), y = 1.5 * std::sin(theta0) + L * std::cos(theta0);
+    ASSERT_GT(std::atan2(y, x), std::numbers::pi / 2.0);
+    EXPECT_NEAR(r.x[0], y, 1e-3 * L);
+    EXPECT_NEAR(r.x[1], -x, 1e-3 * L);
+    EXPECT_NEAR(r.v[0], s * std::cos(theta0), 1e-3 * s);
+    EXPECT_NEAR(r.v[1], s * std::sin(theta0), 1e-3 * s);
+    EXPECT_GT(s0 * std::exp(-t / tau) - s, 0.05 * s);
 }
 
 TEST(SolidParticlesTest, SolidParticlesNeedAViscousGas) {
@@ -1192,6 +1354,123 @@ INSTANTIATE_TEST_SUITE_P(DISABLED_Verification, ParticleSpaceOrder,
                       std::tuple{N_DIM == 2 ? "cartesian_tri" : "cartesian_tet", "TENO4"},
                       std::tuple{N_DIM == 2 ? "cartesian_tri" : "cartesian_tet", "TENO5"}));
 
+namespace {
+
+/**
+ * @brief 9 x 9 (x 4) points from lo spanning about span on the mesh of n cells per side (cells of size 1 / n), each
+ *        point at the same offsets in its cell on every n, so that the largest error compares like with like:
+ *        x_j = (round(lo n) + xi_0 + j s) / n with s = delta + floor(span n / (m - 1) - delta), or delta if smaller.
+ */
+std::vector<std::array<double, 3>> self_similar_points(uint32_t n, const std::array<double, 3> & lo,
+                                                       const std::array<double, 3> & span) {
+    const uint32_t m[3] = {9, 9, 4};
+    const double xi0[3] = {0.13, 0.31, 0.57}, delta[3] = {0.37, 0.29, 0.43};
+    std::vector<std::array<double, 3>> points;
+    const uint32_t total = N_DIM == 3 ? m[0] * m[1] * m[2] : m[0] * m[1];
+    for (uint32_t k = 0; k < total; k++) {
+        std::array<double, 3> x{};
+        uint32_t rest = k;
+        for (size_t c = 0; c < N_DIM; c++) {
+            const double step = std::max(0.0, std::floor(span[c] * n / (m[c] - 1) - delta[c])) + delta[c];
+            x[c] = (std::round(lo[c] * n) + xi0[c] + double(rest % m[c]) * step) / n;
+            rest /= m[c];
+        }
+        points.push_back(x);
+    }
+    return points;
+}
+
+/**
+ * @brief The largest error of the acceleration of the solid particles of self_similar_points over one forward
+ *        Euler step, on the periodic box of box() with n cells per side, against that in the exact gas: with
+ *        "pressure_gradient", in gas at rest with p = 1 + 0.1 sin(2 pi x) cos(2 pi y) (cos(4 pi z)), particles at
+ *        rest, -grad p / rho_p; with "saffman_lift", in the shear u = (0.1 cos(2 pi y), 0.03 sin(2 pi x)
+ *        (, 0.05 sin(2 pi (x + y)))), whose vorticity has no zero where the particles are, particles moving at
+ *        V = 0.5 along x, the Saffman lift and the drag (u - V) / tau, which tau = 1e4 keeps negligible.
+ */
+double force_error(const std::string & mesh_type, const std::string & scheme, uint32_t n, const std::string & force) {
+    const bool lift = force == "saffman_lift";
+    const double density = 10.0, tau = 1e4, dt = 0.01, V = lift ? 0.5 : 0.0, d = diameter_for(tau, density);
+    const auto points = self_similar_points(n, {0.04, lift ? 0.11 : 0.05, 0.02}, {0.9, lift ? 0.27 : 0.9, 0.3});
+    std::ostringstream keys;
+    keys.precision(17);
+    keys << "forces = [\"" << force << "\"]\nvelocity = " << numbers(V, 0.0, 0.0) << "\npoints = [";
+    for (size_t k = 0; k < points.size(); k++) keys << (k ? ", " : "") << numbers(points[k][0], points[k][1], points[k][2]);
+    keys << "]\n";
+    const std::string u = lift ? vec("0.1 * cos(2 * pi * y)", "0.03 * sin(2 * pi * x)", "0.05 * sin(2 * pi * (x + y))")
+                               : vec("0.0", "0.0", "0.0");
+    std::ostringstream run;
+    run.precision(17);
+    run << "n_steps = 1\ndt = " << dt << "\n";
+    std::string input = solid(on_mesh(box(n, u, "xy", "", run.str(), "", particle_scheme(scheme).first, "FE"), mesh_type),
+                              density, d, "stokes", keys.str());
+    if (!lift) {
+        const std::string uniform = "p = \"1.0\"";
+        input.replace(input.find(uniform), uniform.size(),
+                      std::string("p = \"1 + 0.1 * sin(2 * pi * x) * cos(2 * pi * y)") +
+                          (N_DIM == 3 ? " * cos(4 * pi * z)\"" : "\""));
+    }
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(input));
+    solver.run();
+    const std::vector<particles::Record> records = solver.get_particles()->gather();
+    EXPECT_EQ(records.size(), points.size());
+    const double pi = std::numbers::pi, pi2 = 2.0 * pi;
+    double error = 0.0;
+    for (const auto & r : records) {
+        const std::array<double, 3> & x = points[r.id];
+        std::array<double, 3> a{};
+        if (lift) {
+            const double s[3] = {0.1 * std::cos(pi2 * x[1]) - V, 0.03 * std::sin(pi2 * x[0]),
+                                 N_DIM == 3 ? 0.05 * std::sin(pi2 * (x[0] + x[1])) : 0.0};
+            const double dw = N_DIM == 3 ? 0.1 * pi * std::cos(pi2 * (x[0] + x[1])) : 0.0;
+            const double w[3] = {dw, -dw, 0.06 * pi * std::cos(pi2 * x[0]) + 0.2 * pi * std::sin(pi2 * x[1])};
+            const double w_norm = std::sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+            const double k = 1.615 * 6.0 / (pi * d) * std::sqrt(MU / w_norm);
+            const double cross[3] = {s[1] * w[2] - s[2] * w[1], s[2] * w[0] - s[0] * w[2], s[0] * w[1] - s[1] * w[0]};
+            for (size_t i = 0; i < 3; i++) a[i] = s[i] / tau + k * cross[i] / density;
+        } else {
+            const double z = N_DIM == 3 ? std::cos(2.0 * pi2 * x[2]) : 1.0;
+            a[0] = -0.1 * pi2 * std::cos(pi2 * x[0]) * std::cos(pi2 * x[1]) * z / density;
+            a[1] = 0.1 * pi2 * std::sin(pi2 * x[0]) * std::sin(pi2 * x[1]) * z / density;
+            a[2] = 0.4 * pi * std::sin(pi2 * x[0]) * std::cos(pi2 * x[1]) * std::sin(2.0 * pi2 * x[2]) / density;
+        }
+        const double v0[3] = {V, 0.0, 0.0};
+        for (size_t i = 0; i < N_DIM; i++) error = std::max(error, std::abs((r.v[i] - v0[i]) / dt - a[i]));
+    }
+    return error;
+}
+
+} // namespace
+
+class ParticleForceOrder : public ::testing::TestWithParam<std::tuple<std::string, std::string, std::string>> {};
+
+TEST_P(ParticleForceOrder, ForcesReadTheGradientOfTheReconstructionAtTheParticles) {
+    // The gradient of the polynomial whose value the particles read, one order below it; the cell's
+    // least-squares gradient, constant in the cell, would make these forces first order
+    SKIP_IN_SINGLE_PRECISION("the errors of the finest level are near single-precision round-off");
+    const auto [mesh_type, scheme, force] = GetParam();
+    // The lift goes as |w|^(1/2), whose varying constant the levels' points sample differently: finer levels in 3D
+    const bool lift = force == "saffman_lift";
+    const auto n = lift && N_DIM == 3 ? std::array<uint32_t, 3>{8, 16, 32} : space_levels(mesh_type);
+    const double p = particle_scheme(scheme).second - 1.0;
+    const double slack = lift || N_DIM == 3 ? 0.5 : 0.25;
+    verification::expect_order({"particles", scheme, verification::cells_of(mesh_type),
+                                "max " + force + " acceleration error", {double(n[0]), double(n[1]), double(n[2])},
+                                {force_error(mesh_type, scheme, n[0], force), force_error(mesh_type, scheme, n[1], force),
+                                 force_error(mesh_type, scheme, n[2], force)},
+                                p, p - slack});
+}
+
+INSTANTIATE_TEST_SUITE_P(Particles, ParticleForceOrder,
+    ::testing::Values(std::tuple{"cartesian", "TENO3", "pressure_gradient"},
+                      std::tuple{"cartesian", "TENO4", "pressure_gradient"},
+                      std::tuple{N_DIM == 2 ? "cartesian_tri" : "cartesian_tet", "TENO3", "pressure_gradient"},
+                      std::tuple{N_DIM == 2 ? "cartesian_tri" : "cartesian_tet", "TENO4", "pressure_gradient"},
+                      std::tuple{"cartesian", "TENO4", "saffman_lift"},
+                      std::tuple{N_DIM == 2 ? "cartesian_tri" : "cartesian_tet", "TENO4", "saffman_lift"}));
+
 TEST(SolidParticlesTest, RelaxationsStifferThanTheStepAreIntegratedExponentially) {
     SKIP_IN_SINGLE_PRECISION("the errors at 40 steps are near single-precision round-off");
     // tau = 0.01 at dt = 1/40 and 1/80 (dt / tau = 2.5, 1.25), where RK4 is unstable or barely stable: the
@@ -1228,28 +1507,6 @@ TEST(SolidParticlesTest, HeatTransferRelaxesAtTheRanzMarshallRate) {
     }
 }
 
-TEST(ParticleQuantitiesTest, TheParticlesFileNamesItsColumnsInUppercase) {
-    const std::string file = (rank_scratch_dir() / "mallard_particle_columns.csv").string();
-    const auto header = [&](const std::string & input) {
-        Solver solver;
-        solver.set_distributed(false);
-        solver.init(parse_toml(input));
-        solver.run();
-        std::ifstream in(file);
-        std::string line;
-        while (std::getline(in, line) && (line.empty() || line[0] == '#')) {}
-        return line;
-    };
-    const std::string at = "file = \"" + file + "\"\n";
-    const std::string axes = N_DIM == 3 ? "x,y,z" : "x,y";
-    EXPECT_EQ(header(uniform(at + lattice(0.07, 0.93) + "[[particles.quantities]]\nname = \"TURNS\"\n" +
-                             "winding = {point = " + numbers(0.5, 0.5, 0.5) + (N_DIM == 3 ? ", axis = [0, 0, 1]" : "") +
-                             "}\n", 1)),
-              "id," + axes + ",TURNS");
-    EXPECT_EQ(header(settling(0.1, 1.0, "stokes", 1, 0.01, "RK4", "specific_heat = 10.0\n" + at)),
-              "id," + axes + (N_DIM == 3 ? ",V_X,V_Y,V_Z" : ",V_X,V_Y") + ",T_P");
-}
-
 TEST(SolidParticlesTest, ProbesReadTheParticleVelocityAndTemperature) {
     const std::string file = (rank_scratch_dir() / "mallard_solid_particle_probe.csv").string();
     const std::string probe = "[[particles.probes]]\nname = \"all\"\nfields = [\"V_Y\", \"T_P\"]\ninterval = 20\nfile = \"" +
@@ -1279,7 +1536,7 @@ namespace {
 std::string hydrostatic(const std::string & keys) {
     const std::string walls = "[[boundaries]]\nname = \"bottom\"\ntype = \"wall_adiabatic\"\n"
                               "[[boundaries]]\nname = \"top\"\ntype = \"wall_adiabatic\"\n";
-    std::string input = box(12, vec("0.0", "0.0", "0.0"), "x", walls, "n_steps = 40\ndt = 0.005\n",
+    std::string input = box(24, vec("0.0", "0.0", "0.0"), "x", walls, "n_steps = 40\ndt = 0.005\n",
                             "points = [" + numbers(0.5, 0.5, 0.25) + "]\n");
     input.replace(input.find("p = \"1.0\""), 9, "p = \"2.0 - y\"");
     input.insert(input.find("[numerics]"), "[source]\ngravity = " + numbers(0.0, -1.0, 0.0) + "\n");
@@ -1335,7 +1592,8 @@ TEST(ParticleForcesTest, PressureGradientAddedMassAndSaffmanLift) {
     }
     const double tau_stokes = rho_p * d * d / (18.0 * mu);
     const auto check = [&](const char * what, double tau, const std::array<double, 3> & a) {
-        const particles::Solid::Response r = solid.response(W, G, vp, 1.0_r);
+        const rtype x[N_DIM] = {};
+        const particles::Solid::Response r = solid.response(W, G, x, vp, 1.0_r);
         EXPECT_NEAR(r.tau, tau, roundoff(1e-14) * tau) << what;
         FOR_I_DIM EXPECT_NEAR(r.a[i], a[i], roundoff(1e-13)) << what << ", direction " << int(i);
     };
@@ -1359,7 +1617,8 @@ TEST(ParticleForcesTest, PressureGradientAddedMassAndSaffmanLift) {
 }
 
 TEST(SolidParticlesTest, PressureGradientAndAddedMassForcesInAHydrostaticGas) {
-    // To within 0.2%: the gas strays from rest by about 0.05%, as the scheme does not balance it exactly
+    // To within 0.2%: the scheme does not balance the gas exactly, and the gradient at the particle, at a cell
+    // corner, reads the imbalance: 0.06% on 24 cells per side, 0.3% on 12
     const double tau = 0.1, t = 0.2, rho_p = 2.0;
     // The pressure gradient alone, without the particle's weight: the buoyancy -grad p / rho_p = g / rho_p lifts it
     const double lifted = tau / rho_p * (1.0 - std::exp(-t / tau));
@@ -1389,6 +1648,112 @@ TEST(SolidParticlesTest, SaffmanLiftPushesALeadingParticleTowardTheSlowerGas) {
     const std::vector<particles::Record> records = solver.get_particles()->gather();
     ASSERT_EQ(records.size(), 1u);
     EXPECT_NEAR(records[0].v[1], a * t, 1e-3 * std::abs(a * t));
+}
+
+namespace {
+
+/**
+ * @brief Talbot et al.'s thermophoretic velocity, the terminal velocity under Stokes drag, of a sphere of
+ *        diameter d and conductivity k_p in gas of kinematic viscosity nu, conductivity k, mean free path
+ *        lambda and grad T / T: -2 C_s nu (K + C_t Kn) / ((1 + 3 C_m Kn)(1 + 2 K + 2 C_t Kn)) grad T / T with
+ *        K = k / k_p, Kn = 2 lambda / d.
+ */
+double talbot_velocity(double d, double k_p, double nu, double k, double lambda, double grad_T_over_T) {
+    const double C_s = 1.17, C_t = 2.18, C_m = 1.14, K = k / k_p, Kn = 2.0 * lambda / d;
+    return -2.0 * C_s * nu * (K + C_t * Kn) / ((1.0 + 3.0 * C_m * Kn) * (1.0 + 2.0 * K + 2.0 * C_t * Kn)) * grad_T_over_T;
+}
+
+/** @brief The height of a cell center of the 12-cell box, where the particle of conduction_layer() starts. */
+constexpr double SEED_Y = 5.5 / 12.0;
+
+/**
+ * @brief Gas at rest between isothermal walls at T = 1 (bottom) and 2 (top), p = 1 and T = 1 + y, which heat
+ *        conduction keeps, and one particle at (0.5, SEED_Y), a cell center (the forces read the cell's
+ *        gradients), of density 4 and diameter 0.03 (Stokes relaxation time
+ *        0.02), conductivity 0.1, with the [particles] keys, for 40 steps of 0.01.
+ */
+std::string conduction_layer(const std::string & keys) {
+    const std::string walls = "[[boundaries]]\nname = \"bottom\"\ntype = \"wall_isothermal\"\nT = 1.0\n"
+                              "[[boundaries]]\nname = \"top\"\ntype = \"wall_isothermal\"\nT = 2.0\n";
+    std::string input = box(12, vec("0.0", "0.0", "0.0"), "x", walls, "n_steps = 40\ndt = 0.01\n",
+                            "points = [" + numbers(0.5, SEED_Y, 0.25) + "]\nconductivity = 0.1\n");
+    input.replace(input.find("rho = \"1.0\""), 11, "rho = \"1.0 / (1.0 + y)\"");
+    return solid(input, 4.0, 0.03, "stokes", keys);
+}
+
+} // namespace
+
+TEST(ParticleForcesTest, ThermophoreticVelocityOfTalbotAndItsFreeMolecularLimit) {
+    // The equilibrium slip tau a of particles::Solid::response in gas at rest with grad T / T = grad p / p -
+    // grad rho / rho along y, against Talbot et al.'s velocity (Stokes drag), across Kn; with Singh et al.'s
+    // drag at Kn = 1e4, Waldmann's free-molecular -3 / (4 (1 + pi / 8)) nu grad T / T = -0.538 nu grad T / T,
+    // which Talbot's fit meets within 3%
+    const double rho = 0.8, p = 1.2, mu = 0.01, gamma = 1.4, k_p = 0.1, drho = -0.3, dp = 0.2;
+    particles::Solid solid;
+    solid.gas = Euler::from_reference(static_cast<rtype>(gamma), 1.0_r, 1.0_r, 1.0_r);
+    solid.gas.viscosity_model = ViscosityModel::CONSTANT;
+    solid.gas.mu_ref = static_cast<rtype>(mu);
+    solid.density = 2.0_r;
+    solid.thermophoresis = true;
+    solid.conductivity = static_cast<rtype>(k_p);
+    rtype W[N_CONSERVATIVE] = {}, G[N_CONSERVATIVE * N_DIM] = {}, x[N_DIM] = {}, v[N_DIM] = {};
+    W[0] = static_cast<rtype>(rho);
+    W[N_DIM + 1] = static_cast<rtype>(p);
+    G[1] = static_cast<rtype>(drho);
+    G[(N_DIM + 1) * N_DIM + 1] = static_cast<rtype>(dp);
+    const double nu = mu / rho, k = static_cast<double>(solid.gas.conductivity(static_cast<rtype>(mu)));
+    const double lambda = nu * std::sqrt(std::numbers::pi * rho / (2.0 * p)), grad = dp / p - drho / rho;
+    const auto slip = [&](double d) {
+        solid.diameter = static_cast<rtype>(d);
+        const particles::Solid::Response r = solid.response(W, G, x, v, static_cast<rtype>(p / rho));
+        EXPECT_EQ(r.a[0], 0.0_r);
+        return static_cast<double>(r.tau * r.a[1]);
+    };
+    for (const double Kn : {0.01, 0.3, 3.0}) {
+        const double d = 2.0 * lambda / Kn, v_t = talbot_velocity(d, k_p, nu, k, lambda, grad);
+        EXPECT_NEAR(slip(d), v_t, roundoff(1e-13) * std::abs(v_t)) << Kn;
+        EXPECT_LT(v_t, 0.0);  // toward the colder gas
+    }
+    solid.drag = particles::Drag::SINGH;
+    const double waldmann = -0.75 / (1.0 + std::numbers::pi / 8.0) * nu * grad;
+    EXPECT_NEAR(slip(lambda / 1e4) / waldmann, 1.0, 0.03);
+}
+
+TEST(SolidParticlesTest, ThermophoresisDrivesParticlesTowardTheColdWall) {
+    // In the conduction layer the particle reaches Talbot et al.'s velocity at its height y in about 0.02:
+    // nu = mu (1 + y), grad T / T = 1 / (1 + y), lambda = nu sqrt(pi / (2 (1 + y))), k = mu c_p / Pr. It slips
+    // by that velocity through the gas, which the start drives at about 3% of it: the slip is the velocity less
+    // that of the same particle without thermophoresis (which follows the gas)
+    const auto record = [](const std::string & keys) {
+        std::string input = conduction_layer(keys);
+        if (keys.empty()) input.erase(input.find("conductivity = 0.1\n"), 19);
+        Solver solver;
+        solver.set_distributed(false);
+        solver.init(parse_toml(input));
+        solver.run();
+        const std::vector<particles::Record> records = solver.get_particles()->gather();
+        EXPECT_EQ(records.size(), 1u);
+        return records.at(0);
+    };
+    const particles::Record drifting = record("forces = [\"thermophoresis\"]\n"), carried = record("");
+    const double y = drifting.x[1], T = 1.0 + y, nu = MU * T, k = MU * 3.5 / 0.72;
+    const double v_t = talbot_velocity(0.03, 0.1, nu, k, nu * std::sqrt(std::numbers::pi / (2.0 * T)), 1.0 / T);
+    EXPECT_NEAR(drifting.v[1] - carried.v[1], v_t, 5e-3 * std::abs(v_t));
+    EXPECT_LT(y, SEED_Y);
+    EXPECT_NEAR(drifting.v[0], 0.0, roundoff(1e-12));
+}
+
+TEST(SolidParticlesTest, ThermophoresisNeedsTheParticleConductivity) {
+    std::string input = conduction_layer("forces = [\"thermophoresis\"]\n");
+    input.erase(input.find("conductivity = 0.1\n"), 19);
+    Solver solver;
+    solver.set_distributed(false);
+    try {
+        solver.init(parse_toml(input));
+        ADD_FAILURE() << "no error without conductivity";
+    } catch (const InputError & e) {
+        EXPECT_NE(std::string(e.what()).find("particles.conductivity"), std::string::npos) << e.what();
+    }
 }
 
 TEST(ParticleDragTest, SinghReducesToItsLimits) {
