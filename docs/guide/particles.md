@@ -839,8 +839,8 @@ with those that left the domain, were lost or stuck (`PARTICLE_REMOVED`).
 | Key | Default | Meaning |
 |---|---|---|
 | `type` | required | `"droplet"` |
-| `diameter` | required | Initial diameter of every seeded droplet |
-| `temperature` | required | Initial temperature, below `critical_temperature` |
+| `diameter` | required | Initial diameter of every seeded droplet, and of [injected](#injectors) ones by default |
+| `temperature` | required | Initial temperature, below `critical_temperature`, of the seeds and by default of injected droplets |
 | `velocity` | gas velocity | Initial velocity |
 | `evaporation` | `"abramzon_sirignano"` | `"abramzon_sirignano"` or `"d2_law"` |
 | `flash_boiling` | `"adachi"` | [Flash boiling](#flash-boiling) of superheated droplets: `"adachi"` or `"none"` |
@@ -1316,6 +1316,15 @@ in equilibrium with the flow (`velocity = [0.0, 0.0]` starts them at rest).
 `[particles]`, and `temperature` to that of `[particles]`, else the gas
 temperature where each enters. Tracers take
 none of these: they move with the gas.
+
+[Droplets](#evaporating-droplets) enter as a seed of their diameter would:
+the mass of that diameter at their `temperature` (that of `[particles]` by
+default, and below the liquid's critical temperature), so `mass` and
+`mass_flow` count liquid at its density there (with a [named
+liquid](#named-liquids), at the temperature of each injector, which is then a
+number). They evaporate, give the gas their vapor and are removed below
+`minimum_diameter` as the seeds do, and the gas and droplets together conserve
+mass to round-off, the injected liquid included.
 
 **Settings that vary.** Each of `rate`, `mass_flow`, `velocity` (per
 component), `speed`, `direction` (per component), `cone_angle`, `temperature`,

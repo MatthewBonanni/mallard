@@ -727,14 +727,6 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
     }
     for (uint32_t c = 0; c < n_owned; c++) local_of_global.emplace(global_cell[c], c);
 
-    // Before the injectors read their keys, which would refuse those of droplets first
-    if (is_droplet && table.contains("injectors")) {
-        throw InputError(Diagnostic{.key = "particles.injectors",
-                                    .line = line_of(table, "injectors"),
-                                    .message = "are not available for droplets yet",
-                                    .fix = "Seed the droplets with points or a lattice",
-                                    .docs = DROPLET_DOCS});
-    }
     n_props = is_solid ? 2 + breakup.n_state() : 0;
     default_diameter = solid.diameter;
     {
@@ -752,6 +744,7 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
             defaults.diameter = &diameter;
         }
         defaults.density = solid.density;
+        if (is_droplet) defaults.droplet = &droplet;
         defaults.weight = weight;
         defaults.temperature_given = T_given;
         defaults.temperature = T_seed;
@@ -1616,11 +1609,20 @@ void Particles::settle_injected(Kokkos::View<rtype *[N_CONSERVATIVE]> W, FaceRec
     const rtype gas_R = static_cast<rtype>(R);
     const bool heat = heated;
     const particles::Solid sphere = solid;
+    const bool drops = is_droplet;
+    const particles::Droplet drop = droplet;
     gated::parallel_for("particle_settle_injected", capacity, KOKKOS_LAMBDA(const uint32_t s) {
         const uint8_t f = settle(s);
         if (f == 0) return;
         settle(s) = 0;
         rtype * y = values.data() + size_t(w) * s + N_DIM;
+        if (drops) {
+            // As a seed starting at the gas velocity
+            rtype u[N_DIM];
+            FOR_I_DIM u[i] = Wp(s, 1 + i);
+            drop.values(static_cast<double>(y[particles::Droplet::MASS]), u, drop.temperature(y), y);
+            return;
+        }
         const rtype Tp = heat ? sphere.temperature(y) : 0.0_r;
         if (f & particles::SETTLE_VELOCITY) FOR_I_DIM y[i] = Wp(s, 1 + i);
         if (heat) {
@@ -2411,6 +2413,8 @@ particles::InjectionTarget Particles::injection_target() const {
     target.solid = is_solid;
     target.heated = heated;
     target.sphere = solid;
+    target.droplet = is_droplet;
+    target.drop = droplet;
     target.first_quantity = width - quantities.n_integrated();
     target.dispersion = dispersion_column;
     target.at_gas = at_gas;

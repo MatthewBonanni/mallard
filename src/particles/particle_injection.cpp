@@ -458,6 +458,7 @@ std::string requirement(const uint32_t s) {
         case setting::CONE_ANGLE: return "must be in [0, 90] degrees";
         case setting::EXPONENT: return "must be above -1";
         case setting::DIAMETER: return "must be positive, and a size distribution must have diameters between its bounds";
+        case setting::TEMPERATURE: return "must be positive, and a droplet's below its liquid's critical temperature";
         default:
             if (s >= setting::VELOCITY && s < setting::VELOCITY + N_DIM) return "must be finite";
             if (s >= setting::DIRECTION && s < setting::DIRECTION + N_DIM) return "must be finite, and the direction nonzero";
@@ -914,12 +915,15 @@ void Injectors::init(const Input & table, const Mesh & mesh, region::Regions & r
                 p.cone = static_cast<rtype>(cone);
                 e.as_table().record_use("cone_angle", input_detail::real_use("number|string", dim::angle_degrees, "0.0", false));
             }
-            if (defaults.heated) {
+            if (defaults.heated || defaults.droplet) {
                 if (contains_optional(e, "temperature") && expression_at(e, "temperature")) {
                     compile(p, info, setting::TEMPERATURE, e, "temperature", where, dim::temperature);
                 } else if (contains_optional(e, "temperature")) {
                     p.temperature = static_cast<rtype>(positive_double(e, "temperature", where, dim::temperature));
                     setting_use(e, "temperature", dim::temperature);
+                    if (defaults.droplet && !(static_cast<double>(p.temperature) < defaults.droplet->liquid.critical_temperature)) {
+                        throw invalid(e, "temperature", where, "is at or above the liquid's critical temperature");
+                    }
                 } else if (defaults.temperature_given) {
                     p.temperature = defaults.temperature;
                 } else {
@@ -957,10 +961,19 @@ void Injectors::init(const Input & table, const Mesh & mesh, region::Regions & r
             throw invalid(e, key, where, "needs a diameter and a weight that are numbers, which give the mean particle mass",
                           by_total ? "Give count, or numbers for diameter and weight" : "Give rate, or numbers for diameter and weight");
         }
+        if ((by_total || by_mass) && defaults.droplet && p.program[setting::TEMPERATURE]) {
+            const char * key = by_total ? "mass" : "mass_flow";
+            throw invalid(e, key, where, "needs a temperature that is a number, whose liquid density gives the mean droplet mass",
+                          by_total ? "Give count, or a number for temperature" : "Give rate, or a number for temperature");
+        }
+        // A droplet's liquid is as dense as at its temperature
+        const double density = defaults.droplet && !p.program[setting::TEMPERATURE]
+                                   ? defaults.droplet->liquid.density_at(static_cast<double>(p.temperature))
+                                   : static_cast<double>(defaults.density);
         if (by_total) {
             if (!defaults.solid) throw invalid(e, "mass", where, "is for solid particles; tracers have no mass", "Give count");
             const double total = positive_double(e, "mass", where, N_DIM == 3 ? dim::of(1, 0, 0) : dim::of(1, -1, 0));
-            const double mass = static_cast<double>(defaults.density) * std::numbers::pi / 6.0 * size.mean_d3;
+            const double mass = density * std::numbers::pi / 6.0 * size.mean_d3;
             const double parcels = std::round(total / (static_cast<double>(p.weight) * mass));
             if (!(parcels >= 1.0) || parcels > static_cast<double>(most)) {
                 throw invalid(e, "mass", where,
@@ -982,7 +995,7 @@ void Injectors::init(const Input & table, const Mesh & mesh, region::Regions & r
         } else {
             if (!defaults.solid) throw invalid(e, "mass_flow", where, "is for solid particles", "Give rate");
             const Dimension flow = N_DIM == 3 ? dim::mass_flow : dim::of(1, -1, -1);
-            const double mass = static_cast<double>(defaults.density) * std::numbers::pi / 6.0 * size.mean_d3;
+            const double mass = density * std::numbers::pi / 6.0 * size.mean_d3;
             if (expression_at(e, "mass_flow")) {
                 compile(p, info, setting::RATE, e, "mass_flow", where, flow);
                 p.rate = std::numeric_limits<double>::quiet_NaN();
@@ -1005,8 +1018,7 @@ void Injectors::init(const Input & table, const Mesh & mesh, region::Regions & r
             }
         }
         if (defaults.solid && by_rate) {
-            info.mass_flow = p.rate * static_cast<double>(p.weight) * static_cast<double>(defaults.density) *
-                             std::numbers::pi / 6.0 * size.mean_d3;
+            info.mass_flow = p.rate * static_cast<double>(p.weight) * density * std::numbers::pi / 6.0 * size.mean_d3;
         }
         p.size_first = static_cast<uint32_t>(h_size_log_d.size());
         p.size_count = static_cast<uint32_t>(size.log_d.size());
@@ -1330,8 +1342,10 @@ void Injectors::inject(const rtype * t_now, const InjectionTarget & target, cons
     const auto props = target.props;
     const uint32_t w = target.width, n_aux = static_cast<uint32_t>(target.aux.extent(1)), first_q = target.first_quantity;
     const uint32_t dispersion = target.dispersion;
-    const bool solid = target.solid, heated = target.heated;
+    const bool solid = target.solid, heated = target.heated, drops = target.droplet;
     const Solid sphere = target.sphere;
+    const Droplet drop = target.drop;
+    const uint32_t n_props = static_cast<uint32_t>(target.props.extent(1));
     const auto settle = target.at_gas;
     const auto t_step = t_injected;
     gated::parallel_for("particle_injection_insert", capacity, KOKKOS_LAMBDA(const uint32_t m) {
@@ -1359,22 +1373,33 @@ void Injectors::inject(const rtype * t_now, const InjectionTarget & target, cons
                 if (!sm.positive(j, setting::WEIGHT, xt, value)) return;
                 weight = static_cast<rtype>(value);
             }
-            if (heated && sm.given(j, setting::TEMPERATURE)) {
+            if ((heated || drops) && sm.given(j, setting::TEMPERATURE)) {
                 if (!sm.positive(j, setting::TEMPERATURE, xt, value)) return;
+                if (drops && !(value < drop.liquid.critical_temperature)) {
+                    sm.invalid(j, setting::TEMPERATURE, xt, value);
+                    return;
+                }
                 temperature = static_cast<rtype>(value);
             }
         }
         rtype * values = x.data() + size_t(w) * s;
         FOR_I_DIM values[i] = static_cast<rtype>(p[i]);
         uint32_t at = N_DIM;
-        if (solid) {
+        if (drops) {
+            // As a seed: the mass of its diameter at its temperature, in the precision of the particles
+            const double T = static_cast<double>(temperature);
+            drop.values(static_cast<double>(static_cast<rtype>(drop.mass_of(d, T))), v, T, values + N_DIM);
+        } else if (solid) {
             FOR_I_DIM values[N_DIM + i] = v[i];
             at = 2 * N_DIM;
             if (heated) values[at++] = sphere.thermal_value(v, temperature);
+        }
+        if (solid) {
             settle(s) = static_cast<uint8_t>((spec.gas_velocity ? SETTLE_VELOCITY : 0) |
                                              (heated && spec.gas_temperature ? SETTLE_TEMPERATURE : 0));
             props(s, 0) = static_cast<rtype>(d);
             props(s, 1) = weight;
+            for (uint32_t q = 2; q < n_props; q++) props(s, q) = 0.0_r;
         }
         for (uint32_t q = first_q; q < w; q++) values[q] = 0.0_r;
         if (dispersion > 0) {
