@@ -1,0 +1,15 @@
+{
+ "description": "Speed [m/s] at which structures cross the outlet, positive (required)",
+ "dimension": "velocity (m s^-1)",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#convective-outflow-convective",
+ "required": true,
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/outlet_convective.toml",
+  "tools/dev/catalog_inputs/3d/outlet_convective.toml"
+ ],
+ "type": "number"
+}

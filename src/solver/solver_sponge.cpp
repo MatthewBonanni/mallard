@@ -262,7 +262,11 @@ void Solver::update_characteristic_boundaries(const rtype t_stage) {
                                            characteristic_start,
                                            step_controller.enabled()
                                                ? step_controller.slots().data() + StepController::ACCEPTED
-                                               : nullptr};
+                                               : nullptr,
+                                           mesh->cells_of_face,
+                                           W_cells,
+                                           mesh->face_coords,
+                                           mesh->cell_coords};
     gated::parallel_for("characteristic_state", boundary_data.char_faces.extent(0), state);
     t_characteristic = t_stage;
     characteristic_state_set = true;

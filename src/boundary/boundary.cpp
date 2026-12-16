@@ -37,7 +37,7 @@ const std::vector<BoundarySubtype> & boundary_subtypes() {
         {T::INLET_STATE, {"u", "p", "T"}, {"direction", "frame"}, {"nscbc", "turbulence", "precursor", "composition", "u-field"}},
         {T::INLET_STAGNATION, {"p0", "T0"}, {"direction"}, {"nscbc", "composition"}},
         {T::INLET_MASS_FLOW, {"mass_flux|mdot", "T"}, {"direction", "profile"}, {"nscbc", "composition"}},
-        {T::OUTLET_PRESSURE, {"p"}, {}, {"average", "nscbc", "backflow"}},
+        {T::OUTLET_PRESSURE, {"p"}, {}, {"average", "nscbc", "convective", "backflow"}},
         {T::OUTLET_MASS_FLOW, {"mass_flux|mdot"}, {"profile"}, {}},
         {T::OUTLET_EXTRAPOLATION, {}, {}, {}},
         {T::FARFIELD, {"u", "p", "T"}, {"frame"}, {"u-field"}},
@@ -51,7 +51,7 @@ const std::vector<std::string> & boundary_option_keys(const std::string & option
     static const std::unordered_map<std::string, std::vector<std::string>> keys = {
         {"nscbc", {"nscbc"}},           {"average", {"average"}}, {"turbulence", {"turbulence"}},
         {"precursor", {"precursor"}},   {"wall_model", {"wall_model"}}, {"backflow", {"backflow"}},
-        {"composition", {"X", "Y", "balance", "Z", "C"}}, {"u-field", {}},
+        {"convective", {"convective"}}, {"composition", {"X", "Y", "balance", "Z", "C"}}, {"u-field", {}},
     };
     return keys.at(option);
 }
@@ -156,6 +156,36 @@ void read_nscbc(const Input & entry, const std::string & where, BoundaryConditio
         bc.relax[Relax::TEMPERATURE] = rate("sigma_T", -1.0_r);
         bc.relax[Relax::TANGENTIAL] = rate("sigma_t", -1.0_r);
     }
+}
+
+/**
+ * @brief The convective table of an nscbc outlet: the speed at which its
+ *        incoming acoustic wave is convected out, in place of the transverse terms.
+ */
+void read_convective(const Input & entry, const std::string & where, BoundaryCondition & bc) {
+    using Relax = BoundaryCondition::Relax;
+    const std::string anchor = "convective-convective-outflow";
+    const Input & table = entry.at("convective");
+    const std::string tw = where + ".convective";
+    if (!table.is_table()) fail(entry, where, "convective", "must be a table", "Write convective = { speed = ... }", anchor);
+    if (!bc.has(BoundaryCondition::NSCBC)) {
+        fail(entry, where, "convective",
+             "needs nscbc: it sets the incoming acoustic wave of the characteristic outlet, whose L and sigma "
+             "still hold the mean pressure",
+             "Add nscbc = { L = ... }", anchor);
+    }
+    if (entry.at("nscbc").as_table().entries().contains("beta")) {
+        fail(entry.at("nscbc"), where + ".nscbc", "beta",
+             "doesn't apply with convective, which replaces the transverse terms it weighs", "Remove beta", anchor);
+    }
+    if (!table.contains("speed")) {
+        fail(table, tw, "speed", "missing; convective needs speed, the speed at which structures leave",
+             "Use the mean outflow velocity, e.g. convective = { speed = 10.0 }", anchor);
+    }
+    const rtype speed = find_real(table, "speed", dim::velocity);
+    if (!(speed > 0.0_r)) fail(table, tw, "speed", "must be positive", "", anchor);
+    bc.relax[Relax::CONVECTIVE] = speed;
+    bc.relax[Relax::BETA] = 0.0_r;
 }
 
 /** @brief The backflow table of an outlet: the stagnation temperature of re-entering flow into bc.data[1]. */
@@ -322,6 +352,7 @@ BoundaryCondition BoundaryCondition::from_input(const Input & input, const Euler
         FOR_I_DIM bc.data[1 + i] = dv[i] / norm;
     }
     if (bc.has(NSCBC)) read_nscbc(input, where, bc);
+    if (present("convective")) read_convective(input, where, bc);
     if (present("backflow")) read_backflow(input, where, bc);
     bc.set_dispatch();
     return bc;
