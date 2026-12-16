@@ -532,12 +532,13 @@ class BoundariesData(Table):
         'neighbors': ('neighbors', 'value', None),
         'outside': ('outside', 'value', None),
         'reference': ('reference', 'value', None),
+        'rotate': ('rotate', 'value', None),
         'scale': ('scale', 'table', 'BoundariesDataScale'),
         'type': ('type', 'value', None),
         'units': ('units', 'table', 'BoundariesDataUnits'),
     }
 
-    def __init__(self, *, at: list | None = None, columns: list | None = None, coordinates: list | None = None, file: str | None = None, interpolation: Literal['cubic', 'linear'] | str | None = None, name: str | None = None, neighbors: int | None = None, outside: Literal['error', 'hold'] | str | None = None, reference: object = None, scale: BoundariesDataScale | dict | Inline | str | None = None, type: Literal['points', 'table'] | str | None = None, units: BoundariesDataUnits | dict | Inline | str | None = None):
+    def __init__(self, *, at: list | None = None, columns: list | None = None, coordinates: list | None = None, file: str | None = None, interpolation: Literal['cubic', 'linear'] | str | None = None, name: str | None = None, neighbors: int | None = None, outside: Literal['error', 'hold'] | str | None = None, reference: object = None, rotate: object = None, scale: BoundariesDataScale | dict | Inline | str | None = None, type: Literal['points', 'table'] | str | None = None, units: BoundariesDataUnits | dict | Inline | str | None = None):
         r"""
         at: One expression of `x`, `y`, `z` and the local coordinates per coordinate, not of `t` (default: the
             file's metadata, else the coordinates, if named `x`, `y`, `z` (or `X`, `Y`, `Z`) or like a local
@@ -554,13 +555,15 @@ class BoundariesData(Table):
         outside: (tables) Faces beyond a coordinate column's range: `hold` (default), the column's end values;
             `error`, an input error saying how many. One of error, hold; 2D.
         reference: With `scale`: the scales of the data (default: the file's metadata). 2D.
+        rotate: Turn the vector and tensor columns into the inlet's frame, as in
+            [`[[initialize.data]]`](#initializedata) (default none). 2D.
         scale: Rescale the data to these scales, as in [`[[initialize.data]]`](#initializedata) (default none).
             2D.
         type: `table` (default): on a grid of 1-3 coordinates, interpolated, end values outside; `points`:
             scattered, by nearest points. One of points, table; 2D.
         units: Units of columns, e.g. `{y = "mm"}` (default: the file's metadata, else SI). 2D.
         """
-        super().__init__("", {'at': at, 'columns': columns, 'coordinates': coordinates, 'file': file, 'interpolation': interpolation, 'name': name, 'neighbors': neighbors, 'outside': outside, 'reference': reference, 'scale': scale, 'type': type, 'units': units})
+        super().__init__("", {'at': at, 'columns': columns, 'coordinates': coordinates, 'file': file, 'interpolation': interpolation, 'name': name, 'neighbors': neighbors, 'outside': outside, 'reference': reference, 'rotate': rotate, 'scale': scale, 'type': type, 'units': units})
 
 class BoundariesNscbc(Table):
     """[boundaries.nscbc]: the keys of this table its parent's keyword takes."""
@@ -599,12 +602,13 @@ class BoundariesPrecursor(Table):
         'mean_scale': ('mean_scale', 'value', None),
         'pivot': ('pivot', 'value', None),
         'planes': ('planes', 'value', None),
+        'resident_planes': ('resident_planes', 'value', None),
         'rotate': ('rotate', 'value', None),
         'start_time': ('start_time', 'quantity', None),
         'translate': ('translate', 'value', None),
     }
 
-    def __init__(self, *, blend_time: object = None, fields: object = None, fluctuation_scale: float | None = None, mean_scale: float | None = None, pivot: object = None, planes: str | None = None, rotate: object = None, start_time: float | str | tuple | None = None, translate: object = None):
+    def __init__(self, *, blend_time: object = None, fields: object = None, fluctuation_scale: float | None = None, mean_scale: float | None = None, pivot: object = None, planes: str | None = None, resident_planes: object = None, rotate: object = None, start_time: float | str | tuple | None = None, translate: object = None):
         r"""
         blend_time: When the run outlasts the record: the overlap over which its end fades into its start,
             keeping the variance of the fluctuations; 0 jumps. Default: the plane spacing (at most half the record).
@@ -616,6 +620,9 @@ class BoundariesPrecursor(Table):
         mean_scale: Factor on the record's time mean at each point (default 1). 3D.
         pivot: The center of `rotate` (default zero). 3D.
         planes: The directory of the plane files: the plane probe's `file` (required). Required; 3D.
+        resident_planes: For records larger than device memory: the planes each device holds at once (at least
+            4), a window read from the files ahead of the run's time; the run is bitwise the same as with the whole
+            record. It must hold the planes of a few time steps. Default: the whole record. 3D.
         rotate: Turns the planes onto an inlet normal to no axis: the planes' point `q` lands at `R (q - pivot)
             + pivot + translate` and their velocity turns by `R`. 2D: an angle in degrees, counterclockwise; 3D:
             `{axis = [x, y, z], angle = degrees}` or `{axes = [[...], [...], [...]]}`. 3D.
@@ -623,7 +630,7 @@ class BoundariesPrecursor(Table):
             first plane's time. Time (s), a number in SI units or a quantity with its unit; 3D.
         translate: A face at `x` reads the planes at `x - translate` (default zero). 3D.
         """
-        super().__init__("", {'blend_time': blend_time, 'fields': fields, 'fluctuation_scale': fluctuation_scale, 'mean_scale': mean_scale, 'pivot': pivot, 'planes': planes, 'rotate': rotate, 'start_time': start_time, 'translate': translate})
+        super().__init__("", {'blend_time': blend_time, 'fields': fields, 'fluctuation_scale': fluctuation_scale, 'mean_scale': mean_scale, 'pivot': pivot, 'planes': planes, 'resident_planes': resident_planes, 'rotate': rotate, 'start_time': start_time, 'translate': translate})
 
 class BoundariesTurbulence(Table):
     """[boundaries.turbulence]: the keys of this table its parent's keyword takes."""
@@ -715,14 +722,16 @@ class InitializeData(Table):
         'interpolation': ('interpolation', 'value', None),
         'name': ('name', 'value', None),
         'neighbors': ('neighbors', 'value', None),
+        'outside': ('outside', 'value', None),
         'reference': ('reference', 'table', 'InitializeDataReference'),
         'region': ('region', 'value', None),
+        'rotate': ('rotate', 'value', None),
         'scale': ('scale', 'table', 'InitializeDataScale'),
         'type': ('type', 'value', None),
         'units': ('units', 'value', None),
     }
 
-    def __init__(self, *, at: list | None = None, columns: list | None = None, coordinates: object = None, file: str | None = None, interpolation: Literal['cubic', 'linear'] | str | None = None, name: str | None = None, neighbors: object = None, reference: InitializeDataReference | dict | Inline | str | None = None, region: object = None, scale: InitializeDataScale | dict | Inline | str | None = None, type: Literal['points', 'table'] | str | None = None, units: object = None):
+    def __init__(self, *, at: list | None = None, columns: list | None = None, coordinates: object = None, file: str | None = None, interpolation: Literal['cubic', 'linear'] | str | None = None, name: str | None = None, neighbors: object = None, outside: Literal['error', 'hold'] | str | None = None, reference: InitializeDataReference | dict | Inline | str | None = None, region: object = None, rotate: object = None, scale: InitializeDataScale | dict | Inline | str | None = None, type: Literal['points', 'table'] | str | None = None, units: object = None):
         r"""
         at: One expression of `x`, `y`, `z` per coordinate, where a point reads the data (default: the file's
             metadata, else the coordinates, if named `x`, `y`, `z`). 2D.
@@ -735,9 +744,16 @@ class InitializeData(Table):
         name: Prefix of the variables (required). Required.
         neighbors: (points) Nearest points weighted by inverse distance squared, 1 to 16 (default 1: the
             nearest). 2D.
+        outside: (tables) Cells read beyond a coordinate column's range, checked at their vertices: `hold`
+            (default), the column's end values; `error`, an input error saying how many. The run log shows each
+            coordinate's range at the cells and the cells beyond. One of error, hold; 2D.
         reference: With `scale`: the scales of the data, e.g. `{length = 0.01, velocity = 30}` (default: the
             file's metadata). 2D.
         region: Instead of `at`, one coordinate: the signed distance to this region. 2D.
+        rotate: Turn the vector and tensor columns, after `scale`: 2D an angle in degrees, counterclockwise; 3D
+            `{axis = [x, y, z], angle = degrees}` or `{axes = [[...], [...], [...]]}`. A column named with one token
+            `X`, `Y` or `Z` (`U_X`, `MEAN_U_Y`) is a vector component, with two (`COV_U_X_U_Y`) a tensor component;
+            every component a turned value combines must be read. Default none. 2D.
         scale: Rescale the data to these scales: `length`, `velocity`, `density`, `temperature`, e.g. `{length =
             0.02, velocity = 15}`; each column by its dimension (velocities by the velocity ratio, Reynolds stresses
             by its square, pressures as `rho U^2`), so every column needs a unit (`"1"` if dimensionless). Default
@@ -746,7 +762,7 @@ class InitializeData(Table):
             scattered, by nearest points. One of points, table.
         units: Units of columns, e.g. `{x = "mm"}` (default: the file's metadata, else SI). 2D.
         """
-        super().__init__("", {'at': at, 'columns': columns, 'coordinates': coordinates, 'file': file, 'interpolation': interpolation, 'name': name, 'neighbors': neighbors, 'reference': reference, 'region': region, 'scale': scale, 'type': type, 'units': units})
+        super().__init__("", {'at': at, 'columns': columns, 'coordinates': coordinates, 'file': file, 'interpolation': interpolation, 'name': name, 'neighbors': neighbors, 'outside': outside, 'reference': reference, 'region': region, 'rotate': rotate, 'scale': scale, 'type': type, 'units': units})
 
 class InitializeMesh(Table):
     """[initialize.mesh]: the keys of this table the case sets."""
@@ -1307,7 +1323,8 @@ class ParticlesInjectors(Table):
         diameter: A diameter (*expression*), or a size distribution `{distribution, basis, ...}` (`"solid"`),
             default `[particles] diameter`. Length (m), a number in SI units or a quantity with its unit.
         direction: Direction of their velocity with `speed` (components are *expressions*), default the inward
-            normal on boundary zones (required elsewhere).
+            normal on boundary zones: the face's, or on curved boundaries the curve's or surface's where each
+            particle enters, on it (required elsewhere).
         end: Times it injects between, default 0 and for ever (`count` and `mass`: `start` only). Time (s), a
             number in SI units or a quantity with its unit.
         mass: Total mass released at once at `start`, as `count` (`"solid"`; per meter of depth in 2D): `count`
@@ -1665,27 +1682,26 @@ class StatisticsConditional(Table):
 
     def __init__(self, *, bins: object = None, fields: list | None = None, file: str | None = None, interval: int | None = None, on: str | None = None, particles: bool | None = None, range: list | None = None, region: object = None, t_start: float | str | tuple | None = None, weight: Literal['mass', 'number', 'volume'] | str | None = None):
         r"""
-        bins: Equal bins of each range: an integer for every variable, or an array of one per variable, 1 to
-            65536 and at most 1048576 in all (default 50).
-        fields: Variables whose conditional mean and variance to keep: any of the `[statistics]` fields, and
-            with `particles` the particle's own variables of `on` (default none: the PDF only).
-        file: Output CSV file, default `conditional_<on>.csv` (`conditional_<on>_<on>.csv` for two variables);
-            entries need files of their own.
-        interval: Sampling, default those of `[statistics]`.
-        on: One variable (a PDF) or an array of two (a joint PDF): any of the `[statistics]` fields, and with
-            `particles` the particle's own `D_P`, `T_P`, `M_P`, `MDOT_P`, `V_X`, `V_Y`, `V_Z`. Required. Required.
-        particles: `true`: the samples are the particles, at the fields of their cells, instead of the cells
-            (default `false`).
-        range: `[low, high]` of the variable (`[[low, high], [low, high]]` for two), in its units; default
-            `[0.0, 1.0]` for `MIXTURE_FRACTION`, `PROGRESS_VARIABLE` and `C_NORM`, required for other variables. The
-            upper end falls in the last bin.
-        region: A region of the mesh's dimension, its name, or a region of the mesh: each cell weighted by its
-            fraction in it (default the whole mesh).
-        t_start: Sampling, default those of `[statistics]`. Time (s), a number in SI units or a quantity with
-            its unit.
-        weight: `"volume"` (default) or `"mass"`: density-weighted (Favre) PDFs and moments; with `particles`,
-            `"number"` (default: the particles of each parcel) or `"mass"` (their mass). One of mass, number,
-            volume.
+        bins: `50`; Equal bins of each range: an integer for every variable, or an array of one per variable, 1
+            to 65536 and at most 1048576 in all.
+        fields: none (the PDF only); Variables whose conditional mean and variance to keep: any of the
+            `[statistics]` fields, and with `particles` the particle's own variables of `on`.
+        file: `conditional_<on>.csv` (`conditional_<on>_<on>.csv` for two variables); Output CSV file; entries
+            need files of their own.
+        interval: those of `[statistics]`; Sampling.
+        on: required; One variable (a PDF) or an array of two (a joint PDF): any of the `[statistics]` fields,
+            and with `particles` the particle's own `D_P`, `T_P`, `M_P`, `MDOT_P`, `V_X`, `V_Y`, `V_Z`. Required.
+        particles: `false`; `true`: the samples are the particles, at the fields of their cells, instead of the
+            cells.
+        range: `[0.0, 1.0]` for `MIXTURE_FRACTION`, `PROGRESS_VARIABLE` and `C_NORM`, else required; `[low,
+            high]` of the variable (`[[low, high], [low, high]]` for two), in its units. The upper end falls in the
+            last bin.
+        region: the whole mesh; A region of the mesh's dimension, its name, or a region of the mesh: each cell
+            weighted by its fraction in it.
+        t_start: those of `[statistics]`; Sampling. Time (s), a number in SI units or a quantity with its unit.
+        weight: `"volume"`; `"number"` with `particles`; `"volume"` or `"mass"`: density-weighted (Favre) PDFs
+            and moments; with `particles`, `"number"` (the particles of each parcel) or `"mass"` (their mass). One
+            of mass, number, volume.
         """
         super().__init__("", {'bins': bins, 'fields': fields, 'file': file, 'interval': interval, 'on': on, 'particles': particles, 'range': range, 'region': region, 't_start': t_start, 'weight': weight})
 
@@ -1703,15 +1719,14 @@ class StatisticsConvergence(Table):
 
     def __init__(self, *, batches: int | None = None, confidence: float | None = None, file: str | None = None, min_samples: int | None = None, signals: list | None = None, tolerance: float | None = None, variance_tolerance: float | None = None):
         r"""
-        batches: Batches of the batch means (at least 2), default 20.
-        confidence: Confidence of the intervals, default 0.95.
-        file: Output CSV (`step, t` and the values, with units), default `convergence.csv`.
-        min_samples: Samples of a signal before MSER-5 is tried (at least 10), default 100.
-        signals: Monitored values, named as in `[[triggers]]`: `integrals_<column>`, `forces_<zone>_<column>`,
-            `<probe>_<REDUCTION>_<variable>`, `<probe>_<variable>`. Required. Required.
-        tolerance: Relative half width of every mean at which the run is converged (adds `CONVERGED`), default
-            none.
-        variance_tolerance: Also of every variance (needs `tolerance`), default none.
+        batches: `20`; Batches of the batch means (at least 2).
+        confidence: `0.95`; Confidence of the intervals.
+        file: `convergence.csv`; Output CSV (`step, t` and the values, with units).
+        min_samples: `100`; Samples of a signal before MSER-5 is tried (at least 10).
+        signals: required; Monitored values, named as in `[[triggers]]`: `integrals_<column>`,
+            `forces_<zone>_<column>`, `<probe>_<REDUCTION>_<variable>`, `<probe>_<variable>`. Required.
+        tolerance: none; Relative half width of every mean at which the run is converged (adds `CONVERGED`).
+        variance_tolerance: none; Also of every variance (needs `tolerance`).
         """
         super().__init__('statistics.convergence', {'batches': batches, 'confidence': confidence, 'file': file, 'min_samples': min_samples, 'signals': signals, 'tolerance': tolerance, 'variance_tolerance': variance_tolerance})
 
@@ -1731,21 +1746,21 @@ class StatisticsPhase(Table):
 
     def __init__(self, *, bins: int | None = None, fields: list | None = None, interval: int | None = None, level: float | str | tuple | None = None, period: float | str | tuple | None = None, probe: list | None = None, t_reference: float | str | tuple | None = None, t_start: float | str | tuple | None = None, variable: str | None = None):
         r"""
-        bins: Number of phase bins (required). Required; 2D.
-        fields: Variables to average: any of the `[statistics]` fields. 2D.
-        interval: Sampling, default those of `[statistics]`. 2D.
-        level: The trigger point `[x, y(, z)]`, its variable and the level of its upward crossings (default 0).
-            Velocity (m s^-1), a number in SI units or a quantity with its unit; 2D.
-        period: A fixed period, phase 0 at `t_reference` (default 0), or. Time (s), a number in SI units or a
-            quantity with its unit; required; 2D.
-        probe: The trigger point `[x, y(, z)]`, its variable and the level of its upward crossings (default 0).
-            Length (m), a number in SI units or a quantity with its unit; required; 2D.
-        t_reference: A fixed period, phase 0 at `t_reference` (default 0), or. Time (s), a number in SI units or
-            a quantity with its unit; 2D.
-        t_start: Sampling, default those of `[statistics]`. Time (s), a number in SI units or a quantity with
-            its unit; 2D.
-        variable: The trigger point `[x, y(, z)]`, its variable and the level of its upward crossings (default
-            0). Required; 2D.
+        bins: required; Number of phase bins. Required; 2D.
+        fields: none; Variables to average: any of the `[statistics]` fields. 2D.
+        interval: those of `[statistics]`; Sampling. 2D.
+        level: `0`; Level of those crossings. Velocity (m s^-1), a number in SI units or a quantity with its
+            unit; 2D.
+        period: required without `probe`; A fixed period. Time (s), a number in SI units or a quantity with its
+            unit; required; 2D.
+        probe: required without `period`; The trigger point `[x, y(, z)]`, located like a probe point. Length
+            (m), a number in SI units or a quantity with its unit; required; 2D.
+        t_reference: `0`; Time of phase 0, with `period`. Time (s), a number in SI units or a quantity with its
+            unit; 2D.
+        t_start: those of `[statistics]`; Sampling. Time (s), a number in SI units or a quantity with its unit;
+            2D.
+        variable: required with `probe`; Variable at `probe` whose upward crossings of `level` start each cycle.
+            Required; 2D.
         """
         super().__init__('statistics.phase', {'bins': bins, 'fields': fields, 'interval': interval, 'level': level, 'period': period, 'probe': probe, 't_reference': t_reference, 't_start': t_start, 'variable': variable})
 
@@ -1763,16 +1778,16 @@ class StatisticsSpectra(Table):
 
     def __init__(self, *, average: bool | None = None, directions: list | None = None, fields: list | None = None, file: str | None = None, interval: int | None = None, products: list | None = None, t_start: float | str | tuple | None = None):
         r"""
-        average: `true` (default): running time averages, written to `file` with the other output
+        average: `true`; `true`: running time averages, written to `file` with the other output
             (`[[write_data]]`) and at the end, and carried by restart files; `false`: each sample's spectra, written
-            to `<file stem>_<step>.csv` (e.g. the instantaneous spectra of decaying turbulence). 2D.
-        directions: Homogeneous directions, default all periodic directions of the mesh. 2D.
-        fields: Variables whose spectra (autospectra) to keep: any of the `[statistics]` fields. 2D.
-        file: Output file, default `spectra.csv` (`spectra/spectra.csv` with `average = false`). 2D.
-        interval: Sampling, default those of `[statistics]`. 2D.
-        products: Pairs `"A*B"` whose cross spectra (co-spectra) and cross correlations to keep. 2D.
-        t_start: Sampling, default those of `[statistics]`. Time (s), a number in SI units or a quantity with
-            its unit; 2D.
+            to `<file stem>_<step>.csv`. 2D.
+        directions: every periodic direction of the mesh; Homogeneous directions. 2D.
+        fields: none; Variables whose autospectra to keep: any of the `[statistics]` fields. 2D.
+        file: `spectra.csv`; Output file (`spectra/spectra.csv` with `average = false`). 2D.
+        interval: those of `[statistics]`; Sampling. 2D.
+        products: none; Pairs `"A*B"` whose cross spectra (co-spectra) and cross correlations to keep. 2D.
+        t_start: those of `[statistics]`; Sampling. Time (s), a number in SI units or a quantity with its unit;
+            2D.
         """
         super().__init__('statistics.spectra', {'average': average, 'directions': directions, 'fields': fields, 'file': file, 'interval': interval, 'products': products, 't_start': t_start})
 
@@ -2071,12 +2086,13 @@ class Initialize(Table):
         'periodic': ('periodic', 'value', None),
         'regions': ('regions', 'array', 'InitializeRegions'),
         'rho': ('rho', 'value', None),
+        'time': ('time', 'value', None),
         'turbulence': ('turbulence', 'table', 'InitializeTurbulence'),
         'type': ('type', 'value', None),
         'u': ('u', 'quantity', None),
     }
 
-    def __init__(self, *, C: float | None = None, T: float | str | tuple | None = None, X: dict | None = None, Y: object = None, Z: float | None = None, balance: str | None = None, data: list[InitializeData] | None = None, degree: int | None = None, file: str | None = None, limiter: Literal['bounds', 'none'] | str | None = None, mesh: InitializeMesh | dict | Inline | str | None = None, n_subdivisions: int | None = None, p: float | str | tuple | None = None, periodic: object = None, regions: list[InitializeRegions] | None = None, rho: object = None, turbulence: InitializeTurbulence | dict | Inline | str | None = None, type: Literal['analytical', 'constant', 'remap', 'restart'] | str | None = None, u: list | None = None):
+    def __init__(self, *, C: float | None = None, T: float | str | tuple | None = None, X: dict | None = None, Y: object = None, Z: float | None = None, balance: str | None = None, data: list[InitializeData] | None = None, degree: int | None = None, file: str | None = None, limiter: Literal['bounds', 'none'] | str | None = None, mesh: InitializeMesh | dict | Inline | str | None = None, n_subdivisions: int | None = None, p: float | str | tuple | None = None, periodic: object = None, regions: list[InitializeRegions] | None = None, rho: object = None, time: Literal['file', 'zero'] | str | None = None, turbulence: InitializeTurbulence | dict | Inline | str | None = None, type: Literal['analytical', 'constant', 'remap', 'restart'] | str | None = None, u: list | None = None):
         r"""
         C: (`flamelet`) Mixture fraction in [0, 1] and progress variable within the table's range at `Z`, both
             default 0; numbers (`constant`) or expressions (`analytical`); `C = "burnt"` takes the table's burnt
@@ -2113,6 +2129,9 @@ class Initialize(Table):
         periodic: The source mesh's periodic zone pairs, as `[[periodic]]` (default: the run's `[[periodic]]`).
         regions: A key of the input.
         rho: `constant`: `p` and `T`; `analytical`: exactly two of the three, as expressions in `x`, `y`, `z`.
+        time: `file` (default): the run continues from the file's step and time; `zero`: it starts at step 0 and
+            t = 0, as a new run, with the file's state but not its averages, maxima or the clocks of its statistics,
+            probes and triggers. One of file, zero.
         turbulence: A key of the input.
         type: `constant` (default), `analytical`, `restart`, or `remap` (a restart file of another mesh).
             `mallard -i input.toml --restart FILE` replaces the whole table by `type = "restart"`, `file = FILE`, so
@@ -2122,7 +2141,7 @@ class Initialize(Table):
         u: `constant`: `[u_x, u_y]`; `analytical`: one expression in `x`, `y`, `z` per component. Velocity (m
             s^-1), a number in SI units or a quantity with its unit; required.
         """
-        super().__init__('initialize', {'C': C, 'T': T, 'X': X, 'Y': Y, 'Z': Z, 'balance': balance, 'data': data, 'degree': degree, 'file': file, 'limiter': limiter, 'mesh': mesh, 'n_subdivisions': n_subdivisions, 'p': p, 'periodic': periodic, 'regions': regions, 'rho': rho, 'turbulence': turbulence, 'type': type, 'u': u})
+        super().__init__('initialize', {'C': C, 'T': T, 'X': X, 'Y': Y, 'Z': Z, 'balance': balance, 'data': data, 'degree': degree, 'file': file, 'limiter': limiter, 'mesh': mesh, 'n_subdivisions': n_subdivisions, 'p': p, 'periodic': periodic, 'regions': regions, 'rho': rho, 'time': time, 'turbulence': turbulence, 'type': type, 'u': u})
 
 class Integrals(Table):
     """[integrals]: the keys of this table the case sets."""
@@ -2430,11 +2449,11 @@ class Parallel(Table):
         halo_exchange: `nccl` (NCCL operations on the GPU's stream: no host synchronization per exchange;
             default when built with `Mallard_ENABLE_NCCL`) or `mpi` (nonblocking MPI; the default otherwise).
             Results are the same bit for bit. One of mpi, nccl; 2D.
-        particle_weight: The cost of a particle relative to a cell in the partition of a run that restarts from
-            a file with particles (default `0.1`, measured on CPUs: a particle's drag, walk and migration cost a
-            tenth of a cell's step): each particle adds this many cells' weight to its cell, up to 1/32 of the
-            average rank's weight, so that a dense spray spreads over the ranks; `0` weighs cells alone. Results are
-            the same bit for bit (details). 2D.
+        particle_weight: The cost of a particle relative to a cell in the partition (default `0.1`, measured on
+            CPUs: a particle's drag, walk and migration cost a tenth of a cell's step): each particle the run starts
+            with (a restart or remap file's, else the seeds) adds this many cells' weight to its cell, up to 1/32 of
+            the average rank's weight, so that a dense spray spreads over the ranks; `0` weighs cells alone. Results
+            are the same bit for bit (details). 2D.
         partitioner: `multijagged` (default: cells split into equal slabs along x, each slab along y, and in 3D
             along z, with the number of pieces per axis that leaves the least area between the blocks of the mesh's
             bounding box; a box of cuboid cells gets cuboid parts), `hilbert` (cells split along a Hilbert curve of
@@ -2510,8 +2529,10 @@ class Particles(Table):
             adachi, none.
         fluxes: A key of the input.
         forces: Forces besides drag and gravity (`"solid"`): any of `"pressure_gradient"` (in place of the
-            buoyancy), `"added_mass"`, `"saffman_lift"`, `"thermophoresis"`, default none. One of added_mass,
-            pressure_gradient, saffman_lift, thermophoresis.
+            buoyancy), `"added_mass"`, `"saffman_lift"`, `"basset_history"` (the history force; not for droplets
+            yet), `"thermophoresis"`, default none. All but `"basset_history"` are cheap; `mallard list keys
+            particles` rates each. One of added_mass, basset_history, pressure_gradient, saffman_lift,
+            thermophoresis.
         gravity: Gravity on the particles (`"solid"`), default `[source] gravity`, else none. Acceleration (m
             s^-2), a number in SI units or a quantity with its unit.
         injectors: A key of the input.
@@ -2728,7 +2749,8 @@ class Probes(Table):
         name: Probe name. Required.
         pivot: Transform of the geometry, as for regions: scaled (a factor, or one per axis), then rotated (2D:
             `rotate = <degrees>`; 3D: `rotate = {axis = [x, y, z], angle = <degrees>}` or `{axes = [[...], [...],
-            [...]]}`), both about `pivot` (default the origin), then translated.
+            [...]]}`), both about `pivot` (default the origin), then translated. The `translate` components and the
+            `rotate` angle of points and curves may be expressions of `t`: the probe moves.
         point: (`point`, `cut_plane`, or without `type`) The point [m].
         reductions: Any of `integral`, `mean`, `favre`, `min`, `max`, `rms`, and for boundary probes `moment`
             (below); default none, and `["integral", "mean", "min", "max"]` with `region`. One of favre, integral,
@@ -2743,14 +2765,16 @@ class Probes(Table):
             inside it too (below). Default none.
         rotate: Transform of the geometry, as for regions: scaled (a factor, or one per axis), then rotated (2D:
             `rotate = <degrees>`; 3D: `rotate = {axis = [x, y, z], angle = <degrees>}` or `{axes = [[...], [...],
-            [...]]}`), both about `pivot` (default the origin), then translated.
+            [...]]}`), both about `pivot` (default the origin), then translated. The `translate` components and the
+            `rotate` angle of points and curves may be expressions of `t`: the probe moves.
         samples: `false` writes only the reductions (default `true`).
         sampling: `cell` (default): the average of the cell holding each sample. `point`: the value at the
             sample, from the reconstruction (see below); for a filled region, the reconstruction integrated over the
             region (below). One of cell, point.
         scale: Transform of the geometry, as for regions: scaled (a factor, or one per axis), then rotated (2D:
             `rotate = <degrees>`; 3D: `rotate = {axis = [x, y, z], angle = <degrees>}` or `{axes = [[...], [...],
-            [...]]}`), both about `pivot` (default the origin), then translated.
+            [...]]}`), both about `pivot` (default the origin), then translated. The `translate` components and the
+            `rotate` angle of points and curves may be expressions of `t`: the probe moves.
         spectra: Time spectra of the samples or reductions (table below); default none.
         start: (`line`, or without `type`) The ends of the line [m].
         time_interval: Every this many steps (default 1) / this much simulation time; with `time_interval` the
@@ -2758,7 +2782,8 @@ class Probes(Table):
             units or a quantity with its unit.
         translate: Transform of the geometry, as for regions: scaled (a factor, or one per axis), then rotated
             (2D: `rotate = <degrees>`; 3D: `rotate = {axis = [x, y, z], angle = <degrees>}` or `{axes = [[...],
-            [...], [...]]}`), both about `pivot` (default the origin), then translated.
+            [...], [...]]}`), both about `pivot` (default the origin), then translated. The `translate` components
+            and the `rotate` angle of points and curves may be expressions of `t`: the probe moves.
         type: `point`, `points`, `line`, `polyline`, `circle`, `arc`, `curve`, `cut_plane`, `plane`, and in 3D
             `surface` (below); without it, `point` or `start`/`end` select a point or a line. One of arc, circle,
             curve, line, plane, point, points, polyline.
@@ -2958,27 +2983,27 @@ class Statistics(Table):
 
     def __init__(self, *, batch: float | str | tuple | None = None, conditional: list[StatisticsConditional] | None = None, confidence: float | None = None, convergence: StatisticsConvergence | dict | Inline | str | None = None, fields: list | None = None, interval: int | None = None, phase: StatisticsPhase | dict | Inline | str | None = None, products: list | None = None, reset: bool | None = None, spectra: StatisticsSpectra | dict | Inline | str | None = None, t_start: float | str | tuple | None = None):
         r"""
-        batch: Confidence intervals of the averages by batch means: the duration of a batch (time), at least 10
-            integrated autocorrelation times; default none (no intervals). Time (s), a number in SI units or a
-            quantity with its unit.
+        batch: none; Duration of a batch (time), at least 10 integrated autocorrelation times: adds the
+            confidence intervals `CI_MEAN_<A>` and `CI_COV_<A>_<B>` by batch means. Time (s), a number in SI units
+            or a quantity with its unit.
         conditional: Default [].
-        confidence: Confidence of those intervals, default 0.95 (with `batch`). 2D.
+        confidence: `0.95`; Confidence of those intervals (with `batch`). 2D.
         convergence: A key of the input.
-        fields: Variables to average: `RHO`, `U_X`, `U_Y`, (3D) `U_Z`, `P`, `T`, `H`, the conserved `RHOU_X`,
-            `RHOU_Y`, (3D) `RHOU_Z`, `RHOE`, for mixtures `Y_<species>` and `RHOY_<species>`, with `[chemistry]` the
-            heat release rate `HRR` and the mass production rates `OMEGA_<species>` (evaluated at each sample from
-            the state), and the derived fields of the derived and mixture groups of `mallard list fields` (`MACH`,
-            `P0`, `ENSTROPHY`, `MIXTURE_FRACTION`, ...), computed at each sample as `[[write_data]]` writes them,
-            with the `[output]` input they need.
-        interval: Every this many steps, default 1.
+        fields: none; Variables to average: `RHO`, `U_X`, `U_Y`, (3D) `U_Z`, `P`, `T`, `H`, the conserved
+            `RHOU_X`, `RHOU_Y`, (3D) `RHOU_Z`, `RHOE`, for mixtures `Y_<species>` and `RHOY_<species>`, with
+            `[chemistry]` the heat release rate `HRR` and the mass production rates `OMEGA_<species>`, and the
+            derived fields of the derived and mixture groups of `mallard list fields` (`MACH`, `P0`, `ENSTROPHY`,
+            `MIXTURE_FRACTION`, ...), with the `[output]` input they need. May be left out when a table below or a
+            probe with `average = true` is given.
+        interval: `1`; Sample every this many steps, weighted by the time since the previous sample.
         phase: A key of the input.
-        products: Pairs `"A*B"` of those variables (e.g. `"U_X*U_X"`, `"U_X*U_Y"`, `"T*T"`, `"P*MACH"`) whose
-            covariance to keep; their means are kept too.
-        reset: `true` starts the averages afresh on a restart instead of continuing those of the restart file
-            (default `false`).
+        products: none; Pairs `"A*B"` of those variables (e.g. `"U_X*U_Y"`, `"T*T"`) whose covariance to keep;
+            their means are kept too.
+        reset: `false`; `true`: start the averages, and those of the tables below, afresh on a restart instead
+            of continuing the restart file's.
         spectra: A key of the input.
-        t_start: Start time, default 0; a trigger with `"start statistics"` starts them instead. Time (s), a
-            number in SI units or a quantity with its unit.
+        t_start: `0`; Start time; a trigger with `"start statistics"` starts them instead. Time (s), a number in
+            SI units or a quantity with its unit.
         """
         super().__init__('statistics', {'batch': batch, 'conditional': conditional, 'confidence': confidence, 'convergence': convergence, 'fields': fields, 'interval': interval, 'phase': phase, 'products': products, 'reset': reset, 'spectra': spectra, 't_start': t_start})
 
