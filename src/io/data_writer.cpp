@@ -436,10 +436,8 @@ void DataWriter::init(const Input & input,
                 Kokkos::view_alloc(Kokkos::WithoutInitializing, "region_fractions"), subset_fractions.extent(0)));
             subset_time = Kokkos::View<rtype>("region_time");
         }
-        fraction_values = Kokkos::View<rtype *, Kokkos::LayoutStride>::host_mirror_type(
-            "REGION_FRACTION", Kokkos::LayoutStride(subset_update ? mesh->n_cells : cell_subset->fractions.size(), 1));
-        fraction = std::make_unique<Data>("REGION_FRACTION", fraction_values);
-        fields.push_back(Field{"REGION_FRACTION", {fraction.get()}, field_units::describe("REGION_FRACTION")});
+        fraction = std::make_unique<Data>("REGION_FRACTION", Kokkos::View<rtype *, Kokkos::LayoutStride>::host_mirror_type());
+        fields.push_back(Field{"REGION_FRACTION", {fraction.get()}, field_units::describe("REGION_FRACTION"), true});
         if (!subset_update) select_subset(cell_subset->cells, cell_subset->fractions);
     }
 
@@ -545,10 +543,19 @@ void DataWriter::stage_subset(const Kokkos::View<const rtype> & time) {
 }
 
 void DataWriter::select_subset(const std::vector<uint32_t> & cells, const std::vector<double> & fractions) {
-    subset_cells = cells;
+    std::vector<uint32_t> order(cells.size());
+    std::iota(order.begin(), order.end(), 0u);
+    std::sort(order.begin(), order.end(),
+              [&](uint32_t a, uint32_t b) { return mesh->h_global_cell(cells[a]) < mesh->h_global_cell(cells[b]); });
+    subset_cells.resize(cells.size());
+    const Kokkos::View<rtype *, Kokkos::LayoutStride>::host_mirror_type fraction_values(
+        Kokkos::view_alloc(Kokkos::WithoutInitializing, "REGION_FRACTION"), Kokkos::LayoutStride(cells.size(), 1));
+    for (size_t k = 0; k < order.size(); k++) {
+        subset_cells[k] = cells[order[k]];
+        fraction_values(k) = static_cast<rtype>(fractions[order[k]]);
+    }
+    fraction->bind(fraction_values);
     subset_ids.clear();
-    std::sort(subset_cells.begin(), subset_cells.end(),
-              [&](uint32_t a, uint32_t b) { return mesh->h_global_cell(a) < mesh->h_global_cell(b); });
     std::vector<uint64_t> global;
     for (uint32_t c : subset_cells) global.push_back(mesh->h_global_cell(c));
     std::vector<uint64_t> all = mesh->n_global_cells > 0 ? comm::allgatherv(global) : global;
@@ -557,7 +564,6 @@ void DataWriter::select_subset(const std::vector<uint32_t> & cells, const std::v
     for (uint64_t g : global) {
         subset_ids.push_back(static_cast<uint64_t>(std::lower_bound(all.begin(), all.end(), g) - all.begin()));
     }
-    for (size_t c = 0; c < fraction_values.extent(0); c++) fraction_values(c) = static_cast<rtype>(fractions[c]);
     vtkhdf.built = false;
     vtu_mesh.clear();
 }
@@ -870,7 +876,8 @@ DataWriter::Values DataWriter::capture(uint32_t n_cells, bool in_subset, bool by
         rtype * out = values[task / n_blocks].data();
         if (n_comp == 1) {
             const Data & data = *field.components[0];
-            for (uint32_t i = first; i < last; i++) out[i] = data[cell ? cell[i] : i];
+            const uint32_t * at = field.in_subset_order ? nullptr : cell;
+            for (uint32_t i = first; i < last; i++) out[i] = data[at ? at[i] : i];
             return;
         }
         for (uint32_t i = first; i < last; i++) {
@@ -925,11 +932,12 @@ void DataWriter::write(uint64_t step, rtype t, bool force, const RestartAttribut
             stage_subset(subset_time);
             Kokkos::fence("region_fractions");
         }
-        const std::vector<double> fractions(h_subset_fractions.data(),
-                                            h_subset_fractions.data() + h_subset_fractions.extent(0));
         std::vector<uint32_t> cells;
+        std::vector<double> fractions;
         for (uint32_t c = 0; c < mesh->n_owned(); c++) {
-            if (fractions[c] > 0.0) cells.push_back(c);
+            if (!(h_subset_fractions(c) > 0.0)) continue;
+            cells.push_back(c);
+            fractions.push_back(h_subset_fractions(c));
         }
         select_subset(cells, fractions);
     }

@@ -13,6 +13,7 @@
 #include "gated.h"
 
 #include <limits>
+#include <optional>
 
 #include <Kokkos_Core.hpp>
 
@@ -83,7 +84,7 @@ void Solver::init_sponges(region::Regions & regions) {
         const std::string where = "sponges[" + std::to_string(i_s) + "]";
         const auto [sigma, u, p, T] = read_state(sponge, where);
 
-        const std::vector<double> * fractions = nullptr;
+        std::optional<std::vector<double>> fractions;
         std::shared_ptr<const region::MovingFractions> moving;
         if (sponge.contains("region")) {
             const region::Region & r = regions.get(sponge.at("region"), where + ".region");
@@ -91,7 +92,7 @@ void Solver::init_sponges(region::Regions & regions) {
             if (r.moving() || r.solution()) {
                 moving = regions.moving(*mesh, r, species_names, cell_fields());
             } else {
-                fractions = &regions.fractions(sponge.at("region"), where + ".region");
+                fractions = regions.fractions(sponge.at("region"), where + ".region");
             }
         }
         // Moving sponges: every cell, weighted by the fraction at each stage

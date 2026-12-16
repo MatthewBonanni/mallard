@@ -1,0 +1,1 @@
+- Each region a run uses keeps its fractions in the cells it covers alone, and each `[[write_data]]` of a filled region those of the cells it writes, instead of an array the size of the mesh each: many small region writers no longer hold memory in proportion to the mesh each (about 14 MB per writer at 96³). The files they write are unchanged, bit for bit (#1562).

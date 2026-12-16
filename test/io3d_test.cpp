@@ -32,6 +32,7 @@
 #include "data_writer.h"
 #include "hdf5_output.h"
 #include "mesh_block.h"
+#include "output_reader.h"
 #include "scratch.h"
 #include "solver.h"
 
@@ -548,12 +549,11 @@ TEST(IO3DTest, RegionOutputWritesItsCellsAndOnlyTheirNodes) {
     CellFields fields(mesh->n_cells, {"RHO"});
     CellSubset prisms;
     prisms.name = "prisms";
-    prisms.fractions.assign(mesh->n_cells, 0.0);
     std::set<uint32_t> nodes;
     for (uint32_t c = 0; c < mesh->n_owned(); c++) {
         if (mesh->h_n_nodes_of_cell(c) != 6) continue;
         prisms.cells.push_back(c);
-        prisms.fractions[c] = 0.5;
+        prisms.fractions.push_back(0.25 + 1e-3 * c);
         for (uint32_t k = 0; k < 6; k++) nodes.insert(mesh->h_node_of_cell(c, k));
     }
     ASSERT_FALSE(prisms.cells.empty());
@@ -570,7 +570,10 @@ TEST(IO3DTest, RegionOutputWritesItsCellsAndOnlyTheirNodes) {
     EXPECT_NE(text.find("NumberOfPoints=\"" + std::to_string(nodes.size()) + "\" NumberOfCells=\"" +
                         std::to_string(prisms.cells.size()) + "\""),
               std::string::npos);
-    EXPECT_NE(text.find("Name=\"REGION_FRACTION\""), std::string::npos);
+    // Each cell's own fraction, the writer keeping only the subset's
+    std::vector<double> expected;
+    for (const double f : prisms.fractions) expected.push_back(double(static_cast<rtype>(f)));
+    EXPECT_EQ(output::read(output::open(dir + "/p_000000.vtu"), "REGION_FRACTION", 0), expected);
 }
 
 TEST(IO3DTest, RestartRoundTripCarriesAllConservatives) {

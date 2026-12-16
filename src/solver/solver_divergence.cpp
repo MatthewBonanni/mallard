@@ -511,11 +511,10 @@ std::vector<divergence::Cause> Solver::write_divergence_report(Evidence & e, con
         }
         CellSubset subset;
         subset.name = "divergence neighborhood";
-        subset.fractions.assign(n_local, 0.0);
         for (uint32_t c = 0; c < n_owned; c++) {
             if (layer[c] < 0) continue;
             subset.cells.push_back(c);
-            subset.fractions[c] = 1.0;
+            subset.fractions.push_back(1.0);
         }
         if (is_mixture()) stage_mixture_fractions(true, false);
         copy_device_to_host();

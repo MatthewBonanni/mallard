@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cctype>
 #include <cmath>
 #include <cstring>
@@ -2139,11 +2140,27 @@ std::shared_ptr<const MovingFractions> Regions::moving(const Mesh & mesh, const 
     return shared;
 }
 
-const std::vector<double> & Regions::fractions(const Input & value, const std::string & where) {
+const CellFractions & Regions::cells(const Input & value, const std::string & where) {
     Entry & e = entry(value, where);
     if (m_mesh == nullptr) throw std::logic_error("region fractions need the mesh");
-    if (e.fractions.empty()) e.fractions = cell_fractions(*m_mesh, e.region);
-    return e.fractions;
+    if (!e.cells) {
+        const std::vector<double> dense = cell_fractions(*m_mesh, e.region);
+        CellFractions & sparse = e.cells.emplace();
+        for (uint32_t c = 0; c < dense.size(); c++) {
+            // Every value that is not +0, so that fractions() gives them back bitwise
+            if (std::bit_cast<uint64_t>(dense[c]) == 0) continue;
+            sparse.cells.push_back(c);
+            sparse.values.push_back(dense[c]);
+        }
+    }
+    return *e.cells;
+}
+
+std::vector<double> Regions::fractions(const Input & value, const std::string & where) {
+    const CellFractions & sparse = cells(value, where);
+    std::vector<double> dense(m_mesh->n_cells, 0.0);
+    for (size_t k = 0; k < sparse.cells.size(); k++) dense[sparse.cells[k]] = sparse.values[k];
+    return dense;
 }
 
 } // namespace region
