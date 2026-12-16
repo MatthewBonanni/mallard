@@ -50,6 +50,21 @@ constexpr double LEBESGUE_SLACK = 1.25;
 // every stencil within the Lebesgue bound below about 2.5 times the monomials
 // of degree r + 1, a threshold found by von Neumann analysis (#236)
 constexpr double PYRAMID_ODD_FACTOR = 2.5;
+// An odd-degree fit has no dissipation at the order of its leading error: that error,
+// of the even degree r + 1, leaves the face jump only where the stencil is balanced
+// about the cell. Ranked by physical distance, the cells of a mesh stretched below the
+// ranking metric's cut-off (aspect ratios of 1.5 to 2.5) take the r + 1 layers they
+// need along their longer axis on one side only, and at order 4 the linearized scheme
+// grows at a fraction of the sound speed over the cell size (#975, #1913). So a central
+// stencil of degree REACH_DEGREE must reach (r - 1) / 2 + REACH_MARGIN spacings on both
+// sides of the cell along each principal axis of the spacing (balanced_reach); one that
+// does not is ranked in the spacing metric instead, if that reaches farther. Margins of
+// 0.25 to 0.35 also stabilize order 6 on stretched boxes, but cost it up to 5 times its
+// accuracy on triangles of aspect ratio 2, which are stable without the rule
+constexpr uint8_t REACH_DEGREE = 3;
+constexpr double REACH_MARGIN = 0.25;
+/** @brief The reach, in spacings, that a central stencil of degree r needs (REACH_MARGIN). */
+KOKKOS_INLINE_FUNCTION double balanced_reach(const int r) { return 0.5 * (r - 1) + REACH_MARGIN; }
 // The scheme degree whose central fits weight each entry by the inverse distance of its
 // centroid: unweighted, the face jump of degree 3 is slightly anti-dissipative for long
 // acoustic waves on lattices of triangles and tetrahedra, which then grow (#1136)
@@ -475,11 +490,18 @@ uint16_t n_moments(uint8_t degree);
  * @brief Metric (3 x 3, row-major) in which the stencil candidates of cell i
  *        are ranked by distance: the identity unless the spacing of its vertex
  *        neighbors (completed across its boundary faces by mirror images) is
- *        markedly anisotropic. Callers on several threads build the mesh's
- *        vertex neighbors first.
+ *        markedly anisotropic; and the principal axes of that spacing.
+ *        Callers on several threads build the mesh's vertex neighbors first.
  */
-std::array<double, 9> ranking_metric(const Mesh & mesh, const Kokkos::View<int32_t *>::host_mirror_type & face_bc,
-                                     const Kokkos::View<BoundaryCondition *>::host_mirror_type & bcs, uint32_t i);
+struct RankingMetric {
+    std::array<double, 9> metric;  // (3 x 3, row-major)
+    // Rows k < N_DIM: the principal axes of the spacing, each over its spacing
+    // relative to their geometric mean (all zero for a degenerate spacing)
+    std::array<double, 9> axes;
+};
+
+RankingMetric ranking_metric(const Mesh & mesh, const Kokkos::View<int32_t *>::host_mirror_type & face_bc,
+                             const Kokkos::View<BoundaryCondition *>::host_mirror_type & bcs, uint32_t i);
 
 }  // namespace teno_setup
 
