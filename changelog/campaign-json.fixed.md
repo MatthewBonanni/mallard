@@ -1,0 +1,1 @@
+- `mallard campaign status`, `results` and `convergence` report a missing base input as an error naming `base`, as `plan` does, instead of a Python traceback; an expression error in a QoI's `value` or `scale` is an error at that key, not a traceback ([#1873](https://github.com/MatthewBonanni/mallard/issues/1873)).
