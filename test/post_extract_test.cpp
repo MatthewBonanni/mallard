@@ -409,6 +409,7 @@ TEST(PostExtractTest, DecimatedSlicesKeepTheirIntegralsAndStream) {
     ASSERT_EQ(extract(with({"--triangles", "60", "-o", coarse})), 0);
     std::string streamed;
     ASSERT_EQ(extract(with({"--triangles", "60", "-o", "-"}), nullptr, &streamed), 0);
+    const std::string file = fresh_dir("slice_streamed") + ".vtp";
     if (!comm::is_root()) return;
 
     const output::Contents a = output::open(full + "/s.pvd"), b = output::open(coarse + "/s.pvd");
@@ -439,7 +440,6 @@ TEST(PostExtractTest, DecimatedSlicesKeepTheirIntegralsAndStream) {
     }
 
     // Streamed, the same surface and nothing else on standard output
-    const std::string file = fresh_dir("slice_streamed") + ".vtp";
     std::ofstream(file, std::ios::binary) << streamed;
     const output::Contents c = output::open(file);
     EXPECT_EQ(c.snapshots.at(0).step, 4);

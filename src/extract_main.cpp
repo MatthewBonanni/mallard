@@ -986,6 +986,64 @@ Decimated decimate_snapshot(const output::Contents & c, size_t k, uint64_t targe
     return {s.t, s.step, surface.n_triangles(), n_out, r.surface.n_points()};
 }
 
+/**
+ * @brief Rank 0: the surface snapshot written aside (its series index) decimated to triangles into dir as
+ *        NAME_<step>.vtp and NAME.pvd, whose path goes into files; with stream, its one snapshot to standard output.
+ */
+std::vector<Decimated> write_surfaces(const cli::Args & args, const std::string & index, const std::string & dir,
+                                      uint64_t triangles, bool stream, std::vector<std::string> & files) {
+    std::vector<Decimated> decimated;
+    if (!fs::exists(index)) throw std::runtime_error("--region " + args.value_or("--region", "") + " is not a surface");
+    const output::Contents c = output::open(index);
+    if (c.kind != output::Kind::probe) {
+        throw std::runtime_error("--region " + args.value_or("--region", "") + " is a volume, not a surface: " +
+                                 (stream ? "-o -" : "--triangles") + " applies to surfaces");
+    }
+    if (stream && !args.has("--triangles")) {
+        std::ifstream in(c.snapshots.at(0).file, std::ios::binary);
+        std::cout << in.rdbuf();
+    } else if (stream) {
+        decimate_snapshot(c, 0, triangles, std::cout);
+    }
+    if (stream) {
+        std::cout.flush();
+        return {};
+    }
+    const std::string prefix = under(dir, args.value_or("--name", "extract"));
+    std::vector<output::Snapshot> series;
+    for (size_t k = 0; k < c.snapshots.size(); k++) {
+        std::ostringstream piece;
+        piece << fs::path(prefix).filename().string() << "_" << std::setw(6) << std::setfill('0')
+              << std::max<int64_t>(c.snapshots[k].step, 0) << ".vtp";
+        const std::string file = (fs::path(prefix).parent_path() / piece.str()).string();
+        create_parent_directories("the surface", file);
+        std::ofstream f(partial_name(file), std::ios::binary | std::ios::trunc);
+        if (!f.good()) throw cannot_write("the surface", file);
+        decimated.push_back(decimate_snapshot(c, k, triangles, f));
+        f.close();
+        if (!f) throw cannot_write("the surface", file);
+        publish_file("the surface", file);
+        series.push_back(c.snapshots[k]);
+        series.back().file = piece.str();
+    }
+    const std::string pvd = prefix + ".pvd";
+    std::ofstream f(partial_name(pvd), std::ios::trunc);
+    f << "<?xml version=\"1.0\"?>\n" << provenance::xml_comment()
+      << "\n<VTKFile type=\"Collection\" version=\"1.0\">\n  <Collection>\n"
+      << std::setprecision(std::numeric_limits<double>::max_digits10);
+    for (const output::Snapshot & e : series) {
+        f << "    <DataSet timestep=\"" << e.t << "\"";
+        if (e.step >= 0) f << " step=\"" << e.step << "\"";
+        f << " file=\"" << e.file << "\"/>\n";
+    }
+    f << "  </Collection>\n</VTKFile>\n";
+    f.close();
+    if (!f) throw cannot_write("the surface index", pvd);
+    publish_file("the surface index", pvd);
+    files.push_back(pvd);
+    return decimated;
+}
+
 /** @brief A new directory of its own, made by rank 0, its path on every rank. */
 std::string private_directory() {
     std::string path;
@@ -1097,61 +1155,21 @@ int extract(const cli::Args & args, const bool derive) {
     }
     comm::barrier();
     std::cout.rdbuf(out);
-    if (!comm::is_root()) return 0;
+    // Rank 0 decimates; every rank returns its status, as for errors of the run's setup
     std::vector<Decimated> decimated;
     Plan shown = plan;
     std::erase_if(shown.files, [&](const std::string & f) { return surface && f.starts_with(aside); });
-    if (surface) {
-        const std::string index = plan.snapshot_prefix + ".pvd";
-        if (!fs::exists(index)) throw std::runtime_error("--region " + args.value_or("--region", "") + " is not a surface");
-        const output::Contents c = output::open(index);
-        if (c.kind != output::Kind::probe) {
-            throw std::runtime_error("--region " + args.value_or("--region", "") + " is a volume, not a surface: " +
-                                     (stream ? "-o -" : "--triangles") + " applies to surfaces");
+    std::string failed;
+    if (surface && comm::is_root()) {
+        try {
+            decimated = write_surfaces(args, plan.snapshot_prefix + ".pvd", dir, triangles, stream, shown.files);
+        } catch (const std::exception & e) {
+            failed = e.what();
         }
-        if (stream && !args.has("--triangles")) {
-            std::ifstream in(c.snapshots.at(0).file, std::ios::binary);
-            std::cout << in.rdbuf();
-        } else if (stream) {
-            decimate_snapshot(c, 0, triangles, std::cout);
-        }
-        if (stream) {
-            std::cout.flush();
-            return 0;
-        }
-        const std::string prefix = under(dir, args.value_or("--name", "extract"));
-        std::vector<output::Snapshot> series;
-        for (size_t k = 0; k < c.snapshots.size(); k++) {
-            std::ostringstream piece;
-            piece << fs::path(prefix).filename().string() << "_" << std::setw(6) << std::setfill('0')
-                  << std::max<int64_t>(c.snapshots[k].step, 0) << ".vtp";
-            const std::string file = (fs::path(prefix).parent_path() / piece.str()).string();
-            create_parent_directories("the surface", file);
-            std::ofstream f(partial_name(file), std::ios::binary | std::ios::trunc);
-            if (!f.good()) throw cannot_write("the surface", file);
-            decimated.push_back(decimate_snapshot(c, k, triangles, f));
-            f.close();
-            if (!f) throw cannot_write("the surface", file);
-            publish_file("the surface", file);
-            series.push_back(c.snapshots[k]);
-            series.back().file = piece.str();
-        }
-        const std::string pvd = prefix + ".pvd";
-        std::ofstream f(partial_name(pvd), std::ios::trunc);
-        f << "<?xml version=\"1.0\"?>\n" << provenance::xml_comment()
-          << "\n<VTKFile type=\"Collection\" version=\"1.0\">\n  <Collection>\n"
-          << std::setprecision(std::numeric_limits<double>::max_digits10);
-        for (const output::Snapshot & e : series) {
-            f << "    <DataSet timestep=\"" << e.t << "\"";
-            if (e.step >= 0) f << " step=\"" << e.step << "\"";
-            f << " file=\"" << e.file << "\"/>\n";
-        }
-        f << "  </Collection>\n</VTKFile>\n";
-        f.close();
-        if (!f) throw cannot_write("the surface index", pvd);
-        publish_file("the surface index", pvd);
-        shown.files.push_back(pvd);
     }
+    if (surface) failed = comm::broadcast(failed);
+    if (!failed.empty()) throw std::runtime_error(failed);
+    if (!comm::is_root() || stream) return 0;
     const std::vector<Written> written = read_written(shown, since);
     if (report == "json") {
         print_json(files, selected, case_from, dir, written, decimated);
