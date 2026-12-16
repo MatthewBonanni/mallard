@@ -7,6 +7,10 @@
  ],
  "docs": "docs/input.md#chemistry",
  "models": {
+  "bdf": {
+   "cite": "Shampine & Reichelt 1997",
+   "docs": "docs/theory/time_integration.md#stiff-integration-bdf"
+  },
   "rosenbrock": {
    "cite": "Hairer & Wanner 1996",
    "docs": "docs/theory/time_integration.md#stiff-integration-rodas"
