@@ -453,13 +453,14 @@ class TENO3DGradedLattice : public ::testing::TestWithParam<GradedCase> {};
 } // namespace
 
 TEST_P(TENO3DGradedLattice, AcousticWavesAlongTheGradingGrowAtTheRecordedRate) {
-    // Known failure at orders 4 and 6 (#1232): from 5% cell-to-cell growth
-    // (beta = 0.6; order 4 from beta = 0.9 since its fits are weighted,
-    // #1136), a sound wave along the grading of 4 to 6 cells per
-    // wavelength grows. Ranked by physical distance, graded cells split the
-    // equidistant shells of the lattice, each cell its own way, so neighbors
-    // take different stencils. A fix brings these rates to the level of
-    // orders 3 and 5 (below 1e-7); then give them that bound
+    // Known failure at order 6 (#1232): from 5% cell-to-cell growth (beta =
+    // 0.6), a sound wave along the grading of 4 to 6 cells per wavelength
+    // grows. Ranked by physical distance, graded cells split the equidistant
+    // shells of the lattice, each cell its own way, so neighbors take
+    // different stencils. Order 4 grew too (0.045 to 0.054 at beta = 0.9,
+    // 0.034 to 0.043 at 1.5) until its stencils had to reach 1.25 spacings
+    // on both sides (REACH_MARGIN, #975). A fix brings order 6's rates to the
+    // level of orders 3 to 5 (below 1e-7); then give them that bound
     if (sizeof(rtype) == sizeof(float)) {
         GTEST_SKIP() << "finite differences of the right-hand side need double precision";
     }
@@ -473,7 +474,7 @@ TEST_P(TENO3DGradedLattice, AcousticWavesAlongTheGradingGrowAtTheRecordedRate) {
 
 INSTANTIATE_TEST_SUITE_P(TENO, TENO3DGradedLattice,
                          ::testing::Values(GradedCase{3, 1.5, -1.0, 1e-7}, GradedCase{5, 1.5, -1.0, 1e-7}, GradedCase{4, 0.6, -1.0, 1e-7},
-                                           GradedCase{4, 0.9, 0.045, 0.054}, GradedCase{4, 1.5, 0.034, 0.043},
+                                           GradedCase{4, 0.9, -1.0, 1e-7}, GradedCase{4, 1.5, -1.0, 1e-7},
                                            GradedCase{6, 0.6, 0.050, 0.064}, GradedCase{6, 0.9, 0.041, 0.053}));
 
 TEST(TENO3DSolver, PerturbationsAtRestStayBoundedOnJitteredPrismsAtOrderSix) {

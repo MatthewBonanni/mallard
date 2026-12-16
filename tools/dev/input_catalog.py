@@ -14,10 +14,10 @@ physical dimension (and the unit of a plain number, when not SI), default (as TO
 text) or, for a default that depends on another key, the default for each of its
 values ("default_by": les.C's by les.model), that it is required, or what leaving
 it out means ("unset": a key with no default, whose absence turns its feature off
-or lets the run choose), the accepted values, a table's form (table, array of
-tables, or named: a table any input shows reading a key it lacks is a table), the
-variables of the expressions it takes (without those of one case's species or
-data; per build in expression_by_dim when the builds differ), the builds (2D, 3D) whose setup
+or lets the run choose), the accepted values (with what each does and costs, where
+setup describes them), a table's form (table, array of tables, or named: a table
+any input shows reading a key it lacks is a table), the variables of the
+expressions it takes (without those of one case's species or data; per build in expression_by_dim when the builds differ), the builds (2D, 3D) whose setup
 read it, the inputs that set it, and what setup records besides (path, references,
 for_types, required_for, alternatives: docs/guide/input_files.md#the-key-catalog;
 for_types and required_for only if every input read the key under a type). A key's file is its path, percent-encoded
@@ -29,8 +29,15 @@ from the catalog.
 
 docs: checks docs/input.md against the catalog and exits 1 on any difference:
 every key of its key tables (those headed "| Key |") must be in the catalog, and
-the defaults it states ("default X", "Default: X", "X (default)" in a key's row)
-must be the catalog's, and a key with no default ("unset") must state none. A string
+the defaults it states must be the catalog's, and a key with no default ("unset")
+must state none. A table with a Default column states a key's default there: a
+literal, "none", "required" (or "required ...", "required with `x`"), which a key
+is marked with exactly when setup requires it, or prose, which is not compared;
+older tables state it in the row ("default X", "Default: X", "X (default)"). Key
+tables are read under every heading: where the heading names no table, each row
+names its key's (`[reactor] type`), and the rows under a `mallard <command>`
+heading, the input of another command, are read but not compared. A key-table row
+whose keys cannot be read, or that names no table, is an error. A string
 key whose row names a choice ("`x` (default)", "Default `x`") must have the accepted
 values (setup records them with record_options or find_option), x among them. CI runs
 build --check in the tutorials job, which has both builds, and docs in
@@ -131,6 +138,8 @@ def merge(merged, keys, dim, source, untyped):
         for field in ("values", "for_types", "required_for"):
             if field in entry:
                 m[field] = sorted(set(m.get(field, [])) | set(entry[field]))
+        if "value_notes" in entry:
+            m["value_notes"] = {**m.get("value_notes", {}), **entry["value_notes"]}
         if "form" in entry:
             m["form"] = min(m.get("form", entry["form"]), entry["form"], key=FORMS.index)
         if "alternatives" in entry:
@@ -252,18 +261,21 @@ def repo_links(text):
     return re.sub(r"(\[[^\]]*\])\(([^)\s]+)\)", path, text)
 
 
-def documentation():
-    """The key tables and section texts of docs/input.md: (rows, intros). Each row is (paths, whether
-    they are alternatives, row text, description, anchor); a row may name several keys (`Nx`, `Ny`),
+def documentation(text=None):
+    """The key tables and section texts of docs/input.md (or of text): (rows, intros, unread). Each row is
+    (paths, whether they are alternatives, row text, description, anchor, its Default cell or None); a row
+    may name several keys (`Nx`, `Ny`),
     alternatives (`p` / `p0`, `X` or `Y`), a subkey (`repeat.count`) or a table by its path
     (`[initialize.mesh]`). intros: {table path: (its section's first paragraph, anchor)}.
     A heading names its table as `[table]`, a subtable of its section as (`name`), or a variant of
     its section as `type = "..."`; a heading of neither names its section's table, and ## Regions
-    the keys of every region (REGION). Tables under other headings are skipped."""
-    rows, intros = [], {}
+    the keys of every region (REGION). Under a heading that names no table, a row names its key's
+    (`[reactor] type`, `p`); under a `mallard <command>` heading, its paths start with <mallard command>.
+    unread: the key cells of the key-table rows that name no key or no table."""
+    rows, intros, unread, command = [], {}, [], ""
     top, section, anchor, key_table, previous, header, seen = "", "", "", False, "", [], {}
     paragraph, in_code = None, False
-    for line in (ROOT / "docs" / "input.md").read_text().splitlines():
+    for line in (text if text is not None else (ROOT / "docs" / "input.md").read_text()).splitlines():
         if line.startswith("```"):
             in_code = not in_code
             continue
@@ -276,6 +288,8 @@ def documentation():
             n = seen.get(base, 0)
             seen[base] = n + 1
             anchor = base if n == 0 else f"{base}-{n}"
+            if len(h.group(1)) == 2:
+                command = title.strip("`") if re.fullmatch(r"`mallard [\w-]+`", title) else ""
             table = re.search(r"`\[\[?([\w.]+)\]\]?`", title)
             subtable = re.search(r"\(`(\w+)`\)$", title)
             if table:
@@ -310,14 +324,33 @@ def documentation():
             cells = [c.strip() for c in row.group(2).rstrip().rstrip("|").split(" | ")]
             column = next((i - 1 for i, c in enumerate(header) if c in ("Description", "Meaning")), len(header) - 2)
             description = cells[column] if 0 <= column < len(cells) else cells[-1]
-            rows.append((paths, ", " not in row.group(1), row.group(2), repo_links(description), anchor))
-    return rows, intros
+            rows.append((paths, ", " not in row.group(1), row.group(2), repo_links(description), anchor,
+                         default_cell(header, cells)))
+        elif key_table and re.match(r"\| [^-]", line) and not line.startswith("| Key |"):
+            cell, _, rest = line[2:].partition(" | ")
+            named = re.fullmatch(r"`\[([\w.]+)\](?: ([\w.]+))?`((?:(?:, | / | or )`[\w.]+`)*)", cell)
+            if named:
+                prefix = f"<{command}>." if command else ""
+                keys = [k for k in [named.group(2)] + re.findall(r"`([\w.]+)`", named.group(3)) if k]
+                paths = [f"{prefix}{named.group(1)}{'.' + k if k else ''}" for k in keys or [""]]
+                cells = [c.strip() for c in rest.rstrip().rstrip("|").split(" | ")]
+                rows.append((paths, ", " not in cell, rest,
+                             repo_links(cells[-1]), anchor, default_cell(header, cells)))
+            elif not cell.endswith(", ..."):  # `center`, `radius`, ...: an open list, not keys
+                unread.append(f"{anchor}: {cell}")
+    return rows, intros, unread
+
+
+def default_cell(header, cells):
+    """A row's Default cell, or None in a table without that column."""
+    i = header.index("Default") - 1 if "Default" in header else -1
+    return cells[i] if 0 <= i < len(cells) else None
 
 
 def documented_rows():
     """(paths, whether they are alternatives, row text) of every row of the key tables of docs/input.md."""
-    return [(paths, alternatives, text) for paths, alternatives, text, _, _ in documentation()[0]
-            if not any(p.startswith(REGION) for p in paths)]
+    return [(paths, alternatives, text) for paths, alternatives, text, *_ in documentation()[0]
+            if not any(p.startswith("<") for p in paths)]
 
 
 # Tables documented as another one ("as [initialize.turbulence]"): their keys take its rows
@@ -358,9 +391,9 @@ def descriptions(keys):
     docs/input.md: a key's own row, else (in this order) the row of the table it is documented as
     (SAME_AS), of the key whose named entries it is (X.<species>), of the region key it is, or for a
     table the first paragraph of its section. Keys none of them documents are left out."""
-    rows, intros = documentation()
+    rows, intros, _ = documentation()
     by_path = {}
-    for paths, _, _, description, anchor in rows:
+    for paths, _, _, description, anchor, _ in rows:
         for p in paths:
             by_path.setdefault(p, {"description": description, "docs": f"docs/input.md#{anchor}"})
     for table, (text, anchor) in intros.items():
@@ -392,12 +425,20 @@ def descriptions(keys):
     return out
 
 
-def documented_defaults():
-    """{path: default text} of the keys whose row in docs/input.md states one (the first
-    key of a row of alternatives, `p` / `p0`; rows of several keys, `Nx`, `Ny`, are not
-    compared)."""
+def documented_defaults(rows):
+    """{path: default text} of the keys whose row of documentation() states one: in a Default
+    column a literal, or None for "none", for each key of the row; in older tables the first key of a row
+    of alternatives, `p` / `p0` (rows of several keys, `Nx`, `Ny`, are not compared)."""
     out = {}
-    for paths, alternatives, text in documented_rows():
+    for paths, alternatives, text, _, _, default in rows:
+        if any(p.startswith("<") for p in paths):
+            continue
+        if default is not None:
+            if default == "none":
+                out.update(dict.fromkeys(paths))
+            elif re.fullmatch(LITERAL, default):
+                out.update(dict.fromkeys(paths, default.strip("`\"'")))
+            continue
         m = DEFAULT.search(text)
         if m and alternatives:
             out[paths[0]] = (m.group(1) or m.group(2)).strip("`\"'")
@@ -456,29 +497,56 @@ def described(catalog, directory, write):
     return errors
 
 
-def docs(args):
-    catalog = load(args.catalog)
-    documented = documented_defaults()
+SCALARS = ("bool", "integer", "number", "string")
+
+
+def default_errors(catalog, rows):
+    """Errors of the defaults and required marks the rows of documentation() state that are not the catalog's."""
     wrong = []
-    for path, text in documented.items():
+    for path, text in documented_defaults(rows).items():
         entry = catalog.get(path)
-        if entry and "unset" in entry and "default" not in entry:
+        if not entry:
+            continue
+        if text is None:
+            if "default" in entry and entry.get("type") in SCALARS:
+                wrong.append(f"{path}: setup uses {entry['default']}, docs/input.md says none")
+            continue
+        if "unset" in entry and "default" not in entry:
             wrong.append(f"{path}: setup has no default (unset: {entry['unset']}), docs/input.md says {text}")
             continue
-        if not entry or "default" not in entry or entry.get("type") not in ("bool", "integer", "number", "string"):
+        if "default" not in entry or entry.get("type") not in SCALARS:
             continue
         if not same(entry["default"], text) and not any(same(d, text) for d in entry.get("defaults_by_dim", {}).values()):
             wrong.append(f"{path}: setup uses {entry['default']}, docs/input.md says {text}")
+    for paths, _, _, _, _, default in rows:
+        if default is None or any(p.startswith("<") for p in paths):
+            continue
+        for path in paths:
+            required = catalog.get(path, {}).get("required", False)
+            if path in catalog and required != default.startswith("required"):
+                wrong.append(f"{path}: setup {'requires' if required else 'does not require'} it, "
+                             f"docs/input.md's Default column says {default}")
+    return wrong
+
+
+def docs(args):
+    catalog = load(args.catalog)
+    table_rows, _, unread_cells = documentation()
+    documented = documented_defaults(table_rows)
+    wrong = default_errors(catalog, table_rows)
     rows = documented_rows()
     keys = {path for paths, _, _ in rows for path in paths}
     unread = sorted(keys - catalog.keys())
     checked = sum(1 for p in documented if p in catalog and "default" in catalog[p])
     errors = described(catalog, args.catalog, args.write)
+    if unread_cells:
+        errors.append("rows of key tables in docs/input.md whose keys cannot be read (`key`, `a` / `b`, or under a "
+                      "heading that names no table `[table] key`):\n  " + "\n  ".join(unread_cells))
     if unread:
         errors.append("keys in docs/input.md that setup never reads (or that no input of the catalog sets up):\n  "
                       + "\n  ".join(unread))
     if wrong:
-        errors.append("defaults in docs/input.md that setup does not use:\n  " + "\n  ".join(wrong))
+        errors.append("defaults and required keys in docs/input.md that are not setup's:\n  " + "\n  ".join(wrong))
     unlisted = unlisted_choices(catalog, rows)
     if unlisted:
         errors.append("string keys whose choices setup does not record (record_options where it reads them, then "

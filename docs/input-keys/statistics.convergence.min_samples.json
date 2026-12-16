@@ -1,6 +1,6 @@
 {
  "default": "100",
- "description": "Samples of a signal before MSER-5 is tried (at least 10), default 100",
+ "description": "Samples of a signal before MSER-5 is tried (at least 10)",
  "dims": [
   2,
   3

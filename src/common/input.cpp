@@ -319,6 +319,11 @@ std::map<std::string, std::vector<std::string>> & recorded_options() {
     return options;
 }
 
+std::map<std::string, std::map<std::string, OptionNote>> & recorded_notes() {
+    static std::map<std::string, std::map<std::string, OptionNote>> notes;
+    return notes;
+}
+
 std::map<std::string, std::vector<std::string>> & recorded_expressions() {
     static std::map<std::string, std::vector<std::string>> expressions;
     return expressions;
@@ -463,6 +468,7 @@ Input in_plain_units(const Input & v, const Dimension & dimension) {
 
 struct Resolver {
     std::map<std::string, std::vector<std::string>> options;
+    std::map<std::string, std::map<std::string, OptionNote>> notes;
     std::map<std::string, Dimension> dimensions;
     std::map<std::string, std::vector<std::string>> expressions, entry_expressions;
     std::set<std::string> case_variables;
@@ -522,6 +528,7 @@ struct Resolver {
             const auto d = dimensions.find(catalog);
             if (d != dimensions.end() && record.use.dimension.same_as(dim::none)) record.use.dimension = d->second;
             if (const auto o = options.find(catalog); o != options.end()) record.values = o->second;
+            if (const auto n = notes.find(catalog); n != notes.end()) record.notes = n->second;
             if (const auto w = when.find(catalog); w != when.end()) record.when = w->second;
             if (const auto b = defaults_by.find(catalog); b != defaults_by.end()) record.default_by = b->second;
             add_expression(record, join(named, key));
@@ -575,6 +582,21 @@ void record_alternatives(const std::string & table, std::vector<std::vector<std:
     if (!added) it->second = it->second && required;
 }
 
+const char * cost_name(const Cost cost) {
+    switch (cost) {
+        case Cost::CHEAP: return "cheap";
+        case Cost::MODERATE: return "moderate";
+        case Cost::EXPENSIVE: return "expensive";
+        case Cost::UNRATED: break;
+    }
+    return "";
+}
+
+void describe_options(const std::string & key, std::map<std::string, OptionNote> notes) {
+    std::lock_guard<std::mutex> lock(options_mutex());
+    recorded_notes()[catalog_path(key)] = std::move(notes);
+}
+
 void record_expression(const std::string & key, const std::vector<std::string> & variables) {
     std::lock_guard<std::mutex> lock(options_mutex());
     for (std::vector<std::string> * recorded :
@@ -612,6 +634,7 @@ ResolvedInput resolve_input(const Input & input) {
     {
         std::lock_guard<std::mutex> lock(options_mutex());
         r.options = recorded_options();
+        r.notes = recorded_notes();
         r.dimensions = recorded_dimensions();
         r.expressions = recorded_expressions();
         r.entry_expressions = recorded_entry_expressions();
@@ -687,6 +710,7 @@ std::string key_catalog(const ResolvedInput & resolved) {
     struct Entry {
         KeyUse use;
         std::vector<std::string> values;
+        std::map<std::string, OptionNote> notes;
         std::vector<std::string> expression, case_variables;
         std::string when;
         DefaultBy default_by;
@@ -714,6 +738,7 @@ std::string key_catalog(const ResolvedInput & resolved) {
             if (!value.empty() && record.use.required) entry.required_types.insert(value);
         }
         if (!record.values.empty()) entry.values = record.values;
+        if (!record.notes.empty()) entry.notes = record.notes;
         for (const auto & [from, to] : {std::pair{&record.expression, &entry.expression},
                                          std::pair{&record.case_variables, &entry.case_variables}}) {
             for (const std::string & v : *from) {
@@ -781,6 +806,21 @@ std::string key_catalog(const ResolvedInput & resolved) {
                 first_group = false;
             }
             out += "]";
+        }
+        if (!entry.notes.empty()) {
+            out += ", \"value_notes\": {";
+            bool first_note = true;
+            for (const auto & [value, note] : entry.notes) {
+                out += std::string(first_note ? "" : ", ") + json_string(value);
+                out += ": {\"summary\": " + json_string(note.summary);
+                if (note.cost != Cost::UNRATED) {
+                    out += ", \"cost\": " + json_string(cost_name(note.cost));
+                    out += ", \"cost_why\": " + json_string(note.why);
+                }
+                out += "}";
+                first_note = false;
+            }
+            out += "}";
         }
         if (!entry.expression.empty() || !entry.case_variables.empty()) {
             const auto list = [](const std::vector<std::string> & names) {

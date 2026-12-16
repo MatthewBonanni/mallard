@@ -281,6 +281,21 @@ TEST(CheckKeys, TheCatalogOfACaseStatesWhatItsSetupReads) {
     for (const char * key : {"write_data.boundary", "write_data.boundary_type"}) EXPECT_FALSE(catalog.has(key)) << key;
 }
 
+TEST(CheckKeys, DescribedValuesGiveTheCatalogTheirSummaryAndOnlyTheCostsSetupRates) {
+    const Input input = parse_input_string("[t]\nmode = \"fast\"\n");
+    record_options("t.mode", {"fast", "plain"});
+    describe_options("t.mode", {{"fast", {"Fast", Cost::MODERATE, "one pass"}}, {"plain", {"Plain"}}});
+    find_value<std::string>(input.at("t"), "mode");
+    const json::Value catalog = json::parse(key_catalog(resolve_input(input)));
+    const json::Value & notes = catalog["t.mode"]["value_notes"];
+    EXPECT_EQ(notes["fast"]["summary"].string, "Fast");
+    EXPECT_EQ(notes["fast"]["cost"].string, "moderate");
+    EXPECT_EQ(notes["fast"]["cost_why"].string, "one pass");
+    EXPECT_EQ(notes["plain"]["summary"].string, "Plain");
+    EXPECT_FALSE(notes["plain"].has("cost"));
+    EXPECT_FALSE(notes["plain"].has("cost_why"));
+}
+
 TEST(CheckKeys, KeysWithNoDefaultSayWhatLeavingThemOutMeans) {
     Solver solver;
     solver.init(parse_input_string(box()));
@@ -799,6 +814,21 @@ TEST(CheckSizing, AGpuSizedFromAHostBuildLeavesOutWhatGpusFreeAfterSetup) {
     kept.released_on_devices.fill(0);
     const double n = 1e6;
     EXPECT_NEAR(predicted_peak(kept, n) - predicted_peak(r, n), double(released) / double(r.local_cells) * n, 1.0);
+}
+
+TEST(CheckSizing, NoPhaseOfTheSetupHoldsMorePerCellThanTheSteps) {
+    // The stages and face buffers come once the setup freed the mesh's node lists on GPUs, not next to them: the
+    // setup's ended phases, their workspace of a fixed size aside, hold no more per cell than the steady state
+    CheckOptions options;
+    ASSERT_EQ(set_memory_target("a100-80", options), "");
+    const CheckReport r = check(sized_box(64, 32), options);
+    ASSERT_TRUE(r.ok()) << first_error(r);
+    ASSERT_GE(r.setup_phases.size(), 2u);
+    CheckReport ended = r, steady = r;
+    ended.setup_phases.pop_back();  // the open one, which the steps continue
+    steady.setup_phases.clear();
+    const double n = 1e9;
+    EXPECT_EQ(predicted_peak(ended, n), predicted_peak(steady, n));
 }
 
 TEST(CheckSizing, CellsPerRankStayWithinTheEntriesOfAView) {
