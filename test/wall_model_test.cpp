@@ -746,7 +746,7 @@ TEST(WallModel3D, EachWallTakesItsOwnModel) {
 // viscosity and density: air (O2, N2) at 300 K in a channel of 1 m at 10 m/s,
 // h+ of hundreds, against the perfect gas whose mu is the mixture's (measured
 // as the resolved wall's stress under a linear profile), in the reported force
-// and in the momentum the walls take in one step. Fails if mixtures are
+// and in the rate at which the walls take momentum. Fails if mixtures are
 // rejected, if their model takes the perfect gas's R or mu instead of the
 // mixture's or samples u or T from the wrong variables, or if the mixture's
 // viscous flux keeps the resolved wall's stress, which is 60 times smaller.
@@ -762,7 +762,7 @@ TEST(WallModel3D, MixtureWallCarriesTheModelOfItsPerfectGas) {
         return input.replace(a, b - a, physics);
     };
     struct Wall {
-        double force, momentum_rate;  // the bottom wall's x force; d/dt of the x momentum over one step
+        double force, momentum_rate;  // the bottom wall's x force; d/dt of the x momentum at the initial state
     };
     auto wall = [&](const std::string & bottom, const std::string & physics, const std::string & profile) {
         const bool mixture = physics.find("mixture") != std::string::npos;
@@ -773,18 +773,14 @@ TEST(WallModel3D, MixtureWallCarriesTheModelOfItsPerfectGas) {
         solver.init(parse_toml(with_physics(channel_input("cartesian", n, bottom, top, init, "n_steps = 1\ncfl = 0.4\n"),
                                             physics)));
         const Mesh & mesh = *solver.get_mesh();
-        auto momentum = [&] {
-            solver.copy_device_to_host();
-            double sum = 0.0;
-            for (uint32_t i = 0; i < mesh.n_owned(); i++) {
-                sum += double(mesh.h_cell_volume(i)) * double(solver.h_conservatives(i, 1));
-            }
-            return comm::allreduce(sum, comm::Op::SUM);
-        };
         const double force = double(solver.calc_force(device_zone_faces(mesh, "bottom"))[3]);
-        const double before = momentum();
-        solver.run();
-        return Wall{force, (momentum() - before) / double(solver.get_time())};
+        // The rate itself, not the change of the momentum over a step, which is 1e-6 of it
+        State rhs("rhs", mesh.n_cells, uint32_t(solver.state().species.extent(1)));
+        solver.calc_rhs(solver.state(), rhs, 0.0_r);
+        const auto rates = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), rhs.flow);
+        double rate = 0.0;
+        for (uint32_t i = 0; i < mesh.n_owned(); i++) rate += double(mesh.h_cell_volume(i)) * double(rates(i, 1));
+        return Wall{force, comm::allreduce(rate, comm::Op::SUM)};
     };
     auto force = [&](const std::string & bottom, const std::string & physics, const std::string & profile) {
         return wall(bottom, physics, profile).force;
@@ -808,6 +804,7 @@ TEST(WallModel3D, MixtureWallCarriesTheModelOfItsPerfectGas) {
         EXPECT_NEAR(in_mixture.force, in_perfect.force, 2e-4 * std::abs(in_perfect.force)) << model;
         EXPECT_GT(std::abs(in_mixture.force), 2.0 * std::abs(unmodeled.force)) << model;
         EXPECT_NEAR(in_mixture.momentum_rate, in_perfect.momentum_rate, 2e-4 * std::abs(in_perfect.momentum_rate)) << model;
+        EXPECT_GT(std::abs(in_mixture.momentum_rate), 2.0 * std::abs(unmodeled.momentum_rate)) << model;
     }
 }
 
