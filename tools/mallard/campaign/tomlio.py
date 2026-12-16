@@ -134,3 +134,50 @@ def get_path(data, path):
     except (KeyError, TypeError, ValueError):
         return None
     return d
+
+
+_HEADER = re.compile(r"^\s*(\[\[?)\s*([^\]]+?)\s*\]\]?\s*(#.*)?$")
+_KEY = re.compile(r'^\s*("(?:[^"\\]|\\.)*"|\'[^\']*\'|[A-Za-z0-9_-]+)\s*[.=]')
+
+
+def _parts(dotted):
+    """`axis.set`, `"a.b"`: the parts of a TOML dotted key."""
+    return [p.strip().strip('"\'') for p in re.findall(r'"[^"]*"|\'[^\']*\'|[^.]+', dotted)]
+
+
+def locate(text, section, key=None):
+    """The line (from 1) of `key` of the table `section` (`""`, `run`, `axis[1]`, `axis[0].set`) in TOML text: the
+    line that sets it, else the line that sets the table it is in (an inline `set = {...}`), else the table's
+    header; None if the text has none of them."""
+    path = []
+    for part in [p for p in section.split(".") if p] if section else []:
+        m = re.fullmatch(r"(.+?)\[(\d+)\]", part)
+        path += [m.group(1), int(m.group(2))] if m else [part]
+    current, counts, keys, headers = [], {}, {}, {}
+    for n, line in enumerate(text.splitlines(), 1):
+        h = _HEADER.match(line)
+        if h:
+            current = _parts(h.group(2))
+            if h.group(1) == "[[":
+                name = tuple(current)
+                counts[name] = counts.get(name, -1) + 1
+                current = current + [counts[name]]
+            else:
+                for i in range(1, len(current)):  # [axis.set] inside the newest [[axis]]
+                    prefix = tuple(current[:i])
+                    if prefix in counts:
+                        current = current[:i] + [counts[prefix]] + current[i:]
+                        break
+            headers.setdefault(tuple(current), n)
+            continue
+        k = _KEY.match(line)
+        if k:
+            dotted = line.split("=", 1)[0]
+            keys.setdefault(tuple(current + _parts(dotted)), n)
+    full = tuple(path + ([key] if key else []))
+    for i in range(len(full), 0, -1):
+        if full[:i] in keys:
+            return keys[full[:i]]
+        if full[:i] in headers:
+            return headers[full[:i]]
+    return None
