@@ -184,6 +184,7 @@ OTHER_GUARDS = [
     ("src/common/region_input.cpp", "both moves (it has expressions of"),
     ("src/particles/particles.cpp", "are not available for droplets yet"),
     ("src/particles/particles.cpp", "\"basset_history\" is not available for droplets yet"),
+    ("src/particles/particles.cpp", "\"inviscid_unsteady\" is not available for droplets yet"),
     ("src/solver/solver.cpp", "is not available yet with chemistry.coupling"),
     ("src/solver/solver.cpp", "is not available for flamelet gases yet"),
     ("src/solver/solver.cpp", "is not available for gas mixtures yet"),

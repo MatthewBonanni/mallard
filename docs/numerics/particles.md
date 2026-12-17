@@ -22,7 +22,7 @@ rank can hold every particle), as separate arrays of one entry per slot
 | Array | Per slot | Holds |
 |---|---|---|
 | `x` | `width` reals, contiguous | the integrated block: position, then for solid particles the velocity and, with heat transfer, the temperature, then the integrated quantities |
-| `aux` | `n_aux` reals | extrema and first times of the quantities, which an integrator cannot combine linearly; with the Basset force, its history ($29 N_{DIM} + N_{DIM} + 2$ reals: [below](#the-basset-history-force)) |
+| `aux` | `n_aux` reals | extrema and first times of the quantities, which an integrator cannot combine linearly; with the Basset force, its history ($29 N_{DIM} + N_{DIM} + 2$ reals: [below](#the-basset-history-force)); with the inviscid unsteady force, its history ($5 N_{DIM} + 5$ reals: [below](#the-inviscid-unsteady-force)) |
 | `id` | `uint64_t` | the global id; `EMPTY` (all bits set) marks a free slot |
 | `cell` | `uint32_t` | the local cell holding the particle at the start of the step |
 | `step_start` | `n_start` reals | solid particles: $\mathbf{v}$, $\mathbf{u}$, $\mathbf{a}$, $\tau$, $\Delta t$ (and $T_p$, $T$, $\tau_T$) at the step's start |
@@ -417,6 +417,55 @@ and restart files carry it (`PARTICLE_HISTORY`). A bounce changes
 $\mathbf{v}$ within a step; the history sees the change spread over that
 step.
 
+### The inviscid unsteady force
+
+The gas's part of the force of the
+[theory](../theory/particles.md#inviscid-unsteady-force) is
+$\mathbf{f} = \mathrm{Re}\,\mathbf{z}$, with
+$\mathbf{z} = \int \lambda e^{-\sigma (t - s)}\,\mathrm{d}\mathbf{q}(s)$ and the gas's
+change $\mathrm{d}\mathbf{q} = \mathrm{d}(\rho\mathbf{u}) - \mathbf{v}\,\mathrm{d}\rho + \mathbf{n}\,\mathrm{d}t$,
+$\mathbf{n} = \rho(\mathbf{w}\cdot\nabla)\mathbf{u}$ from the gradient at the particle
+(`particles::Solid::unsteady_force`). Each particle keeps in `aux`, at the
+start of its last step $t_l$: $\mathbf{z}$ (real and imaginary parts),
+$\rho\mathbf{u}$, $\mathbf{v}$, $\mathbf{n}$, $\rho$, $\sigma$, $\lambda$ and $t_l$
+($\lambda = 0$ before its first step). Over a step, $\rho\mathbf{u}$ and $\rho$
+are linear in time along the path, and $\mathbf{v}$ and $\mathbf{n}$ take
+their means; the first stage of the next step, at $t_n$, advances
+$\mathbf{z}$ over $\delta = t_n - t_l$ exactly for that,
+
+$$
+\begin{equation}
+\mathbf{z} \leftarrow e^{-\sigma \delta}\,\mathbf{z} + \lambda\,\varphi_1(\sigma\delta)\,\Delta\mathbf{q},
+\qquad
+\Delta\mathbf{q} = \Delta(\rho\mathbf{u}) - \bar{\mathbf{v}}\,\Delta\rho + \bar{\mathbf{n}}\,\delta,
+\label{eq:unsteady-advance}
+\end{equation}
+$$
+
+with $\sigma$ and $\lambda$ of the step's start (complex $\varphi_1$), and
+stores the new start's values; a retried step advances nothing, and a
+particle's first step starts with $\mathbf{z} = 0$. A stage at
+$t_n + \tau_s$ evaluates the same expression at $\tau_s$:
+$\mathbf{f} = \mathrm{Re}[e^{-\sigma\tau_s}\mathbf{z} + \lambda\varphi_1(\sigma\tau_s)\Delta\mathbf{q}(\tau_s)]$,
+exact for the gas linear over $[t_n, t_n + \tau_s]$. Unlike the Basset
+kernel this one is bounded, so the stages sample the history's decay
+rather than its mean: when the kernel is much shorter than the step
+($\lambda\Delta t \gg 1$), the first stage sees the previous step's
+acceleration and the others the step's own, each times $C_M$, the added mass
+of a gas whose acceleration changes slowly over the step. The particle's own
+part is the added mass $C_M \rho$ in the inertia, of the stage's $C_M$, so
+the step is stable for any $\rho / \rho_p$ and $\lambda \Delta t$. The
+history's vectors migrate, restart (`PARTICLE_HISTORY`, after the Basset
+force's) and turn across rotational periodic sides as the Basset force's do.
+
+The impulse a shock gives a particle is independent of how the force is
+spread: 2.27 and 2.24 for a particle twice a cell, whose kernel spans 4 steps,
+and one a tenth of a cell, whose kernel is a quarter of a step
+(`SolidParticlesTest.InviscidUnsteadyImpulseOfAShockOnASphere`). A
+convolution sampled at the steps would need $\lambda \Delta t \ll 1$
+there: Behrendt et al.'s (2022) diverges for particles below a third of a
+cell.
+
 ## Bounces within a step
 
 A solid particle found a depth $\delta$ past a reflecting face at the end of
@@ -511,3 +560,7 @@ fixed-point sums, which are associative.
 - With the Basset force, trajectories converge at order 3/2 in the step, and
   each particle carries $31 N_{DIM} + 2$ more reals (the history) and
   evaluates 58 exponentials per stage.
+- The inviscid unsteady force keeps the history of the gas's acceleration
+  only; the particle's own acceleration enters it instantaneously, through
+  the added mass $C_M \rho$, and the kernel's $c$ and $M$ are those of the
+  time the force is felt.

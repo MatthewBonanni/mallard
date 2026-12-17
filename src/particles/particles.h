@@ -298,7 +298,7 @@ class Particles {
         const std::vector<std::string> & quantity_names() const { return quantities.names(); }
 
         /** @brief Whether the right-hand side reads the stage time (set_stage_time before velocity()). */
-        bool reads_time() const { return quantities.reads_time() || solid.history; }
+        bool reads_time() const { return quantities.reads_time() || solid.history || solid.unsteady; }
 
         /** @brief Whether the particles are solid or droplets, with a velocity of their own. */
         bool inertial() const { return is_solid; }
@@ -617,7 +617,7 @@ class Particles {
          *        PARTICLE_V (solid particles and droplets, likewise), PARTICLE_T (with heat
          *        transfer and droplets), PARTICLE_E (energies of two-way coupled solid particles and of
          *        droplets), PARTICLE_P and PARTICLE_M (momenta and masses of droplets), PARTICLE_Q_<name> (per
-         *        quantity), PARTICLE_HISTORY (with the Basset force, Solid::History per particle) and
+         *        quantity), PARTICLE_HISTORY (with the history forces, Solid::History then Solid::Unsteady per particle) and
          *        PARTICLE_REMOVED (left the domain, lost, stuck, evaporated).
          */
         RestartArrays restart_arrays() const;
@@ -676,7 +676,10 @@ class Particles {
          */
         uint32_t persistent() const { return width + aux_width() + n_props; }
 
-        /** @brief Values per slot in aux: those of the quantities, then the history of the Basset force (Solid::History). */
+        /**
+         * @brief Values per slot in aux: those of the quantities, then the histories of the Basset force
+         *        (Solid::History) and of the inviscid unsteady force (Solid::Unsteady).
+         */
         uint32_t aux_width() const { return quantities.n_aux() + solid.n_history(); }
 
         /** @brief Where inject() puts new particles. */
@@ -842,7 +845,7 @@ class Particles {
         std::vector<Snapshot> snapshots;
 
         ParticleView x;                     // (width slot + k): position, velocity (solid), temperature (heated), integrated quantities
-        Kokkos::View<rtype **, Kokkos::LayoutRight> aux;  // (slot, k): extrema, first times, history of the Basset force
+        Kokkos::View<rtype **, Kokkos::LayoutRight> aux;  // (slot, k): extrema, first times, histories of the forces
         Kokkos::View<rtype **, Kokkos::LayoutRight> props;  // (slot, k): diameter, particles per parcel (solid)
         Kokkos::View<rtype *> initial_aux;  // (k): aux of a new particle
         Kokkos::View<uint8_t *> at_gas;     // (slot): particles::SETTLE_* of injected particles awaiting the gas's values

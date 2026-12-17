@@ -153,6 +153,29 @@ inline void basset_exponentials(rtype * rate, rtype * weight) {
 }
 
 /**
+ * @brief The decay a and frequency b of the inviscid unsteady kernel of a sphere at the slip Mach number M,
+ *        K = (c / R) e^{-a c t / R} cos(b c t / R): a = b = 1 at M = 0 (Longhorn 1952), and the fit of Behrendt
+ *        et al. (Phys. Fluids 34, 016108, 2022, eq. 9) to the kernels of Parmar et al. (2008) up to M = 0.6,
+ *        held at its value there above. Its integral is the added-mass coefficient a / (a^2 + b^2).
+ */
+KOKKOS_INLINE_FUNCTION void unsteady_kernel(const rtype M, rtype & a, rtype & b) {
+    const rtype m = Kokkos::fmin(Kokkos::fmax(M, 0.0_r), 0.6_r);
+    a = 1.0_r - m * (0.23_r + 1.47_r * m);
+    b = 1.0_r - m * (0.10_r + 1.74_r * m);
+}
+
+/** @brief phi1(x) = (1 - e^{-x}) / x of a complex x, by its series at small |x|. */
+KOKKOS_INLINE_FUNCTION Kokkos::complex<rtype> phi1(const Kokkos::complex<rtype> x) {
+    if (Kokkos::abs(x) < 0.1_r) {
+        return 1.0_r -
+               x * (0.5_r - x * (1.0_r / 6.0_r -
+                                 x * (1.0_r / 24.0_r -
+                                      x * (1.0_r / 120.0_r - x * (1.0_r / 720.0_r - x * (1.0_r / 5040.0_r - x / 40320.0_r))))));
+    }
+    return (1.0_r - Kokkos::exp(-x)) / x;
+}
+
+/**
  * @brief The step dt / tau above which a relaxation is integrated
  *        exponentially, and at or below which explicitly, at the integrator's order.
  */
@@ -184,6 +207,16 @@ inline constexpr rtype EXPONENTIAL_ABOVE = 1.0_r;
  * (w - w_0)]: the history before the step, decaying over the step, by its
  * mean over the step, which every integrator integrates exactly into v and
  * which stays bounded in the impulsive start, and the step's own slip change.
+ *
+ * The inviscid unsteady force of compressible flow per volume (Parmar et al. 2011, Behrendt et al. 2022) is
+ * int K(t - s) [D(rho u)/Dt - d(rho v)/dt](s) ds, with the kernel of unsteady_kernel at the gas's sound speed c
+ * and the slip Mach number, D(rho u)/Dt = d(rho u)/dt + rho (w . grad) u along the path. The kernel is one
+ * complex exponential, Re[lambda e^{-sigma t}], lambda = 2 c / d and sigma = (a - i b) lambda, so the gas's part
+ * is one complex vector z per particle (Unsteady), which advances exactly over each step with rho u and
+ * rho linear in time along it, at the step's start rate and frequency. Within a step a stage a time tau_s
+ * past its start sees e^{-sigma tau_s} z plus the step's own gas change. The particle's own part,
+ * -rho dv/dt, is taken instantaneous: the kernel's integral C_M = a / (a^2 + b^2), at least 1/2, adds
+ * C_M rho to the inertia as the added mass does, which keeps light particles stable at any step.
  */
 struct Solid {
     rtype diameter = 0.0;
@@ -201,6 +234,7 @@ struct Solid {
     bool history = false;
     rtype history_rate[BASSET_MODES] = {};    // lambda_k t_ref
     rtype history_weight[BASSET_MODES] = {};  // a_k sqrt(t_ref)
+    bool unsteady = false;                    // the compressible inviscid unsteady force, in place of added_mass
     Euler gas;
     RotatingFrame frame;  // velocities are relative to it: Coriolis and centrifugal accelerations
 
@@ -224,8 +258,85 @@ struct Solid {
         basset_exponentials(history_rate, history_weight);
     }
 
+    /**
+     * @brief The values each particle keeps for the inviscid unsteady force, from unsteady_at(): z (real then
+     *        imaginary parts, N_DIM each), then at IU_T, the last step's start, rho u, v and rho (w . grad) u
+     *        (N_DIM each), rho, sigma (real and imaginary) and lambda (0 before the first step).
+     */
+    enum Unsteady : uint32_t { IU_Z = 0, IU_MOMENTUM = 2 * N_DIM, IU_V = 3 * N_DIM, IU_CONVECTIVE = 4 * N_DIM,
+                               IU_RHO = 5 * N_DIM, IU_SIGMA = IU_RHO + 1, IU_LAMBDA = IU_SIGMA + 2, IU_T = IU_LAMBDA + 1,
+                               IU_SIZE = IU_T + 1 };
+
+    /** @brief The vectors of Unsteady, which turn with the particle: z (two), rho u, v, rho (w . grad) u. */
+    static constexpr uint32_t IU_VECTORS = 5;
+
     /** @brief Values per particle the history force keeps. */
-    KOKKOS_INLINE_FUNCTION uint32_t n_history() const { return history ? T_REF + 1 : 0; }
+    KOKKOS_INLINE_FUNCTION uint32_t n_history() const { return unsteady_at() + (unsteady ? uint32_t(IU_SIZE) : 0U); }
+
+    /** @brief Where the values of the inviscid unsteady force start among the history values. */
+    KOKKOS_INLINE_FUNCTION uint32_t unsteady_at() const { return history ? T_REF + 1 : 0; }
+
+    /**
+     * @brief The gas's part of the inviscid unsteady force per volume, f (N_DIM), at a stage at time t of a
+     *        particle at velocity v in gas W with gradients G, from its Unsteady values h, which the first
+     *        stage of a step advances to the step's start; returns the added-mass coefficient C_M of the
+     *        particle's own part.
+     */
+    KOKKOS_INLINE_FUNCTION rtype unsteady_force(const rtype * W, const rtype * G, const rtype * v, const bool first,
+                                                const rtype t, rtype * h, rtype * f) const {
+        using Complex = Kokkos::complex<rtype>;
+        const rtype rho = W[0];
+        const rtype c = Kokkos::sqrt(gas.gamma * W[N_DIM + 1] / rho);
+        rtype w[N_DIM], n[N_DIM], slip2 = 0.0_r;
+        FOR_I_DIM {
+            w[i] = W[1 + i] - v[i];
+            slip2 += w[i] * w[i];
+        }
+        FOR_I_DIM {
+            n[i] = 0.0_r;
+            for (uint8_t k = 0; k < N_DIM; k++) n[i] += w[k] * G[(1 + i) * N_DIM + k];
+            n[i] *= rho;
+        }
+        rtype a, b;
+        unsteady_kernel(Kokkos::sqrt(slip2) / c, a, b);
+        // The gas's change since the last step's start: d(rho u) - v d(rho) + rho (w . grad) u dt, the means of v
+        // and the convective term over the interval
+        const auto change = [&](const uint32_t i, const rtype elapsed) {
+            return rho * W[1 + i] - h[IU_MOMENTUM + i] - 0.5_r * (v[i] + h[IU_V + i]) * (rho - h[IU_RHO]) +
+                   0.5_r * elapsed * (n[i] + h[IU_CONVECTIVE + i]);
+        };
+        const bool started = h[IU_LAMBDA] > 0.0_r;
+        if (first && (!started || t != h[IU_T])) {
+            if (!started) {
+                FOR_I_DIM h[IU_Z + i] = h[IU_Z + N_DIM + i] = 0.0_r;
+            } else {
+                const rtype elapsed = t - h[IU_T];
+                const Complex x = Complex(h[IU_SIGMA], h[IU_SIGMA + 1]) * elapsed;
+                const Complex decay = Kokkos::exp(-x), gain = h[IU_LAMBDA] * phi1(x);
+                FOR_I_DIM {
+                    const Complex z = decay * Complex(h[IU_Z + i], h[IU_Z + N_DIM + i]) + gain * change(i, elapsed);
+                    h[IU_Z + i] = z.real();
+                    h[IU_Z + N_DIM + i] = z.imag();
+                }
+            }
+            const rtype lambda = 2.0_r * c / diameter;
+            FOR_I_DIM {
+                h[IU_MOMENTUM + i] = rho * W[1 + i];
+                h[IU_V + i] = v[i];
+                h[IU_CONVECTIVE + i] = n[i];
+            }
+            h[IU_RHO] = rho;
+            h[IU_SIGMA] = a * lambda;
+            h[IU_SIGMA + 1] = -b * lambda;
+            h[IU_LAMBDA] = lambda;
+            h[IU_T] = t;
+        }
+        const rtype since = t - h[IU_T];
+        const Complex x = Complex(h[IU_SIGMA], h[IU_SIGMA + 1]) * since;
+        const Complex decay = Kokkos::exp(-x), gain = h[IU_LAMBDA] * phi1(x);
+        FOR_I_DIM f[i] = (decay * Complex(h[IU_Z + i], h[IU_Z + N_DIM + i]) + gain * change(i, since)).real();
+        return a / (a * a + b * b);
+    }
 
     /**
      * @brief The values the first stage of a step keeps per particle: its
@@ -288,7 +399,7 @@ struct Solid {
     }
 
     /** @brief Whether the forces read the gradients of the gas state. */
-    KOKKOS_INLINE_FUNCTION bool reads_gradients() const { return pressure_gradient || added_mass || lift || thermophoresis; }
+    KOKKOS_INLINE_FUNCTION bool reads_gradients() const { return pressure_gradient || added_mass || lift || thermophoresis || unsteady; }
 
     /** @brief Values per particle that the first stage of a step keeps. */
     KOKKOS_INLINE_FUNCTION uint32_t n_start() const { return heated() ? TAU_T + 1 : DT + 1; }
@@ -340,10 +451,11 @@ struct Solid {
      *        dW_k/dx_d), which only the forces of reads_gradients() read, at the position x.
      */
     KOKKOS_INLINE_FUNCTION Response response(const rtype * W, const rtype * G, const rtype * x, const rtype * v,
-                                             const rtype Tp, const rtype * basset = nullptr) const {
+                                             const rtype Tp, const rtype * basset = nullptr,
+                                             const rtype * inviscid = nullptr) const {
         const rtype T_gas = W[N_DIM + 1] / (W[0] * gas.R);
         const rtype mu = gas.viscosity(T_gas);
-        Response r = motion(W, G, x, v, Tp, T_gas, mu, gas.conductivity(mu), gas.gamma, diameter, basset);
+        Response r = motion(W, G, x, v, Tp, T_gas, mu, gas.conductivity(mu), gas.gamma, diameter, basset, inviscid);
         r.tau_T = 0.0_r;
         if (heated()) {
             const rtype Re = reynolds(W, v, mu, diameter);
@@ -364,13 +476,17 @@ struct Solid {
      * @brief The relaxation time of the velocity and the acceleration by the other forces (tau_T unset) of a
      *        sphere of diameter d, at position x, velocity v and temperature Tp, in gas W of temperature T_gas,
      *        viscosity mu, conductivity k_gas, and heat capacity ratio gamma, with gradients G, and the history
-     *        integral basset (N_DIM) if any. In a rotating frame the centrifugal acceleration acts as gravity does
-     *        (on the particle, its buoyancy and its added mass) and the Coriolis acceleration -2 omega x v on the
-     *        particle with its added mass.
+     *        integral basset (N_DIM) if any, and the gas's part of the inviscid unsteady force inviscid (N_DIM, then
+     *        the added-mass coefficient of the particle's part; unsteady_force()) if any. In a rotating frame the
+     *        centrifugal acceleration acts as gravity does (on the particle, its buoyancy and its added mass) and the
+     *        Coriolis acceleration -2 omega x v on the particle with its added mass. The inviscid unsteady force
+     *        sees the relative acceleration of gas and particle in the inertial frame, in which the centrifugal
+     *        parts cancel and the Coriolis parts leave 2 omega x (u - v).
      */
     KOKKOS_INLINE_FUNCTION Response motion(const rtype * W, const rtype * G, const rtype * x, const rtype * v,
                                            const rtype Tp, const rtype T_gas, const rtype mu, const rtype k_gas,
-                                           const rtype gamma, const rtype d, const rtype * basset = nullptr) const {
+                                           const rtype gamma, const rtype d, const rtype * basset = nullptr,
+                                           const rtype * inviscid = nullptr) const {
         const rtype rho = W[0], p = W[N_DIM + 1];
         const rtype pi = Kokkos::numbers::pi_v<rtype>;
         rtype slip[N_DIM], slip2 = 0.0_r;
@@ -390,7 +506,8 @@ struct Solid {
             f = drag_factor(drag, Re);
         }
         const rtype C_A = added_mass ? 0.5_r : 0.0_r;
-        const rtype mass = density + C_A * rho;  // per volume, with the added mass
+        const rtype C_M = inviscid ? inviscid[N_DIM] : 0.0_r;
+        const rtype mass = density + (C_A + C_M) * rho;  // per volume, with the added mass
         Response r;
         r.tau = mass * d * d / (18.0_r * mu * f);
         r.tau_T = 0.0_r;
@@ -420,6 +537,15 @@ struct Solid {
         if (basset) {
             const rtype k = 9.0_r / d * Kokkos::sqrt(rho * mu / pi);
             FOR_I_DIM force[i] += k * basset[i];
+        }
+        if (inviscid) {
+            FOR_I_DIM force[i] += inviscid[i];
+            if (frame.on) {
+                // C_M rho 2 omega x (u - v), less the share of the Coriolis acceleration of v added below
+                rtype coriolis[N_DIM];
+                frame.coriolis(W + 1, coriolis);
+                FOR_I_DIM force[i] -= C_M * rho * coriolis[i];
+            }
         }
         if (frame.on) {
             rtype a_c[N_DIM];
@@ -455,17 +581,19 @@ struct Solid {
      *        are exponential over the step. x is the particle's position.
      *        With the history force, history_values is the particle's
      *        History and t the stage time; without one (null), no history
-     *        force.
+     *        force. Likewise unsteady_values, the particle's Unsteady values,
+     *        for the inviscid unsteady force.
      */
     KOKKOS_INLINE_FUNCTION void rates(const rtype * W, const rtype * G, const rtype * x, const rtype * y, const rtype dt,
                                       const bool first, rtype * start, rtype * rate, rtype * history_values = nullptr,
-                                      const rtype t = 0.0_r) const {
+                                      const rtype t = 0.0_r, rtype * unsteady_values = nullptr) const {
         const rtype T_gas = W[N_DIM + 1] / (W[0] * gas.R);
         const rtype Tp = heated() ? temperature(y) : T_gas;
-        rtype basset[N_DIM];
-        const bool with_history = history && history_values;
+        rtype basset[N_DIM], inviscid[N_DIM + 1];
+        const bool with_history = history && history_values, with_unsteady = unsteady && unsteady_values;
         if (with_history) history_integral(W, y, dt, first, t, history_values, basset);
-        const Response r = response(W, G, x, y, Tp, with_history ? basset : nullptr);
+        if (with_unsteady) inviscid[N_DIM] = unsteady_force(W, G, y, first, t, unsteady_values, inviscid);
+        const Response r = response(W, G, x, y, Tp, with_history ? basset : nullptr, with_unsteady ? inviscid : nullptr);
         const rtype * u = W + 1;
         if (first) {
             FOR_I_DIM {
