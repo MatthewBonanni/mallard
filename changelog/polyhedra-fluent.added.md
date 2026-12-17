@@ -1,0 +1,1 @@
+- 3D Fluent meshes (`.msh` and `.cas`, ASCII or binary) may hold polyhedral cells: polyhedral cell zones (type 7), or polyhedra in mixed zones, are read with their own faces instead of being rejected, and run as OpenFOAM's polyhedra do. See docs/guide/meshes.md#polyhedral-cells.
