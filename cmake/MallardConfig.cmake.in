@@ -2,6 +2,11 @@
 # API of the solver of each dimension installed in this prefix (docs/guide/cpp_api.md)
 @PACKAGE_INIT@
 
+if("@Kokkos_ENABLE_CUDA@")
+    include(CMakeFindDependencyMacro)
+    find_dependency(CUDAToolkit)
+endif()
+
 set(Mallard_DIMENSIONS)
 foreach(_mallard_dim 2 3)
     if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/MallardTargets${_mallard_dim}d.cmake")
