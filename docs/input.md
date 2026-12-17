@@ -199,9 +199,11 @@ ASCII or binary (single- or double-precision nodes). Every face zone other
 than interior ones becomes a boundary zone named as its zone section (`39` or
 `45`) names it (`zone_<id>` if none does); faces of such zones with cells on
 both sides (internal walls, fans) are interior faces. Cells are rebuilt from
-their faces and must be triangles or quadrilaterals (2D), or tetrahedra,
-pyramids, prisms or hexahedra (3D); polygonal and polyhedral cells and
-adapted meshes (cell and face trees) are rejected. Periodic face zones stay
+their faces: in 3D, a cell that is no tetrahedron, pyramid, prism or
+hexahedron is read as a polyhedron (cell zones of type 7, or such cells in
+mixed zones; see [Polyhedral cells](guide/meshes.md#polyhedral-cells)); 2D
+cells must be triangles or quadrilaterals, and adapted meshes (cell and face
+trees) are rejected. Periodic face zones stay
 boundary zones, to pair with `[[periodic]]`.
 
 OpenFOAM meshes are read from `points`, `faces` (`faceList` or
@@ -209,10 +211,10 @@ OpenFOAM meshes are read from `points`, `faces` (`faceList` or
 (32- or 64-bit labels and scalars); compressed (`.gz`) and decomposed
 (`processor*`) meshes must be decompressed or reconstructed first. Each patch
 becomes a boundary zone of its name (cyclic patches too, to pair with
-`[[periodic]]`). Cells are rebuilt from their faces as for Fluent, except
-that in 3D a cell of any other shape is read as a polyhedron (faces of any
-number of nodes; one rank, first-order or MUSCL reconstruction and VTU output
-so far: see [Polyhedral cells](guide/meshes.md#polyhedral-cells)). The 2D
+`[[periodic]]`). Cells are rebuilt from their faces as for Fluent, a 3D cell
+of any other shape as a polyhedron (faces of any number of nodes; one rank,
+first-order or MUSCL reconstruction and VTU output so far: see
+[Polyhedral cells](guide/meshes.md#polyhedral-cells)). The 2D
 build reads a mesh one cell thick in z between `empty` patches (as for 2D
 OpenFOAM runs): each cell is its face at the lowest z, the other patches give
 the boundary edges, and the empty patches disappear.

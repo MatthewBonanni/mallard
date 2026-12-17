@@ -238,7 +238,6 @@ Layout read_layout(const std::string & filename, const std::string & source, uin
                 if (h[1] < 1 || h[2] < h[1]) r.fail("cell zone " + std::to_string(h[0]) + " has an empty or reversed id range.");
                 layout.cell_sections.push_back({h[0], h[1], h[2]});
             }
-            if (h.size() > 4 && h[0] != 0 && h[4] == 7) r.fail("polyhedral cell zone " + std::to_string(h[0]) + "; Mallard reads tetrahedra, pyramids, prisms and hexahedra (triangles and quadrilaterals in 2D).");
             r.skip_to_close();
         } else if (kind == 13 && (index == 13 || index == 2013 || index == 3013)) {
             const auto h = r.header();
@@ -531,7 +530,8 @@ MeshBlock read_fluent_block(const std::string & filename, uint64_t mark_spacing,
     }
     release(section_of);
     release(face_section);
-    parallel_read::cells_of_faces(layout.n_cells, std::move(face_ids), std::move(faces), std::move(face_cells), source, block);
+    parallel_read::cells_of_faces(layout.n_cells, std::move(face_ids), std::move(faces), std::move(face_cells), source, block,
+                                  true);
 
     // Cell zones: the last cell section that lists a cell
     for (const auto & [zone, first, last] : layout.cell_sections) {

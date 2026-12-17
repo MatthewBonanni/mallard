@@ -1,8 +1,8 @@
 /**
  * @file polyhedra_test.cpp
  * @author Matthew Bonanni (mbonanni001@gmail.com)
- * @brief Polyhedral cells: their geometry, OpenFOAM meshes of them, and the
- *        solver and output on them.
+ * @brief Polyhedral cells: their geometry, OpenFOAM and Fluent meshes of them,
+ *        and the solver and output on them.
  * @version 0.12
  * @date 2026-12-07
  *
@@ -139,39 +139,53 @@ TEST(PolyhedraTest, FaceBasedCellsBecomePolyhedraOnlyWhenNoStandardTypeFits) {
                  std::runtime_error);
 }
 
-TEST(PolyhedraTest, OpenFoamCheckerboardMeshHasExactGeometry) {
-    for (const double warp : {0.0, 0.04}) {
-        const std::string dir = case_dir("geometry");
-        const uint64_t n_cells = write_checkerboard_polymesh(dir, 4, warp);
-        Mesh mesh;
-        mesh.init_file(dir);
-        ASSERT_EQ(mesh.n_cells, n_cells);
-        uint32_t n_polyhedra = 0;
-        double total = 0.0;
-        for (uint32_t c = 0; c < mesh.n_cells; c++) {
-            total += double(mesh.h_cell_volume(c));
-            // Closed: the outward area vectors cancel
-            std::array<double, 3> sum = {0.0, 0.0, 0.0};
-            for (uint32_t k = 0; k < mesh.h_n_faces_of_cell(c); k++) {
-                const uint32_t f = mesh.h_face_of_cell(c, k);
-                const double sign = mesh.h_cells_of_face(f, 0) == int32_t(c) ? 1.0 : -1.0;
-                for (size_t i = 0; i < 3; i++) sum[i] += sign * double(mesh.h_face_normals(f, i));
+TEST(PolyhedraTest, OpenFoamAndFluentCheckerboardMeshesHaveExactGeometry) {
+    // OpenFOAM; Fluent ASCII (mixed cell types) and binary (a polyhedral cell zone), faces of either orientation
+    struct Case {
+        const char * format;
+        bool binary, normal_into_c0;
+    };
+    for (const Case & m : {Case{"openfoam", false, false}, Case{"fluent", false, false}, Case{"fluent", true, false},
+                           Case{"fluent", false, true}}) {
+        for (const double warp : {0.0, 0.04}) {
+            SCOPED_TRACE(std::string(m.format) + (m.binary ? " binary" : "") + (m.normal_into_c0 ? " normals into c0" : "") +
+                         " warp " + std::to_string(warp));
+            const bool fluent = std::string(m.format) == "fluent";
+            const std::string dir = case_dir("geometry");
+            const std::string file = fluent ? dir + "/mesh.msh" : dir;
+            const uint64_t n_cells = fluent ? write_checkerboard_fluent(file, 4, warp, m.binary, m.normal_into_c0)
+                                            : write_checkerboard_polymesh(dir, 4, warp);
+            Mesh mesh;
+            mesh.init_file(file);
+            ASSERT_EQ(mesh.n_cells, n_cells);
+            uint32_t n_polyhedra = 0;
+            double total = 0.0;
+            for (uint32_t c = 0; c < mesh.n_cells; c++) {
+                total += double(mesh.h_cell_volume(c));
+                // Closed: the outward area vectors cancel
+                std::array<double, 3> sum = {0.0, 0.0, 0.0};
+                for (uint32_t k = 0; k < mesh.h_n_faces_of_cell(c); k++) {
+                    const uint32_t f = mesh.h_face_of_cell(c, k);
+                    const double sign = mesh.h_cells_of_face(f, 0) == int32_t(c) ? 1.0 : -1.0;
+                    for (size_t i = 0; i < 3; i++) sum[i] += sign * double(mesh.h_face_normals(f, i));
+                }
+                for (size_t i = 0; i < 3; i++) EXPECT_NEAR(sum[i], 0.0, roundoff(1e-14)) << "cell " << c;
+                if (mesh.h_cell_type(c) != CellType::POLYHEDRON) continue;
+                n_polyhedra++;
+                EXPECT_EQ(mesh.h_n_nodes_of_cell(c), 26u);
+                EXPECT_EQ(mesh.h_n_faces_of_cell(c), 24u);
+                if (warp > 0.0) continue;
+                // A whole block of the unwarped mesh: its volume and center
+                EXPECT_NEAR(mesh.h_cell_volume(c), 1.0 / 64.0, roundoff(1e-15));
+                for (size_t i = 0; i < 3; i++) {
+                    const double x = double(mesh.h_cell_coords(c, i));
+                    EXPECT_NEAR(x * 4.0 - 0.5, std::round(x * 4.0 - 0.5), roundoff(1e-13)) << "cell " << c;
+                }
             }
-            for (size_t i = 0; i < 3; i++) EXPECT_NEAR(sum[i], 0.0, roundoff(1e-14)) << "cell " << c;
-            if (mesh.h_cell_type(c) != CellType::POLYHEDRON) continue;
-            n_polyhedra++;
-            EXPECT_EQ(mesh.h_n_nodes_of_cell(c), 26u);
-            EXPECT_EQ(mesh.h_n_faces_of_cell(c), 24u);
-            if (warp > 0.0) continue;
-            // A whole block of the unwarped mesh: its volume and center
-            EXPECT_NEAR(mesh.h_cell_volume(c), 1.0 / 64.0, roundoff(1e-15));
-            for (size_t i = 0; i < 3; i++) {
-                const double x = double(mesh.h_cell_coords(c, i));
-                EXPECT_NEAR(x * 4.0 - 0.5, std::round(x * 4.0 - 0.5), roundoff(1e-13)) << "cell " << c;
-            }
+            EXPECT_EQ(n_polyhedra, 32u);
+            EXPECT_NEAR(total, 1.0, roundoff(1e-13));
+            for (const char * zone : CheckerboardMesh::patch_names) EXPECT_NE(mesh.get_face_zone(zone), nullptr) << zone;
         }
-        EXPECT_EQ(n_polyhedra, 32u);
-        EXPECT_NEAR(total, 1.0, roundoff(1e-13));
     }
 }
 

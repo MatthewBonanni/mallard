@@ -286,10 +286,10 @@ Pitfalls:
   meshes); polyhedral `NGON_n`/`NFACE_n` sections are rejected. Higher-order
   elements are read by their corners, and high-order boundary elements curve
   faces as in Gmsh files.
-- Fluent: cells must be triangles and quadrilaterals (2D) or tetrahedra,
-  pyramids, prisms and hexahedra (3D); polyhedral meshes and adapted meshes
-  (cell and face trees) are rejected. Periodic face zones stay boundary
-  zones: pair them with `[[periodic]]`.
+- Fluent: the 3D build reads [polyhedral cells](#polyhedral-cells); 2D cells
+  must be triangles or quadrilaterals, and adapted meshes (cell and face
+  trees) are rejected. Periodic face zones stay boundary zones: pair them
+  with `[[periodic]]`.
 - OpenFOAM: the 2D build reads a mesh one cell thick in z between `empty`
   patches (OpenFOAM's 2D convention); compressed (`.gz`) and decomposed
   (`processor*`) meshes must be decompressed or reconstructed first. The 3D
@@ -301,9 +301,11 @@ Pitfalls:
 
 ### Polyhedral cells
 
-OpenFOAM meshes may hold polyhedra of any shape (3D): the hexahedra that
-snappyHexMesh splits at refinement interfaces, the cells of polyDualMesh, or
-any cell that is not a tetrahedron, pyramid, prism or hexahedron. Each is
+OpenFOAM and Fluent meshes may hold polyhedra of any shape (3D): the
+hexahedra that snappyHexMesh splits at refinement interfaces, the cells of
+polyDualMesh, Fluent's polyhedral cell zones (converted or meshed as
+polyhedra), or any cell that is not a tetrahedron, pyramid, prism or
+hexahedron. Each is
 read with its own faces, of any number of nodes, warped or not, and need not
 be convex. Cells of the four standard types stay those types.
 
@@ -317,7 +319,8 @@ So far, polyhedral meshes run:
 
 TENO, `[[mesh.curved]]`, regions of cells, particles, remap and values at
 mesh nodes (high-order and continuous output) stop with an error naming
-polyhedral cells, as do Fluent, CGNS and HDF5 meshes with polyhedra. MUSCL
+polyhedral cells, as do CGNS (`NGON_n`/`NFACE_n`) and HDF5 meshes with
+polyhedra. MUSCL
 keeps its second order on them: on a warped snappyHexMesh-like mesh its
 errors match those on hexahedra and tetrahedra of the same size
 ([theory](../theory/finite_volume.md#polyhedral-cells)).
