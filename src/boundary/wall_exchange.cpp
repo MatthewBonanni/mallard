@@ -71,7 +71,10 @@ WallModelSpec WallModelSpec::from_input(const Input & table, const BoundaryCondi
 
 std::string WallModelSpec::summary() const {
     std::ostringstream s;
-    s << (parameters.type == WallModelType::GFM ? "Griffin-Fu-Moin" : "equilibrium ODE") << " wall model, exchange at ";
+    s << (parameters.type == WallModelType::GFM               ? "Griffin-Fu-Moin"
+          : parameters.type == WallModelType::NON_EQUILIBRIUM ? "non-equilibrium ODE"
+                                                              : "equilibrium ODE")
+      << " wall model, exchange at ";
     if (exchange_distance > 0.0) {
         s << logging::real(exchange_distance);
     } else {
