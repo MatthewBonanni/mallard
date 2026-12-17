@@ -1,5 +1,5 @@
 {
- "description": "What the [resolution report](docs/guide/input_files.md#resolution) of `mallard check` (and of the check every run records at its setup) is made of. Every key is optional.",
+ "description": "What the [resolution report](docs/guide/check.md#resolution) of `mallard check` (and of the check every run records at its setup) is made of. Every key is optional.",
  "dims": [
   2,
   3

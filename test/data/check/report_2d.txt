@@ -57,7 +57,7 @@
 == Resolution ========================================================================== ok
   Estimates from the initial state, against the targets of the case's regime (DNS, or LES
   with [les]); value -: not estimated, for the reason its basis gives. See
-  docs/guide/input_files.md#resolution.
+  docs/guide/check.md#resolution.
   status  quantity                       value  units  basis
           cell size V^(1/2), smallest    0.125  m      over every cell
           cell size V^(1/2), mean        0.125  m      volume-weighted
@@ -123,12 +123,12 @@
 == Diagnostics ====================================================================== ERROR
   status  code              message, then the docs that explain it
   ERROR   E-KEY-UNUSED      line 16: numerics.riemann_solvr (did you mean numerics.riemann_solver?)
-                            docs/guide/input_files.md#e-key-unused
+                            docs/guide/check.md#e-key-unused
   ERROR   E-REGION-OUTSIDE  region sponges[0].region lies outside the domain: it spans (4.5, 4) to (5.5, 6) m, the
                             domain (0, 0) to (2, 1) m: move or resize it (--view shows both)
-                            docs/guide/input_files.md#e-region-outside
+                            docs/guide/check.md#e-region-outside
   WARN    W-CFL-LIMIT       CFL 1.5 at the initial state is above 1.2, the stability limit of SSPRK3 for smooth flow:
                             lower run.cfl (or run.dt)
-                            docs/guide/input_files.md#w-cfl-limit
+                            docs/guide/check.md#w-cfl-limit
 
   Result: ERROR, 2 errors and 1 warning (exit status 1)

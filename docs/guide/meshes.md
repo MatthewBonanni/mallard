@@ -488,7 +488,7 @@ Pitfalls:
 
 ## Mesh quality
 
-`mallard check input.toml` ([Checking an input](input_files.md#checking-an-input))
+`mallard check input.toml` ([Checking an input](check.md))
 measures every cell of the mesh, taking for each the worst of its faces:
 
 | Metric | Definition | Warning above |

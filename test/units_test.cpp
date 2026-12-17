@@ -188,7 +188,7 @@ TEST(Units, KeysConvertAndReportTheirDimension) {
         EXPECT_TRUE(contains(e.diagnostic.message, "temperature")) << e.diagnostic.message;
         EXPECT_TRUE(contains(e.diagnostic.expected, "pressure (kg m^-1 s^-2)")) << e.diagnostic.expected;
         EXPECT_TRUE(contains(e.diagnostic.expected, "atm")) << e.diagnostic.expected;
-        EXPECT_EQ(e.diagnostic.docs, "docs/guide/input_files.md#units");
+        EXPECT_EQ(e.diagnostic.docs, "docs/guide/units.md");
         EXPECT_TRUE(contains(e.what(), "line 3: boundaries.p: \"300 K\" has the dimension of temperature (K)")) << e.what();
     }
     EXPECT_TRUE(contains(error_of("v = \"5 kpa\"", dim::pressure), "did you mean kPa?"));

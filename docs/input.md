@@ -28,7 +28,7 @@ unit, as a string converted to SI on read: `p = "1 atm"`, `T = "25 degC"`,
 `Lx = "5 mm"`, `u = ["10 m/s", 0.0]`, `strength = "20 1/s"`. A unit of the
 wrong dimension is an error naming the key and its dimension. Expressions are
 in SI units (a key that takes an expression also takes a single quantity).
-Syntax and the unit table: [Units](guide/input_files.md#units).
+Syntax and the unit table: [Units](guide/units.md).
 
 | Dimension | Keys |
 |---|---|
@@ -66,11 +66,11 @@ boundaries, numerics, initial solution) without time stepping and without
 writing any file, and reports on the run. It exits with status 1 if there is
 an error. Under `mpirun -n N` it checks the run on N ranks.
 
-Its options: [`mallard check`](guide/cli.md#mallard-check). The report, with an example: [Checking an input](guide/input_files.md#checking-an-input).
+Its options: [`mallard check`](guide/cli.md#mallard-check). The report, with an example: [Checking an input](guide/check.md).
 
 ## `[check]`
 
-What the [resolution report](guide/input_files.md#resolution) of `mallard check`
+What the [resolution report](guide/check.md#resolution) of `mallard check`
 (and of the check every run records at its setup) is made of. Every key is optional.
 
 | Key | Description |
@@ -379,7 +379,7 @@ zones = ["back", "front"]
 | `type` | `euler` (default) or `navier_stokes` |
 | `gamma` | Ratio of specific heats |
 | `p_ref`, `T_ref`, `rho_ref` | A reference state, which sets the gas constant `R = p_ref / (rho_ref T_ref)` |
-| `units` | `SI` (default) or `nondimensional`: the units the case's numbers are in, which the terminal output states and labels its numbers with (nondimensional: none, `-` in a units row). A gas mixture is always `SI` ([Units](guide/input_files.md#units)) |
+| `units` | `SI` (default) or `nondimensional`: the units the case's numbers are in, which the terminal output states and labels its numbers with (nondimensional: none, `-` in a units row). A gas mixture is always `SI` ([Units](guide/units.md)) |
 | `mu` | (`navier_stokes`) Dynamic viscosity, or its value at `T_mu_ref` for Sutherland's law or the power law |
 | `Pr` | (`navier_stokes`) Prandtl number, default 0.72 |
 | `viscosity_model` | (`navier_stokes`) `constant` (default), `sutherland` or `power_law` (`mu (T / T_mu_ref)^viscosity_exponent`) |

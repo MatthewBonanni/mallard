@@ -1,4 +1,4 @@
-"""Figure of the resolution report of `mallard check` per region (docs/guide/input_files.md#values-per-region):
+"""Figure of the resolution report of `mallard check` per region (docs/guide/check.md#values-per-region):
 a developing laminar channel flow checked against the DNS targets, with the dissipation of an earlier run's
 statistics, in two regions, `entrance` and `downstream`.
 

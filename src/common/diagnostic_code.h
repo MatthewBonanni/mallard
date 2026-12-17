@@ -114,7 +114,7 @@ struct Entry {
     const char * page;
 };
 
-inline constexpr const char * CHECK_PAGE = "docs/guide/input_files.md";
+inline constexpr const char * CHECK_PAGE = "docs/guide/check.md";
 inline constexpr const char * RUN_PAGE = "docs/guide/running.md";
 inline constexpr const char * OUTPUT_PAGE = "docs/guide/output.md";
 
@@ -152,7 +152,7 @@ inline constexpr std::array<const char *, 4> QUALITY = {QUALITY_NON_ORTHOGONALIT
                                                         QUALITY_ASPECT_RATIO, QUALITY_VOLUME_RATIO};
 
 /**
- * @brief The page and anchor that explain a code: "docs/guide/input_files.md#w-cfl-limit".
+ * @brief The page and anchor that explain a code: "docs/guide/check.md#w-cfl-limit".
  * @throws std::logic_error for a code not in ALL
  */
 std::string docs(std::string_view code);

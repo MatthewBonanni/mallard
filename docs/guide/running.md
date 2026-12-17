@@ -410,7 +410,7 @@ report covers the cells that do.
 ## Warnings and errors
 
 Every warning and error a run prints has a stable code that scripts can match, from the one catalog
-`mallard check` uses ([its codes](input_files.md#diagnostics): `E-INPUT`, `W-KEY-DEPRECATED`, `W-ENV-PLACEMENT`, ...),
+`mallard check` uses ([its codes](check.md#diagnostics): `E-INPUT`, `W-KEY-DEPRECATED`, `W-ENV-PLACEMENT`, ...),
 and a line with the docs that explain it:
 
 ```text

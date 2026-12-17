@@ -41,8 +41,8 @@ A few things hold for every command:
 |---|---|---|
 | Capabilities | `mallard version --format json` | `mallard-capabilities` |
 | Key catalog | `mallard list keys [INPUT] --format json` | `mallard-key-catalog` |
-| Check report | `mallard check INPUT --format json` | `mallard-check` |
-| Case view | the `view` of `mallard check INPUT --view DIR --format json` and of `mallard info MESH --view DIR --format json`; each block's field data ([The case view](input_files.md#the-case-view)) | `mallard-case-view` |
+| Check report | `mallard check INPUT --format json` ([Checking an input](check.md)) | `mallard-check` |
+| Case view | the `view` of `mallard check INPUT --view DIR --format json` and of `mallard info MESH --view DIR --format json`; each block's field data ([The case view](check.md#the-case-view)) | `mallard-case-view` |
 | Run log | `mallard.jsonl`, its start record | `mallard-run-log` |
 | Run block | every output file ([Run block](output.md#run-block)) | `mallard-run` |
 | Snapshot block | every snapshot and restart file | `mallard-snapshot` |

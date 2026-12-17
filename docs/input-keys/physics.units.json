@@ -1,6 +1,6 @@
 {
  "default": "\"SI\"",
- "description": "`SI` (default) or `nondimensional`: the units the case's numbers are in, which the terminal output states and labels its numbers with (nondimensional: none, `-` in a units row). A gas mixture is always `SI` ([Units](docs/guide/input_files.md#units))",
+ "description": "`SI` (default) or `nondimensional`: the units the case's numbers are in, which the terminal output states and labels its numbers with (nondimensional: none, `-` in a units row). A gas mixture is always `SI` ([Units](docs/guide/units.md))",
  "dims": [
   2,
   3

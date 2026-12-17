@@ -361,7 +361,7 @@ void resolution_section(report::Text & text, const CheckReport & r) {
     text.section("Resolution", s);
     text.note("Estimates from the initial state, against the targets of the case's regime (DNS, or LES with "
               "[les]); value -: not estimated, for the reason its basis gives. See "
-              "docs/guide/input_files.md#resolution.");
+              "docs/guide/check.md#resolution.");
     text.quantities(rows);
 }
 
