@@ -1,0 +1,101 @@
+# Cooled channel: air at 350 K enters a microchannel 11.3 um tall (Re = 50 on
+# the hydraulic diameter, Mach 0.1) whose walls, 11.3 um of PDMS, are cooled
+# on their outer faces by water (h = 3e4 W/(m^2 K) to 300 K). The upper half
+# is meshed, with the mid-plane as a symmetry plane: triangles in the air,
+# quadrilaterals in the wall, meeting node for node at the interface. Far
+# enough downstream the temperature everywhere decays as exp(-beta x) in the
+# thermally developed mode of the conjugate Graetz problem: the air conducts
+# to the wall, the wall conducts to the water, and the poorly conducting wall
+# holds the interface at about half the air's excess temperature. The wall's
+# heat capacity is scaled down 1e4 times to reach the steady state sooner;
+# the steady state does not depend on it.
+#
+# Run (about 2 minutes on 2 CPU threads):
+#   python make_channel_mesh.py
+#   ../../build/src/mallard -i input.toml --kokkos-num-threads=2
+#   python check_cooled_channel.py solut/channel
+#
+# Result: against the exact mode (check_cooled_channel.py), the decay length
+# 1/(beta h) is 9.32 (exact 9.26, -0.6% in beta), the Nusselt number 8.00
+# (exact 7.90, +1.3%; +0.7% on a mesh twice as fine) and the interface's
+# share of the air's excess temperature 0.503 (exact 0.502).
+
+[run]
+t_stop = 1.25e-5                # two flow-through times; steady from about 1e-5 s
+cfl = 0.8
+
+[mesh]
+type = "file"
+filename = "channel.msh"        # cell zones "air" and "wall": make_channel_mesh.py
+
+[initialize]
+type = "constant"
+u = [34.7, 0.0]
+p = 101325.0
+T = 350.0
+
+[[boundaries]]
+name = "inlet"
+type = "inlet_mass_flow"
+T = 350.0
+mdot = 2.3075e-4                # kg/(s m) into the half channel: Re = 4 mdot / mu = 50
+profile = "1 - (y / 5.65e-6)^2" # Poiseuille: zero at the wall, largest on the mid-plane
+
+[[boundaries]]
+name = "outlet"
+type = "outlet_pressure"
+p = 101325.0
+
+[[boundaries]]
+name = "axis"
+type = "symmetry"
+
+[[materials]]
+name = "pdms"
+density = 965.0
+specific_heat = 1460.0
+conductivity = 0.15
+
+[[solids]]
+zone = "wall"
+material = "pdms"
+initial_temperature = 300.0
+
+[[solid_boundaries]]
+name = "cooled"
+type = "convective"
+heat_transfer_coefficient = 3.0e4
+ambient_temperature = 300.0
+
+[[solid_boundaries]]
+name = "ends"
+type = "adiabatic"
+
+[solid]
+heat_capacity_scale = 1.0e-4
+
+[numerics]
+riemann_solver = "HLLC"
+time_integrator = "SSPRK3"
+
+[numerics.face_reconstruction]
+type = "TENO"
+order = 3
+
+[physics]
+type = "navier_stokes"
+gamma = 1.4
+p_ref = 101325.0
+T_ref = 300.0
+rho_ref = 1.1768
+mu = 1.846e-5
+Pr = 0.72
+
+[output]
+check_interval = 5000
+
+[[write_data]]
+prefix = "./solut/channel"
+format = "vtu"
+time_interval = 2.5e-6
+fields = ["T", "U", "P"]

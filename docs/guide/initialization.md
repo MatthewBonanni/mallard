@@ -418,11 +418,11 @@ interval = 10000
 ```
 
 *Used in:*
+[`heated_cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-cylinder),
 [`isotropic_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#isotropic-turbulence),
 [`channel_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-retau180),
 [`channel_inflow_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-inflow-retau180),
-[`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
-[`particle_step`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-step)
+[`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel)
 and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 `format = "restart"` in `[[write_data]]` writes the conservative variables
