@@ -15,6 +15,7 @@
 #ifndef SOLID_CONDUCTION_H
 #define SOLID_CONDUCTION_H
 
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -28,12 +29,15 @@
 
 class Mesh;
 
-/** @brief A solid material with constant properties. */
+/** @brief The properties of the cells given a material. */
 struct SolidMaterial {
     std::string name;
     double density = 0.0;        // kg/m^3
     double specific_heat = 0.0;  // J/(kg K)
-    double conductivity = 0.0;   // W/(m K)
+    double conductivity = 0.0;   // W/(m K), when conductivity_table is empty
+    // [T (K), k (W/(m K))] in increasing T: k interpolated linearly, constant beyond the ends
+    std::vector<std::array<double, 2>> conductivity_table{};
+    double heat_source = 0.0;    // W/m^3
 };
 
 enum class SolidBoundaryType : uint8_t {
@@ -125,6 +129,8 @@ class SolidConduction {
          */
         const Kokkos::View<rtype *[N_DIM]> & temperature_gradient() const { return gradient; }
         void set_temperature_gradient(const Kokkos::View<rtype *[N_DIM]> & g);
+        /** @brief After temperature was written directly (a restart): what depends on it, the conductivity. */
+        void temperature_changed();
 
         /** @brief Heat stored in the owned cells, sum rho c V T (J; per radian when axisymmetric), exactly summed. */
         double heat_content() const;
@@ -145,6 +151,8 @@ class SolidConduction {
         void solve();
         void advance();
         void exchange(const Kokkos::View<rtype *> & x);
+        void update_coefficients();
+        void update_conductivity(const Kokkos::View<rtype *> & T);
 
     private:
         std::shared_ptr<Mesh> mesh;
@@ -156,6 +164,11 @@ class SolidConduction {
 
         Kokkos::View<rtype *> conductivity;          // (local cell)
         Kokkos::View<rtype *> heat_capacity;         // (local cell): rho c scale V
+        Kokkos::View<rtype *> heat_source;           // (owned cell): W
+        // Temperature-dependent conductivity: each cell's [first, end) rows of conductivity_table
+        bool variable_conductivity = false;
+        Kokkos::View<uint32_t *[2]> table_rows;      // (local cell)
+        Kokkos::View<rtype *[2]> conductivity_table; // (row): [T, k]
         Kokkos::View<int32_t *> face_condition;      // (face): row of conditions, -1 for interior faces
         Kokkos::View<SolidFaceCondition *> conditions;
         Kokkos::View<rtype *> face_coefficient;      // (face): implicit coefficient a_f (W/K)

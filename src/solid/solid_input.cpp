@@ -11,6 +11,7 @@
 #include "solid_input.h"
 
 #include <algorithm>
+#include <array>
 #include <unordered_map>
 
 #include "units.h"
@@ -19,6 +20,7 @@ namespace {
 
 constexpr Dimension CONDUCTIVITY = dim::of(1, 1, -3, -1);             // W/(m K)
 constexpr Dimension HEAT_TRANSFER_COEFFICIENT = dim::of(1, 0, -3, -1); // W/(m^2 K)
+constexpr Dimension HEAT_SOURCE = dim::of(1, -1, -3, 0);               // W/m^3
 const std::string DOCS = "docs/guide/conjugate_heat_transfer.md";
 
 const std::unordered_map<std::string, SolidBoundaryType> SOLID_BOUNDARY_TYPES = {
@@ -44,6 +46,31 @@ double positive(const Input & table, const std::string & key, const Dimension & 
     return value;
 }
 
+/** @brief [T, k] rows of a conductivity_table: at least two, T increasing, k positive. */
+std::vector<std::array<double, 2>> conductivity_table(const std::vector<std::vector<double>> & rows, const Input & m,
+                                                      const std::string & where) {
+    std::vector<std::array<double, 2>> out;
+    std::string problem = rows.size() < 2 ? "needs at least two [T, k] rows" : "";
+    for (const std::vector<double> & row : rows) {
+        if (!problem.empty()) break;
+        if (row.size() != 2) {
+            problem = "has a row that is not [T, k]";
+        } else if (!(row[0] > 0.0 && row[1] > 0.0)) {
+            problem = "needs positive temperatures and conductivities";
+        } else if (!out.empty() && !(row[0] > out.back()[0])) {
+            problem = "needs increasing temperatures";
+        } else {
+            out.push_back({row[0], row[1]});
+        }
+    }
+    if (!problem.empty()) {
+        throw InputError({.key = where + ".conductivity_table", .line = line_of(m, "conductivity_table"),
+                          .message = problem, .fix = "Write rows [T (K), k (W/(m K))], e.g. [[300, 15], [900, 25]]",
+                          .docs = DOCS});
+    }
+    return out;
+}
+
 } // namespace
 
 bool SolidSetup::present(const Input & input) { return contains_optional(input, "solids"); }
@@ -66,10 +93,22 @@ SolidSetup SolidSetup::from_input(const Input & input) {
                                   .fix = "Name each material once", .docs = DOCS});
             }
         }
-        out.materials.push_back({.name = name,
-                                 .density = positive(m, "density", dim::density, where),
-                                 .specific_heat = positive(m, "specific_heat", dim::specific_heat, where),
-                                 .conductivity = positive(m, "conductivity", CONDUCTIVITY, where)});
+        SolidMaterial material{.name = name,
+                               .density = positive(m, "density", dim::density, where),
+                               .specific_heat = positive(m, "specific_heat", dim::specific_heat, where)};
+        const auto table = find_optional<std::vector<std::vector<double>>>(m, "conductivity_table",
+                                                                           "conductivity is constant");
+        if (table) {
+            if (contains_optional(m, "conductivity")) {
+                throw InputError({.key = where + ".conductivity_table", .line = line_of(m, "conductivity_table"),
+                                  .message = "and conductivity both given",
+                                  .fix = "Give either conductivity (constant) or conductivity_table", .docs = DOCS});
+            }
+            material.conductivity_table = conductivity_table(*table, m, where);
+        } else {
+            material.conductivity = positive(m, "conductivity", CONDUCTIVITY, where);
+        }
+        out.materials.push_back(std::move(material));
     }
     std::vector<std::string> names;
     for (const SolidMaterial & m : out.materials) names.push_back(m.name);
@@ -92,7 +131,8 @@ SolidSetup SolidSetup::from_input(const Input & input) {
         }
         out.zones.push_back({.zone = zone,
                              .material = static_cast<uint32_t>(it - names.begin()),
-                             .initial_temperature = positive(s, "initial_temperature", dim::temperature, where)});
+                             .initial_temperature = positive(s, "initial_temperature", dim::temperature, where),
+                             .heat_source = find_double_or(s, "heat_source", HEAT_SOURCE, 0.0)});
     }
     for (const Input & b : entries(input, "solid_boundaries")) {
         const std::string name = find_value<std::string>(b, "name");
@@ -142,6 +182,11 @@ SolidSetup SolidSetup::from_input(const Input & input) {
                               .docs = DOCS});
         }
         out.settings.max_iterations = static_cast<uint32_t>(max_iterations);
+        out.settings.heat_capacity_scale = find_double_or(s, "heat_capacity_scale", dim::none, 1.0);
+        if (!(out.settings.heat_capacity_scale > 0.0)) {
+            throw InputError({.key = "solid.heat_capacity_scale", .line = line_of(s, "heat_capacity_scale"),
+                              .message = "must be positive", .docs = DOCS});
+        }
         out.settings.fixed_iterations = static_cast<uint32_t>(iterations);
     }
     return out;

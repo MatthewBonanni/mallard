@@ -83,6 +83,40 @@ wall halfway to steady state on 8 cells across, the heat that went into the
 solid changes by 0.05% with a time step four times smaller, and by 0.4% with a
 mesh twice as fine.
 
+## Materials and sources
+
+A material's conductivity is a constant (`conductivity`) or a table of
+temperatures and conductivities (`conductivity_table`), interpolated linearly
+and held constant beyond its ends:
+
+```toml
+[[materials]]
+name = "stainless"
+density = 8000.0
+specific_heat = 500.0
+conductivity_table = [[300.0, 15.0], [900.0, 25.0]]   # [T (K), k (W/(m K))]
+```
+
+Each step evaluates `k` at the temperature extrapolated to the step's end, so
+the step stays one linear solve, second order in space and time.
+
+A `[[solids]]` entry's `heat_source` releases heat per unit volume in its zone
+(W/m^3), such as the Joule heating of a resistor or the decay heat of a fuel
+element.
+
+To reach a steady state sooner, `[solid] heat_capacity_scale` multiplies every
+solid's `density * specific_heat`: a value of 0.01 lets the solids settle in a
+hundredth of the flow steps, leaving the steady state unchanged. The transient
+is then not physical.
+
+## Output
+
+Every `[[write_data]]` snapshot of the whole mesh writes, beside the flow's
+file, the solids' temperature `T` on their own mesh as `<prefix>_solid`, in the
+same format and at the same steps; open both in ParaView to see the flow and
+the solids together. Restart files hold the solids' state, so a restarted run
+continues the uninterrupted one bit for bit.
+
 ## Parallel runs
 
 The solids are partitioned on their own, so that their cells are spread over
@@ -95,6 +129,5 @@ bit for bit.
 
 Conjugate heat transfer needs a viscous single gas (`type = "navier_stokes"`)
 in planar 2D or 3D. Gas mixtures, axisymmetric runs, `[[periodic]]` zones and
-`[numerics.error_control]` are not available with solids yet. The solids'
-temperatures are kept in restart files; snapshots of them come with
-`[[write_data]]` in a later release.
+`[numerics.error_control]` are not available with solids yet. Snapshots of
+regions, surfaces and probes cover the flow only.

@@ -31,6 +31,8 @@
 "ConjugateTest.EnergyLeavesTheGasIntoTheSolidExactly" = ["solids", "navier_stokes", "muscl", "hllc", "ssprk3"]
 "ConjugateTest.RestartedRunIsTheUninterruptedRun" = ["solids", "navier_stokes", "muscl", "hllc", "ssprk3", "restart"]
 "ConjugateTest.DistributedRunIsTheSerialRun" = ["solids", "navier_stokes", "muscl", "hllc", "ssprk3"]
+"ConjugateTest.SourceHeatsTheClosedBoxWithTheScaledHeatCapacity" = ["solids", "navier_stokes", "muscl", "hllc", "ssprk3"]
+"ConjugateTest.SnapshotsWriteTheSolidsTemperature" = ["solids", "navier_stokes", "muscl", "hllc", "ssprk3"]
 
 [curved_test]
 "CurvedGeometry.StraightWallsAreSecondOrderAndHighOrderLinesConverge" = ["curved"]
