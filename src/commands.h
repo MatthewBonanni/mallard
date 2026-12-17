@@ -175,6 +175,11 @@ int post_signal(const cli::Args & args);
 /** @brief `mallard pack RUN_DIR`: one archive that reproduces a run; `--verify ARCHIVE` checks one. */
 int pack_main(const cli::Args & args);
 
+/** @brief `mallard restart convert SOURCE -i INPUT`: a restart file of one gas as one of the case's gas. */
+int restart_convert_main(const cli::Args & args);
+
+/** @brief The work of `mallard restart convert`, with MPI and Kokkos started (tests call it). */
+int restart_convert(const cli::Args & args);
 /** @brief `mallard table check FILE`: reads a flamelet table as a run does, and summarizes it. */
 int table_check_main(const cli::Args & args);
 

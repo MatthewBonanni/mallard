@@ -102,6 +102,7 @@
   "tools/dev/catalog_inputs/2d/compressed_output.toml",
   "tools/dev/catalog_inputs/2d/high_order_view.toml",
   "tools/dev/catalog_inputs/2d/profile_files.toml",
+  "tools/dev/catalog_inputs/2d/restart_convert.toml",
   "tools/dev/catalog_inputs/2d/steady.toml",
   "tools/dev/catalog_inputs/3d/compressed_output.toml",
   "tools/dev/catalog_inputs/3d/steady.toml",
