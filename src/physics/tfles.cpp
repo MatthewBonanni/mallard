@@ -141,6 +141,10 @@ ThickenedFlame ThickenedFlame::from_input(const Input & table, const bool flamel
     tf.n_res = find_double_or(table, "n_res", dim::none, 5.0);
     record_options("les.combustion.efficiency", {"charlette", "dynamic", "none"});
     const std::string efficiency = find_value_or<std::string>(table, "efficiency", reaction ? "charlette" : "dynamic");
+    record_options("les.combustion.efficiency", {"charlette", "dynamic", "none"});
+    record_models("les.combustion.efficiency",
+                  {{"dynamic", "docs/theory/les.md#dynamic-efficiency", "Wang, Boileau & Veynante 2011"},
+                   {"charlette", "docs/theory/les.md#charlette-efficiency", "Charlette, Meneveau & Veynante 2002"}});
     if (efficiency == "charlette") {
         tf.efficiency = Efficiency::CHARLETTE;
     } else if (efficiency == "dynamic") {
@@ -168,6 +172,9 @@ ThickenedFlame ThickenedFlame::from_input(const Input & table, const bool flamel
         tf.beta = find_double_or(table, "beta", dim::none, 0.5);
         record_options("les.combustion.subgrid_velocity", {"colin", "eddy_viscosity"});
         const std::string velocity = find_value_or<std::string>(table, "subgrid_velocity", "colin");
+        record_options("les.combustion.subgrid_velocity", {"colin", "eddy_viscosity"});
+        record_models("les.combustion.subgrid_velocity",
+                      {{"colin", "docs/theory/les.md#subgrid-velocity", "Colin et al. 2000"}});
         if (velocity != "colin" && velocity != "eddy_viscosity") {
             throw not_accepted(table, "les.combustion.subgrid_velocity", velocity, {"colin", "eddy_viscosity"});
         }

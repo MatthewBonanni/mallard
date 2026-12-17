@@ -44,6 +44,10 @@ void Solver::init_chemistry() {
     if (!find_value_or<bool>(table, "enabled", true)) return;
     record_options("chemistry.coupling", {"simpler", "strang"});
     const std::string coupling = find_value_or<std::string>(table, "coupling", "strang");
+    record_options("chemistry.coupling", {"simpler", "strang"});
+    record_models("chemistry.coupling",
+                  {{"strang", "docs/theory/time_integration.md#strang-splitting", "Strang 1968"},
+                   {"simpler", "docs/theory/time_integration.md#simpler-balanced-splitting", "Wu, Ma & Ihme 2019"}});
     if (coupling != "strang" && coupling != "simpler") {
         throw not_accepted(table, "chemistry.coupling", coupling, {"simpler", "strang"});
     }

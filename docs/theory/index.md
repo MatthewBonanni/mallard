@@ -28,7 +28,7 @@ accuracy of every method, from the convergence tests; the sources are in
     progress variable, and the subgrid variance of the mixture fraction.
 5. [Large-eddy simulation](les.md): the filtered equations, SGS models,
     the dynamic procedure, thickened flames, the partially stirred reactor,
-    and precursor inflow.
+    synthetic initial turbulence, and precursor inflow.
 6. [Wall models](wall_models.md): wall-modeled LES and the equilibrium
     ODE and Griffin-Fu-Moin models.
 7. [Lagrangian particles](particles.md): tracers and solid particles, the

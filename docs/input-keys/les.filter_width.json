@@ -9,6 +9,12 @@
   3
  ],
  "docs": "docs/input.md#les",
+ "models": {
+  "scotti": {
+   "cite": "Scotti, Meneveau & Lilly 1993",
+   "docs": "docs/theory/les.md#filter-width"
+  }
+ },
  "set_in": [],
  "type": "string",
  "values": [

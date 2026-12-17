@@ -9,6 +9,16 @@
  "for_types": [
   "navier_stokes"
  ],
+ "models": {
+  "algebraic": {
+   "cite": "Pierce & Moin 1998",
+   "docs": "docs/theory/flamelet.md#subgrid-variance-of-the-mixture-fraction"
+  },
+  "transported": {
+   "cite": "Kaul et al. 2013",
+   "docs": "docs/theory/flamelet.md#subgrid-variance-of-the-mixture-fraction"
+  }
+ },
  "set_in": [
   "tools/dev/catalog_inputs/2d/flamelet.toml",
   "tools/dev/catalog_inputs/2d/flamelet_tfles.toml",

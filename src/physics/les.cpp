@@ -53,6 +53,10 @@ LES LES::from_input(const Input & input, const bool species) {
     }
     auto models = SGS_MODELS; // the key catalog lists the models this build accepts
     if (N_DIM == 2) models.erase("sigma");
+    record_models("les.model", {{"smagorinsky", "docs/theory/les.md#smagorinsky-model", "Smagorinsky 1963"},
+                                {"wale", "docs/theory/les.md#wale-model", "Nicoud & Ducros 1999"},
+                                {"vreman", "docs/theory/les.md#vreman-model", "Vreman 2004"},
+                                {"sigma", "docs/theory/les.md#sigma-model", "Nicoud et al. 2011"}});
     les.model = find_option(models, "les.model", name, line_of(table, "model"))->second;
     DefaultBy constants{.key = "les.model", .defaults = {}};
     for (const auto & [model_name, model] : models) {
@@ -65,6 +69,7 @@ LES LES::from_input(const Input & input, const bool species) {
     if (species) les.Sc_t = find_real_or(table, "Sc_t", dim::none, 0.9_r);
     const std::string width = find_value_or<std::string>(table, "filter_width", N_DIM == 3 ? "scotti" : "volume");
     if (N_DIM == 2 && width == "scotti") throw InputError("les.filter_width = \"scotti\" is for 3D builds.");
+    record_models("les.filter_width", {{"scotti", "docs/theory/les.md#filter-width", "Scotti, Meneveau & Lilly 1993"}});
     std::unordered_map<std::string, bool> widths = {{"volume", false}};
     if (N_DIM == 3) widths.emplace("scotti", true);
     les.scotti = find_option(widths, "les.filter_width", width, line_of(table, "filter_width"))->second;

@@ -10,6 +10,12 @@
   "euler",
   "navier_stokes"
  ],
+ "models": {
+  "flamelet": {
+   "cite": "Pierce & Moin 2004",
+   "docs": "docs/theory/flamelet.md"
+  }
+ },
  "set_in": [
   "examples/autoignition_2d/input.toml",
   "examples/detonation_1d/input.toml",

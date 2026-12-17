@@ -54,6 +54,8 @@ void Solver::init_radiation() {
     const Input & table = input.at("radiation");
     record_options("radiation.model", {"optically_thin"});
     const std::string model = find_value_or<std::string>(table, "model", "optically_thin");
+    record_models("radiation.model",
+                  {{"optically_thin", "docs/theory/chemistry_radiation.md#optically-thin-radiation", "Barlow et al. 2001"}});
     if (model != "optically_thin") throw not_accepted(table, "radiation.model", model, {"optically_thin"});
     const double T_ambient = find_double_or(table, "T_ambient", dim::temperature, 300.0);
     if (!(T_ambient >= 0.0)) throw InputError("radiation.T_ambient must be >= 0.");

@@ -179,7 +179,7 @@ neighbors. Vertex neighbors are not used everywhere because their one-sided
 stencils at boundaries break the exact one-dimensionality of flows along
 aligned quadrilaterals.
 
-**Limiters.** With $\Delta_{-} = \nabla W_i\cdot(\mathbf{x}_f - \mathbf{x}_i)$
+<a id="limiters"></a>**Limiters.** With $\Delta_{-} = \nabla W_i\cdot(\mathbf{x}_f - \mathbf{x}_i)$
 at each face centroid and $\Delta_{\max}$, $\Delta_{\min}$ the largest and
 smallest $W_j - W_i$ over the cell and its face neighbors (ghosts
 included), $\phi_i = \min_f\phi_f$ with
