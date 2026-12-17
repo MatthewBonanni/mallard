@@ -48,6 +48,7 @@ A few things hold for every command:
 | Snapshot block | every snapshot and restart file | `mallard-snapshot` |
 | Probe sampling block | probe files | `mallard-probe-sampling` |
 | Run directory | `mallard info RUN_DIR --format json` | `mallard-run-directory` |
+| Run files | `mallard files RUN_DIR --format json\|jsonl` and `mallard files --hash FILE... --format json\|jsonl` ([Copying a run](output.md#copying-a-run-mallard-files); JSON Schema [`mallard-run-files.v1`](https://github.com/MatthewBonanni/mallard/tree/main/schemas)) | `mallard-run-files` |
 | Run control | `mallard ctl`, the control socket ([Running](running.md#controlling-a-run-from-anywhere)) | `mallard-run-control` |
 | Run endpoint | `mallard.run.json` and the run registry ([Running](running.md#the-endpoint-record)) | `mallard-run-endpoint` |
 | Run launch | `mallard -i INPUT --detach` | `mallard-run-launch` |
@@ -188,8 +189,8 @@ Commands:
     mallard list species          The species of a case
     mallard list keys             The input keys there are, or exactly those of
                                   one case: type, units, default, values
-    mallard files                 The files a case reads, for copying it to
-                                  another machine
+    mallard files                 The files a case reads, or a run directory's
+                                  manifest, for copying them to another machine
     mallard list units            The units quantities in input files take, with
                                   their dimensions and exact SI values
     mallard list models           The gas models a case chooses between, and the
@@ -1210,31 +1211,89 @@ Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-
 
 ```text
 Usage: mallard files INPUT [--sha256] [--format text|json]
+       mallard files RUN_DIR [--format text|json|jsonl] [--pieces] [--summary] [--steps FIRST:LAST] [--times T0:T1] [--kinds K,...] [--writers W,...] [--roles R,...] [--types T,...]
+       mallard files --hash FILE[:OFFSET:LENGTH]... [--chunk-bytes N] [--format text|json|jsonl]
 
-Sets the case up as mallard check does (writing nothing) and lists the input and
-every file its setup read: the mesh, mechanisms, tables and profiles, probe
-points, surfaces, the restart or remap source it starts from. Each with its
-role, its path as written and resolved, whether it exists and its size; --sha256
-adds its SHA-256. The list comes from what the setup read, so a file named by a
-new key is never missed. An input still being written lists the files the setup
-read before it stopped.
+INPUT: sets the case up as mallard check does (writing nothing) and lists the
+input and every file its setup read: the mesh, mechanisms, tables and profiles,
+probe points, surfaces, the restart or remap source it starts from. Each with
+its role, its path as written and resolved, whether it exists and its size;
+--sha256 adds its SHA-256. The list comes from what the setup read, so a file
+named by a new key is never missed. An input still being written lists the files
+the setup read before it stopped.
+
+RUN_DIR: the manifest of a run directory, from its run log (mallard.jsonl) and
+what the directory holds besides, for planning, resuming and verifying a copy of
+it. Each entry has a type. An object is written once and identified by its hash,
+as its record gives it (sha256, or sha256_tree of chunk_bytes chunks): every
+output record (a snapshot with its per-rank pieces is one object, --pieces lists
+them), every file the runs read (input, mesh, mechanisms, tables, restart), and
+a file the run log does not name, which is hashed here. A stream only grows
+while a run continues (the run log, CSV files of probes, forces and integrals):
+its bytes and prefix_sha256, the SHA-256 of those bytes, which a shorter copy of
+LENGTH bytes matches when its SHA-256 is that of --hash FILE:0:LENGTH here. Live
+files are changed in place (a probe's HDF5 file, a running run's
+mallard.run.json): their bytes only. Derived files are series indexes and
+report.html, which readers regenerate; partial ones a write that has not
+finished. Each recorded object and file read is present, missing, or differs
+(its size is not the one recorded). Only what the run log does not record is
+read in full, so a manifest costs a pass over the log and the directory. The
+selections (--steps, --times, --kinds, --writers, --roles, --types) and
+--summary price a copy without listing it.
+
+--hash: each FILE as its output record gives it (sha256 for a file of one chunk,
+else sha256_tree with chunk_bytes and its chunks), or the SHA-256 of LENGTH
+bytes from OFFSET; a range from a chunk boundary also lists the SHA-256 of each
+chunk it covers, the chunk tree's own, so a copy is verified chunk by chunk, and
+resumed after the last chunk that matches.
 
 Options:
-  --sha256            Also each file's SHA-256 (reads every file).
-  --format text|json  text: a table; json: one JSON object (mallard-case-files),
-                      for scripts. Default: text.
-  --kokkos-*          Kokkos options, e.g. --kokkos-num-threads=8 (threads per
-                      rank) or --kokkos-device-id=1 (the GPU; by default each
-                      rank gets its own).
-  -h, --help          Show this page.
+  --sha256                  INPUT: also each file's SHA-256 (reads every file).
+  --format text|json|jsonl  text: a table; json: one JSON object
+                            (mallard-case-files for INPUT, else
+                            mallard-run-files), for scripts; jsonl (RUN_DIR,
+                            --hash): a header line, then one JSON object per
+                            entry or hash, for manifests of millions of files.
+                            Default: text.
+  --pieces                  RUN_DIR: also every file of each object (a .pvtu's
+                            per-rank pieces), with its hash and, for a
+                            chunk-tree hash, its chunks.
+  --summary                 RUN_DIR: counts and bytes only, in all and by type,
+                            of the entries selected.
+  --steps FIRST:LAST        RUN_DIR: only outputs of these steps (STEP, FIRST:,
+                            :LAST too).
+  --times T0:T1             RUN_DIR: only outputs of these times in seconds (T,
+                            T0:, :T1 too).
+  --kinds K,...             RUN_DIR: only entries of these kinds (vtu, vtkhdf,
+                            restart, csv, run_log, input, mesh, mechanism, ...).
+  --writers W,...           RUN_DIR: only outputs of these writers (a
+                            [[write_data]] prefix, a probe).
+  --roles R,...             RUN_DIR: only entries of these roles (output,
+                            run_log, input, mesh, read, unrecorded).
+  --types T,...             RUN_DIR: only entries of these types (object,
+                            stream, live, derived, partial).
+  --hash                    Hashes FILE[:OFFSET:LENGTH]... instead: a file as
+                            its output record gives it, or a byte range (OFFSET
+                            0: a prefix).
+  --chunk-bytes N           --hash: the chunk size of chunk-tree hashes and of a
+                            range's chunks, as the record's chunk_bytes.
+                            Default: 67108864 (64 MiB).
+  --kokkos-*                Kokkos options, e.g. --kokkos-num-threads=8 (threads
+                            per rank) or --kokkos-device-id=1 (the GPU; by
+                            default each rank gets its own).
+  -h, --help                Show this page.
 
 Examples:
   $ mallard files input.toml
   $ mallard files input.toml --sha256 --format json
+  $ mallard files runs/cylinder
+  $ mallard files runs/cylinder --format jsonl --pieces           # every file, one per line
+  $ mallard files runs/cylinder --summary --steps 1000: --kinds vtu # what copying them costs
+  $ mallard files --hash solut/restart_002000.restart mallard.jsonl:0:65536
 
 Exit status:
-  0  listed, also of an input whose only errors are missing pieces
-  1  the case cannot be set up (the errors are printed)
+  0  listed, also of an input whose only errors are missing pieces; every file hashed
+  1  the case cannot be set up (the errors are printed); a run directory with no run log, or a recorded output missing or of another size; a file or range that cannot be read
   2  usage error
 
 Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-files
