@@ -1,0 +1,13 @@
+{
+ "default": "false",
+ "description": "`true`: the gas fills only the volume the particles leave it, with the force `p grad(alpha)` of the gas fraction `alpha = 1 - PARTICLE_VOLUME_FRACTION` and its work ([Dense suspensions](docs/guide/particles.md#dense-suspensions)); implies the `\"pressure_gradient\"` force. Needs `coupling = \"two-way\"`, `\"solid\"` particles and a positive `deposition_width`. Default `false`",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#particles",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/dense_particles.toml"
+ ],
+ "type": "bool"
+}
