@@ -3094,6 +3094,8 @@ struct TENOFunctor {
     // point_gradients: the gradients of W at the points, and 1 where written
     Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> point_dW{};
     Kokkos::View<uint8_t *> point_exact{};
+    // TENO::fitted_point_values: the wall fit of each group's cell, or -1
+    Kokkos::View<int32_t *> point_fits{};
 
     /** @brief The row of cell i_cell in the stencil tables. */
     KOKKOS_INLINE_FUNCTION
@@ -3115,8 +3117,15 @@ struct TENOFunctor {
     template <typename Coefficients>
     KOKKOS_INLINE_FUNCTION
     void point_value(const uint32_t p, const uint32_t i_row, const rtype * U0, const Coefficients & aK) const {
-        const rtype h = scale(i_row);
         const uint32_t row = cell_shape(i_row);
+        point_value(p, scale(i_row), [&](const uint8_t l) { return basis_mean(row, l); }, U0, aK);
+    }
+
+    /** @brief point_value of the polynomial of scale h whose monomial l has the cell mean mean(l). */
+    template <typename Mean, typename Coefficients>
+    KOKKOS_INLINE_FUNCTION
+    void point_value(const uint32_t p, const rtype h, const Mean & mean, const rtype * U0,
+                     const Coefficients & aK) const {
         rtype xi[N_DIM];
         FOR_I_DIM xi[i] = point_offsets(p, i) / h;
         rtype psi[NK];
@@ -3124,7 +3133,7 @@ struct TENOFunctor {
         rtype U[N_CONSERVATIVE];
         FOR_I_CONSERVATIVE U[i] = U0[i];
         for (uint8_t l = 0; l < NK; l++) {
-            FOR_I_CONSERVATIVE U[i] = fmadd(aK(l, i), psi[l] - basis_mean(row, l), U[i]);
+            FOR_I_CONSERVATIVE U[i] = fmadd(aK(l, i), psi[l] - mean(l), U[i]);
         }
         rtype Wq[N_CONSERVATIVE];
         to_primitives(U, Wq);
@@ -3187,6 +3196,18 @@ struct TENOFunctor {
             }
         }
         const uint32_t m = static_cast<uint32_t>(point_offsets.extent(0) / point_cells.extent(0));
+        if constexpr (!PRIM) {
+            if (point_fits.extent(0) > 0 && point_fits(k) >= 0) {
+                const uint32_t fit = static_cast<uint32_t>(point_fits(k));
+                rtype a[NK][N_CONSERVATIVE];
+                wall_fit_coefficients(fit, U0, a);
+                for (uint32_t p = k * m; p < (k + 1) * m; p++) {
+                    point_value(p, wall_fits.scale(fit), [&](const uint8_t l) { return wall_fits.mean(fit, l); }, U0,
+                                [&](const uint8_t l, const uint8_t i) { return a[l][i]; });
+                }
+                return;
+            }
+        }
         for (uint32_t p = k * m; p < (k + 1) * m; p++) {
             point_value(p, i_row, U0, [&](const uint8_t l, const uint8_t i) { return aK[l][i]; });
         }
@@ -4781,7 +4802,7 @@ template <uint8_t DEG, bool PRIM, typename TABLE>
 void TENO::launch_points(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<uint32_t *> cells,
                          Kokkos::View<rtype *[N_DIM]> offsets, Kokkos::View<rtype *[N_CONSERVATIVE]> out,
                          Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients, Kokkos::View<uint8_t *> exact,
-                         const bool select_troubled, const bool by_cell) {
+                         const bool select_troubled, const bool by_cell, Kokkos::View<int32_t *> fits) {
     using Functor = TENOFunctor<DEG, PRIM, TABLE>;
     Functor functor{sigma_threshold, sigma_upper, C_T.value_or(0.0_r), characteristic, bound_preserving, boundaries.gamma,
                     mesh->offsets_faces_of_cell, mesh->faces_of_cell, mesh->cells_of_face,
@@ -4800,6 +4821,11 @@ void TENO::launch_points(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos:
     functor.point_W = out;
     functor.point_dW = gradients;
     functor.point_exact = exact;
+    if (fits.extent(0) > 0) {
+        functor.point_fits = fits;
+        functor.wall_fits = wall_fits;
+        functor.point_gradients = face_point_gradients;
+    }
     if (by_cell) {
         using Space = Kokkos::DefaultExecutionSpace;
         constexpr bool host = Kokkos::SpaceAccessibility<Kokkos::HostSpace, Space::memory_space>::accessible;
@@ -4943,30 +4969,7 @@ void TENO::cell_gradients(Kokkos::View<rtype *[N_CONSERVATIVE]> solution,
 bool TENO::point_values(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<uint32_t *> cells,
                         Kokkos::View<rtype *[N_DIM]> offsets, Kokkos::View<rtype *[N_CONSERVATIVE]> out,
                         const bool select_troubled, const bool by_cell) {
-    if (cells.extent(0) == 0) return true;
-#if N_DIM == 3
-    if (single_tables) {
-        switch (degree) {
-            case 2: launch_points<2, false, float>(solution, cells, offsets, out, {}, {}, select_troubled, by_cell); break;
-            case 3: launch_points<3, false, float>(solution, cells, offsets, out, {}, {}, select_troubled, by_cell); break;
-            case 4: launch_points<4, false, float>(solution, cells, offsets, out, {}, {}, select_troubled, by_cell); break;
-            case 5: launch_points<5, false, float>(solution, cells, offsets, out, {}, {}, select_troubled, by_cell); break;
-            default: throw std::runtime_error("TENO: unsupported degree.");
-        }
-        return true;
-    }
-#endif
-    switch (degree * 2 + primitive) {
-        case 4: launch_points<2, false, rtype>(solution, cells, offsets, out, {}, {}, select_troubled, by_cell); break;
-        case 6: launch_points<3, false, rtype>(solution, cells, offsets, out, {}, {}, select_troubled, by_cell); break;
-        case 8: launch_points<4, false, rtype>(solution, cells, offsets, out, {}, {}, select_troubled, by_cell); break;
-        case 10: launch_points<5, false, rtype>(solution, cells, offsets, out, {}, {}, select_troubled, by_cell); break;
-        case 5: launch_points<2, true, rtype>(solution, cells, offsets, out, {}, {}, select_troubled, by_cell); break;
-        case 7: launch_points<3, true, rtype>(solution, cells, offsets, out, {}, {}, select_troubled, by_cell); break;
-        case 9: launch_points<4, true, rtype>(solution, cells, offsets, out, {}, {}, select_troubled, by_cell); break;
-        case 11: launch_points<5, true, rtype>(solution, cells, offsets, out, {}, {}, select_troubled, by_cell); break;
-        default: throw std::runtime_error("TENO: unsupported degree.");
-    }
+    dispatch_points(solution, cells, offsets, out, {}, {}, select_troubled, by_cell, {});
     return true;
 }
 
@@ -4974,31 +4977,44 @@ bool TENO::point_gradients(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokko
                            Kokkos::View<rtype *[N_DIM]> offsets, Kokkos::View<rtype *[N_CONSERVATIVE]> out,
                            Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients, Kokkos::View<uint8_t *> exact,
                            const bool by_cell, const bool select_troubled) {
-    if (cells.extent(0) == 0) return true;
+    dispatch_points(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell, {});
+    return true;
+}
+
+void TENO::fitted_point_values(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<uint32_t *> cells,
+                               Kokkos::View<rtype *[N_DIM]> offsets, Kokkos::View<int32_t *> fits,
+                               Kokkos::View<rtype *[N_CONSERVATIVE]> out) {
+    dispatch_points(solution, cells, offsets, out, {}, {}, false, false, fits);
+}
+
+void TENO::dispatch_points(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<uint32_t *> cells,
+                           Kokkos::View<rtype *[N_DIM]> offsets, Kokkos::View<rtype *[N_CONSERVATIVE]> out,
+                           Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients, Kokkos::View<uint8_t *> exact,
+                           const bool select_troubled, const bool by_cell, Kokkos::View<int32_t *> fits) {
+    if (cells.extent(0) == 0) return;
 #if N_DIM == 3
     if (single_tables) {
         switch (degree) {
-            case 2: launch_points<2, false, float>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
-            case 3: launch_points<3, false, float>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
-            case 4: launch_points<4, false, float>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
-            case 5: launch_points<5, false, float>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
+            case 2: launch_points<2, false, float>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell, fits); break;
+            case 3: launch_points<3, false, float>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell, fits); break;
+            case 4: launch_points<4, false, float>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell, fits); break;
+            case 5: launch_points<5, false, float>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell, fits); break;
             default: throw std::runtime_error("TENO: unsupported degree.");
         }
-        return true;
+        return;
     }
 #endif
     switch (degree * 2 + primitive) {
-        case 4: launch_points<2, false, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
-        case 6: launch_points<3, false, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
-        case 8: launch_points<4, false, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
-        case 10: launch_points<5, false, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
-        case 5: launch_points<2, true, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
-        case 7: launch_points<3, true, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
-        case 9: launch_points<4, true, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
-        case 11: launch_points<5, true, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell); break;
+        case 4: launch_points<2, false, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell, fits); break;
+        case 6: launch_points<3, false, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell, fits); break;
+        case 8: launch_points<4, false, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell, fits); break;
+        case 10: launch_points<5, false, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell, fits); break;
+        case 5: launch_points<2, true, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell, fits); break;
+        case 7: launch_points<3, true, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell, fits); break;
+        case 9: launch_points<4, true, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell, fits); break;
+        case 11: launch_points<5, true, rtype>(solution, cells, offsets, out, gradients, exact, select_troubled, by_cell, fits); break;
         default: throw std::runtime_error("TENO: unsupported degree.");
     }
-    return true;
 }
 
 void TENO::calc_face_values(Kokkos::View<rtype *[N_CONSERVATIVE]> solution,

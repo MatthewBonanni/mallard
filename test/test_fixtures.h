@@ -42,14 +42,23 @@ inline Input parse_toml(const std::string & str) {
     return parse_input_string(str);
 }
 
-/** @brief A zone's faces on the device (empty if there is no such zone), from its host list. */
+/**
+ * @brief A zone's faces of owned cells on the device (empty if there is no
+ *        such zone), from its host list: the halo's faces are another rank's,
+ *        and would count twice in reductions such as calc_force.
+ */
 inline Kokkos::View<uint32_t *> device_zone_faces(const Mesh & mesh, const std::string & name) {
+    std::vector<uint32_t> owned;
     for (const FaceZone & zone : mesh.h_face_zones()) {
-        if (zone.get_name() == name) {
-            return Kokkos::create_mirror_view_and_copy(Kokkos::DefaultExecutionSpace::memory_space(), zone.h_faces);
+        if (zone.get_name() != name) continue;
+        for (size_t k = 0; k < zone.h_faces.extent(0); k++) {
+            const uint32_t f = zone.h_faces(k);
+            if (static_cast<uint32_t>(mesh.h_cells_of_face(f, 0)) < mesh.n_owned()) owned.push_back(f);
         }
     }
-    return Kokkos::View<uint32_t *>("no faces", 0);
+    Kokkos::View<uint32_t *> faces("zone faces", owned.size());
+    Kokkos::deep_copy(faces, Kokkos::View<const uint32_t *, Kokkos::HostSpace>(owned.data(), owned.size()));
+    return faces;
 }
 
 inline std::shared_ptr<Mesh> make_mesh(const std::string & type, uint32_t nx, uint32_t ny,

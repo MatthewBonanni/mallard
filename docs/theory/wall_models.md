@@ -2,9 +2,9 @@
 
 A wall boundary with a `wall_model` table takes its shear stress and heat
 flux from a model of the inner layer instead of from the resolved velocity
-and temperature gradients at the wall. This chapter gives the two models
-(the equilibrium ODE model and the inverse-velocity-transformation model of
-Griffin, Fu & Moin) and what their exchange points imply for parallel runs
+and temperature gradients at the wall. This chapter gives the models (the
+equilibrium ODE model, its non-equilibrium form, and the
+inverse-velocity-transformation model of Griffin, Fu & Moin) and what their exchange points imply for parallel runs
 and restarts; the exchange point that feeds the models and how their output
 replaces the wall's viscous flux are in
 [Boundary conditions and sources](boundaries_sources.md#modeled-walls) (`src/physics/wall_model.h`,
@@ -26,11 +26,12 @@ into the fluid $q_w$ from the LES state at a height $h$ above the wall
 $u_\tau = \sqrt{\tau_w/\rho_w}$, $y^+ = y\rho_w u_\tau/\mu_w$, and the wall
 values $\rho_w$, $\mu_w$, $T_w$.
 
-Both models are *equilibrium* models: they integrate thin-layer equations
-along the wall normal without convection or pressure gradient, which holds
-in attached boundary layers and channels and becomes inaccurate under
-strong pressure gradients and in separated flow. Two lengths set the
-model's input:
+The default models are *equilibrium* models: they integrate thin-layer
+equations along the wall normal without convection or pressure gradient,
+which holds in attached boundary layers and channels and becomes inaccurate
+under strong pressure gradients and in separated flow; the
+[non-equilibrium model](#non-equilibrium-model) adds those terms. Two lengths
+set the model's input:
 
 - $h$ should span at least about three cells, because the LES state in the
   first cells off the wall is under-resolved and contaminated by the SGS
@@ -136,6 +137,60 @@ properties it takes 4-5 iterations from $h^+ = 5$ to $7000$; with strong
 heating ($T_m/T_w = 1.6$ at a Mach number of 0.7, $\mu \propto T^{0.75}$)
 8-20.
 
+## Non-equilibrium model
+
+`model = "non_equilibrium"` is the ODE model with the non-equilibrium terms
+of the LES at the exchange point held constant across the layer
+([Hoffmann & Benocci 1995](../references.md#hoffmann-benocci-1995);
+[Wang & Moin 2002](../references.md#wang-moin-2002), without their dynamic
+$\kappa$):
+
+$$
+\begin{equation}
+\frac{\mathrm{d}}{\mathrm{d}y}\left[(\mu + \mu_t)\frac{\mathrm{d}u}{\mathrm{d}y}\right] = F, \qquad
+F = \mathbf{t}\cdot\left[\nabla p + \rho\,(\mathbf{u}\cdot\nabla)\mathbf{u} - \rho\,\mathbf{g} - \mathbf{f}\right]_m,
+\label{eq:noneq-momentum}
+\end{equation}
+$$
+
+with $\mathbf{t}$ the direction of the tangential velocity relative to the
+wall at the exchange point, $\mathbf{u}$ the velocity relative to the wall,
+$\mathbf{g}$ gravity and $\mathbf{f}$ the `mass_flow` force per unit volume
+(that of the previous Runge-Kutta stage, since the force of a stage cancels
+that stage's wall flux; restart files carry it). The gradients are the
+least-squares gradients of the exchange cell; $\rho$ and $\mathbf{u}$ are
+those the model samples at the point, from the cell's TENO polynomial with
+`viscous_gradients = "reconstruction"`. The convective term stays with
+the pressure gradient: the pressure gradient alone over-predicts the layer's
+response, the two nearly canceling in the inner layer of mild pressure
+gradients ([Park & Moin 2014](../references.md#park-moin-2014)). The stress
+is then $(\mu + \mu_t)\,\mathrm{d}u/\mathrm{d}y = \tau_w + F y$, so
+
+$$
+\begin{equation}
+\tau_w = \frac{U_m - F\int_0^h y/c\,\mathrm{d}y}{\int_0^h 1/c\,\mathrm{d}y}, \qquad
+\mu_t = \kappa y\sqrt{\rho\,|\tau_w + F y|}\,D(y^*),
+\label{eq:noneq-stress}
+\end{equation}
+$$
+
+with $c = \mu + \mu_t$ and $y^*$ in the same local stress; $\tau_w$ may
+vanish or reverse under the exchange point. The energy equation keeps its
+constant total flux, $k\,\mathrm{d}T/\mathrm{d}y + (\tau_w + F y)\,u = -q_w$.
+$F = 0$ gives the equilibrium model bitwise, and `equilibrium` walls ignore
+$F$. In laminar Couette-Poiseuille flow the model is exact,
+$\tau_w = \mu U_m/h - F h/2$, which the equilibrium model misses by $F h/2$.
+
+The mixing length is the equilibrium one, not corrected for the stress
+falling across the layer. In a channel, where the mean balance is
+$F = -\tau_w/\delta$, the model therefore over-predicts the wall stress of
+the velocity that gives the equilibrium model the right one, by about
+$h/(9\delta)$: at Re$_\tau$ = 2000, 1.2% at $h = 0.1\delta$ and 3.4% at
+$h = 0.3\delta$ (`WallModel.NonEquilibriumChannelStressRise`; 3.0% to 3.8% at
+$h = 0.3\delta$ for Re$_\tau$ = 5200 to 550). Wang & Moin's dynamic
+$\kappa$, which removes it, needs averaged resolved stresses, which the
+models do not keep.
+
 ## Griffin-Fu-Moin model
 
 `model = "gfm"`, the default ([Griffin, Fu & Moin 2023](../references.md#griffin-2023)),
@@ -225,11 +280,17 @@ $\Delta U^+ = S_t^+\Delta y^+$. Because $y^*$ at the upper node depends on
 its temperature, hence on its velocity, each interval predicts the velocity
 from the previous increment and corrects it three times. The profile's
 $U(h)$ increases with $\tau_w$, and $\ln U(h)$ is nearly linear in
-$\ln\tau_w$: $\tau_w$ is found by secant steps on $\ln\tau_w$ for the root
-of $\ln[U(h)/U_m]$, from the initial estimate of the equilibrium model,
-with steps limited to a factor $e^2$, to $10^{-9}$ in $\ln\tau_w$. It takes
-4-7 profile evaluations from $h^+ = 5$ to $7000$, with or without heat
-transfer.
+$\ln\tau_w$: $\tau_w$ is the root of $f = \ln[U(h)/U_m]$ in $\ln\tau_w$.
+From the initial estimate of the equilibrium model, a Newton step takes the
+slope of the incompressible law at the exchange height,
+$\mathrm{d}\ln U/\mathrm{d}\ln\tau_w \approx (1 + y^* S_t^+/U^+)/2$; secant steps follow,
+each limited to a factor $e^2$. The secant method's error after a step is
+about $f''/(2f')$ times the product of the last two steps, so the iteration
+stops, accepting the next secant estimate without evaluating it, once that
+product is below $10^{-10}$ (with the last step below $10^{-4}$). Over Mach 0.2
+to 4, $h^* = 10^{-2}$ to $10^5$ and cold to hot walls it takes 4.3 profile
+evaluations on average (2-6; up to 11 for hot walls at Mach 4) and agrees
+with the fully converged root within $10^{-11}$.
 
 ### Edge state
 
@@ -239,6 +300,33 @@ point, eq. (11) of [Boundary conditions and sources](boundaries_sources.md#excha
 along the normal: the half-height of a channel or pipe, an estimate of
 $\delta$ in a boundary layer. $U_e$ is the tangential speed relative to
 the wall there, bounded below by $U_m$.
+
+## Gas mixtures
+
+In a gas mixture the models see a gas of the exchange cell's composition:
+$c_p$ and $R$ of its mass fractions at $T_m$, $Pr = c_p\mu/\lambda$ of its
+mixture-averaged viscosity and conductivity at $T_m$, and the viscosity's
+power law
+
+$$
+\begin{equation}
+\mu(T) = \mu(T_m)\left(\frac{T}{T_m}\right)^{n}, \qquad
+n = \frac{\ln\left(\mu(T_2)/\mu(T_m)\right)}{\ln(T_2/T_m)},
+\label{eq:mixture-viscosity}
+\end{equation}
+$$
+
+exact at $T_m$ and at $T_2$, the wall temperature of an isothermal wall or
+the recovery temperature $T_m + U_m^2/(2c_p)$ of the others (the
+temperatures the layer spans; $T_2 = 1.05\,T_m$ when they are closer than
+0.1%). The velocity and temperature at the exchange point come from the
+cell's values and least-squares gradients of $\mathbf{u}$ and $T$ (those of
+the mixture's viscous terms), the pressure from the cell, with either
+`viscous_gradients`: the TENO point values of $\mathbf{W}$ would need the
+species polynomials for $T$. A flamelet gas
+takes $\mu$ and $\kappa/c_p$ of its table point, constant across the
+layer. The walls are non-catalytic, so the modeled energy flux is that of
+[the modeled wall](boundaries_sources.md#coupling-to-the-les) with no species flux.
 
 ## Parallel runs and restarts
 
@@ -257,16 +345,28 @@ number of ranks, and the results are independent of the partition. The
 cost is a deeper halo where a partition boundary runs parallel to a wall
 within $h$ (or `edge_distance`) of it.
 
+With `viscous_gradients = "reconstruction"` the state at the points comes
+from the containing cells' TENO polynomials
+([Boundary conditions and sources](boundaries_sources.md#exchange-point)),
+which only the cells' owners have. At setup each rank sends the owners of the
+halo cells holding its points their global ids and offsets; at every
+evaluation the owners evaluate those points with their own and send the
+values back, in the order of the setup. A point's value is then the same
+whichever rank owns the wall face, and the results stay independent of the
+partition.
+
 The models keep no state between stages, so restart files carry nothing new
 and a restarted run reproduces an uninterrupted one bitwise.
 
 ## Limitations
 
-- Single gases only; gas mixtures are rejected. Axisymmetric runs are not supported. `[physics]` must be
-  `navier_stokes`.
-- Equilibrium models only: no pressure-gradient or convective terms in the
-  layer, so no model of non-equilibrium boundary layers (strong pressure
-  gradients, separation) yet.
+- Axisymmetric runs are not supported. `[physics]` must be `navier_stokes`.
+- In a gas mixture the layer has the exchange point's composition: no species
+  diffusion or reactions across it, and $c_p$, $R$ and $Pr$ frozen there.
+- The non-equilibrium model over-predicts attached flows' wall stress by
+  about $h/(9\delta)$ (no dynamic $\kappa$); it is not available with gas
+  mixtures or in a rotating frame, and leaves out `[[sources]]` expressions.
+  The Griffin-Fu-Moin model has no non-equilibrium form.
 - The Griffin-Fu-Moin model supports isothermal and adiabatic walls, and
   takes the edge state at a fixed distance rather than detecting the
   boundary-layer edge.
