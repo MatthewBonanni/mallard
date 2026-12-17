@@ -572,9 +572,12 @@ selection, weighed by their `f V` (`ExactSums::sum(terms, count)`, a count only 
 averages are kept per owned cell, as the host's per global cell (`accumulate_cells`): each cell held or covered
 takes `mean += a (x - mean)` of `f V` and of `f V q`, `x` zero where the sample does not cover it, and the
 reduction compacts the cells held and divides as `Probe::mean_fields` does. The sums do not depend on the order
-of the terms, so the per-cell layout gives the host's values on any number of ranks. Isosurfaces (the weights of
-those sampled per cell come from the host's extraction, and their averages sum each cell's points in the host's
-order) and probes reading cell data are left to the host:
+of the terms, so the per-cell layout gives the host's values on any number of ranks. Isosurfaces the device cuts
+itself (`region::LevelCut`) reduce the first `total()` of its points with their weights; those sampled per cell
+reduce the crossed cells that hold points, each weighing the sum of its points' weights that `LevelCut::cell_weights`
+adds in the host's order (piece by piece, then point by point), so a cell's weight is the host's merged one bit for
+bit. Time-averaged isosurfaces (whose averages sum each cell's points in the host's order), isosurfaces the device
+does not cut, and probes reading cell data are left to the host:
 the device stops at their writes, the host writes them and evaluates the triggers, and on resuming copies the
 values into the device's trigger variables (rank 0's, sent to every rank with one host `allgatherv`).
 

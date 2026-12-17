@@ -794,6 +794,29 @@ void LevelCut::select() const {
     });
 }
 
+void LevelCut::cell_weights(const Kokkos::View<double *> & weights, const Kokkos::View<uint32_t *> & points) const {
+    const auto count_ = m_crossed->count();
+    const auto rows = row_offsets;
+    const auto w = m_weights;
+    const auto total_ = m_total;
+    const uint32_t n_slots = static_cast<uint32_t>(rows.extent(0)) - 1, cap = capacity();
+    const uint32_t n_pieces = static_cast<uint32_t>(m_geometry.pieces.extent(0));
+    const uint32_t n_rows = n_pieces > 0 ? n_slots / n_pieces : 0;
+    gated::parallel_for("region_cut_cell_weights", n_rows, KOKKOS_LAMBDA(const uint32_t i) {
+        // A cut that outgrew its capacity kept no points
+        if (i >= count_() || total_() > cap) return;
+        double sum = 0.0;
+        uint32_t n = 0;
+        for (uint32_t p = 0; p < n_pieces; p++) {
+            const uint32_t s = p * n_rows + i;
+            for (uint32_t at = rows(s); at < rows(s + 1); at++) sum += w(at);
+            n += rows(s + 1) - rows(s);
+        }
+        weights(i) = sum;
+        points(i) = n;
+    });
+}
+
 MovingFractions::MovingFractions(const Mesh & mesh, const Region & region,
                                  std::shared_ptr<const SolutionLevels> levels) :
     MovingFractions(mesh, region, region.root(), std::move(levels)) {}

@@ -338,7 +338,11 @@ class Probes {
         bool reads_intervals(size_t k) const;
         /** @brief Probe k's samples are selected anew at each write: it samples a moving region or an isosurface. */
         bool moves(size_t k) const;
-        /** @brief Whether stage can reduce probe k on the device: not of an isosurface, whose samples the host extracts. */
+        /**
+         * @brief Whether stage can reduce probe k on the device: not of an isosurface the device does not cut itself
+         *        (cuts_on_device), whose samples only the host extracts, nor of an averaged one, whose means sum each
+         *        cell's points in the host's order.
+         */
         bool reduces_staged(size_t k) const;
         /** @brief Probe k's region follows the solution: its selection reads ProbeFields::W. */
         bool follows_solution(size_t k) const;
@@ -631,6 +635,7 @@ class Probes {
                 Kokkos::View<ProbeOutput *> outputs;
                 Kokkos::View<double *> weights;                     // of the reduced samples; empty: 1
                 Kokkos::View<const uint32_t> count;                 // moving regions: the first count() are reduced
+                Kokkos::View<uint32_t *> points;                    // isosurfaces per cell: points of each row's cell
                 Kokkos::View<double *[3]> positions;                // moments: of the reduced samples, from the center
                 Kokkos::View<double **, Kokkos::LayoutRight> values;  // (sample, term)
                 ExactSums sums;
@@ -728,8 +733,9 @@ class Probes {
                 Kokkos::View<uint32_t *, Kokkos::SharedHostPinnedSpace> staged_count;
                 uint32_t capacity = 0;
                 std::vector<double> gathered;
-                // Staged, and cut on the device (else per_cell, cuts_on_device): its quadrature points, cut and sampled on
-                // the device in the crossed cells, and the number of each record slot
+                // Staged, and cut on the device (not per_cell, cuts_on_device): its quadrature points, cut and sampled on
+                // the device in the crossed cells, and the number of each record slot; per_cell and reduced on the
+                // device, the cut gives only its cells' weights
                 std::shared_ptr<region::LevelCut> cut;
                 Samples points;
                 Kokkos::View<uint32_t *, Kokkos::SharedHostPinnedSpace> staged_points;
