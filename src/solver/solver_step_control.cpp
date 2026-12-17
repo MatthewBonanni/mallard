@@ -36,6 +36,10 @@ void Solver::read_error_control() {
     if (double_flux) {
         throw InputError("[numerics.error_control] is not available with numerics.double_flux.");
     }
+    if (solid_setup) {
+        throw InputError("[numerics.error_control] is not available with [[solids]] (a rejected step would have "
+                         "to undo the solids' step).");
+    }
     const std::optional<rtype> tolerance =
         find_real_optional(table, "tolerance", dim::none, "abs_tolerance and rel_tolerance set the tolerances");
     std::optional<rtype> abs_tol = find_real_optional(table, "abs_tolerance", dim::none, "tolerance");

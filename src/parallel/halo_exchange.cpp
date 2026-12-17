@@ -67,7 +67,6 @@ void HaloExchange::allocate_buffers(const uint32_t n_values_per_cell) {
 
 void HaloExchange::start(const State & U, const Kokkos::DefaultExecutionSpace & exec) {
     if (!active()) return;
-#ifdef Mallard_HAS_MPI
     // States of different widths share the buffers, which grow to the widest: no allocation once it was exchanged
     const uint32_t stride = N_CONSERVATIVE + U.n_species();
     if (stride > n_values) allocate_buffers(stride);
@@ -81,6 +80,44 @@ void HaloExchange::start(const State & U, const Kokkos::DefaultExecutionSpace & 
         FOR_I_CONSERVATIVE s_buf(k * stride + i) = flow(c, i);
         for (uint32_t j = 0; j < n_species; j++) s_buf(k * stride + N_CONSERVATIVE + j) = species(c, j);
     });
+    post(stride, exec);
+}
+
+void HaloExchange::finish(const State & U, const Kokkos::DefaultExecutionSpace & exec) {
+    if (!active()) return;
+    wait(exec);
+    const uint32_t n_species = U.n_species();
+    const uint32_t stride = N_CONSERVATIVE + n_species;
+    Kokkos::View<uint32_t *> r_cells = recv_cells;
+    Kokkos::View<rtype *> r_buf = recv_buffer;
+    StateView flow = U.flow;
+    SpeciesView species = U.species;
+    gated::parallel_for("halo_unpack", Kokkos::RangePolicy<>(exec, 0, r_cells.extent(0)), KOKKOS_LAMBDA(const uint32_t k) {
+        const uint32_t c = r_cells(k);
+        FOR_I_CONSERVATIVE flow(c, i) = r_buf(k * stride + i);
+        for (uint32_t j = 0; j < n_species; j++) species(c, j) = r_buf(k * stride + N_CONSERVATIVE + j);
+    });
+}
+
+void HaloExchange::exchange(const Kokkos::View<rtype **> & values, const Kokkos::DefaultExecutionSpace & exec) {
+    if (!active()) return;
+    const uint32_t stride = static_cast<uint32_t>(values.extent(1));
+    if (stride > n_values) allocate_buffers(stride);
+    Kokkos::View<uint32_t *> s_cells = send_cells, r_cells = recv_cells;
+    Kokkos::View<rtype *> s_buf = send_buffer, r_buf = recv_buffer;
+    gated::parallel_for("halo_pack_rows", Kokkos::RangePolicy<>(exec, 0, s_cells.extent(0)), KOKKOS_LAMBDA(const uint32_t k) {
+        for (uint32_t i = 0; i < stride; i++) s_buf(k * stride + i) = values(s_cells(k), i);
+    });
+    post(stride, exec);
+    wait(exec);
+    gated::parallel_for("halo_unpack_rows", Kokkos::RangePolicy<>(exec, 0, r_cells.extent(0)), KOKKOS_LAMBDA(const uint32_t k) {
+        for (uint32_t i = 0; i < stride; i++) values(r_cells(k), i) = r_buf(k * stride + i);
+    });
+}
+
+void HaloExchange::post(const uint32_t stride, const Kokkos::DefaultExecutionSpace & exec) {
+#ifdef Mallard_HAS_MPI
+    rtype * const s_buf = send_buffer.data();
 #ifdef Mallard_HAS_NCCL
     if (nccl) {
         const ncclDataType_t type = sizeof(rtype) == sizeof(double) ? ncclDouble : ncclFloat;
@@ -90,7 +127,7 @@ void HaloExchange::start(const State & U, const Kokkos::DefaultExecutionSpace & 
         for (size_t n = 0; n < ranks.size(); n++) {
             ncclRecv(recv_buffer.data() + size_t(recv_offsets[n]) * stride,
                      size_t(recv_offsets[n + 1] - recv_offsets[n]) * stride, type, ranks[n], c, stream);
-            ncclSend(s_buf.data() + size_t(send_offsets[n]) * stride, size_t(send_offsets[n + 1] - send_offsets[n]) * stride,
+            ncclSend(s_buf + size_t(send_offsets[n]) * stride, size_t(send_offsets[n + 1] - send_offsets[n]) * stride,
                      type, ranks[n], c, stream);
         }
         if (ncclGroupEnd() != ncclSuccess) throw std::runtime_error("HaloExchange: NCCL exchange failed");
@@ -99,10 +136,10 @@ void HaloExchange::start(const State & U, const Kokkos::DefaultExecutionSpace & 
 #endif
     const comm::HostStaged staged;
     exec.fence("halo_pack");
-    rtype * send_ptr = s_buf.data();
+    rtype * send_ptr = s_buf;
     rtype * recv_ptr = recv_buffer.data();
     if constexpr (stage_through_host) {
-        Kokkos::deep_copy(h_send_buffer, s_buf);
+        Kokkos::deep_copy(h_send_buffer, send_buffer);
         send_ptr = h_send_buffer.data();
         recv_ptr = h_recv_buffer.data();
     }
@@ -117,33 +154,20 @@ void HaloExchange::start(const State & U, const Kokkos::DefaultExecutionSpace & 
                     type, ranks[n], 0, comm::communicator(), requests);
     }
 #else
-    (void)U;
+    (void)stride;
     (void)exec;
     throw std::logic_error("HaloExchange: neighbors without MPI");
 #endif
 }
 
-void HaloExchange::finish(const State & U, const Kokkos::DefaultExecutionSpace & exec) {
-    if (!active()) return;
+void HaloExchange::wait(const Kokkos::DefaultExecutionSpace & exec) {
 #ifdef Mallard_HAS_MPI
     const comm::HostStaged staged;
     if (!nccl && MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE) != MPI_SUCCESS) {
         throw std::runtime_error("HaloExchange: MPI_Waitall failed");
     }
-    const uint32_t n_species = U.n_species();
-    const uint32_t stride = N_CONSERVATIVE + n_species;
-    Kokkos::View<uint32_t *> r_cells = recv_cells;
-    Kokkos::View<rtype *> r_buf = recv_buffer;
-    StateView flow = U.flow;
-    SpeciesView species = U.species;
-    if (stage_through_host && !nccl) Kokkos::deep_copy(exec, r_buf, h_recv_buffer);
-    gated::parallel_for("halo_unpack", Kokkos::RangePolicy<>(exec, 0, r_cells.extent(0)), KOKKOS_LAMBDA(const uint32_t k) {
-        const uint32_t c = r_cells(k);
-        FOR_I_CONSERVATIVE flow(c, i) = r_buf(k * stride + i);
-        for (uint32_t j = 0; j < n_species; j++) species(c, j) = r_buf(k * stride + N_CONSERVATIVE + j);
-    });
+    if (stage_through_host && !nccl) Kokkos::deep_copy(exec, recv_buffer, h_recv_buffer);
 #else
-    (void)U;
     (void)exec;
     throw std::logic_error("HaloExchange: neighbors without MPI");
 #endif

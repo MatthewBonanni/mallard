@@ -1,0 +1,13 @@
+{
+ "description": "Conjugate heat transfer: cell zones of the mesh file that are solid. Heat conducts through them, `rho c dT/dt = div(k grad T)`, implicitly in time, and the flow meets them at the faces between the two, which become the boundary zone `solid_interface`: an isothermal wall to the flow at the temperature that makes the two sides' heat fluxes agree, updated every stage, while the heat the flow carries through those faces drives one solid step per flow step. Navier-Stokes single gases, planar 2D and 3D; not yet with gas mixtures, axisymmetric runs, `[[periodic]]` or `[numerics.error_control]`. See [Conjugate heat transfer](docs/guide/conjugate_heat_transfer.md) and the [design](docs/design/conjugate_heat_transfer.md).",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#solids",
+ "form": "array",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/conjugate.toml"
+ ],
+ "type": "array"
+}

@@ -195,6 +195,8 @@ const std::vector<ExampleCase> EXAMPLES = {
     {"cad_regions/input.toml", "second_order", 2, "", {}, ""},
     {"channel_inlet/input.toml", "second_order", 2, "", {}, ""},
     {"channel_inlet_data/input.toml", "second_order", 2, "", {}, ""},
+    {"conjugate_wall/input.toml", "second_order", 2, "", {{"hot", "hot"}, {"bottom", "bottom"}, {"top", "top"}},
+     "type = \"file\"\nfilename = \"conjugate_wall.msh\"\n"},
     {"cylinder/input.toml", "high_order", 2, "",
      {{"inlet", "farfield"}, {"outlet", "farfield"}, {"walls", "farfield"}, {"cylinder", "cylinder"}},
      "type = \"file\"\nfilename = \"cyl2d.msh\"\ntransform = {scale = 10.0, translate = [-5.0, -5.0]}\n"},

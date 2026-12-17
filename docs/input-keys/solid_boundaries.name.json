@@ -1,0 +1,12 @@
+{
+ "description": "The boundary zone",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#solid_boundaries",
+ "required": true,
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/conjugate.toml"
+ ],
+ "type": "string"
+}

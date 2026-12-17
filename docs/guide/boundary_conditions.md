@@ -762,11 +762,11 @@ T = 300.0                   # [K]; or an expression: "300 + 200 * x"
 ```
 
 *Used in:*
+[`conjugate_wall`](https://matthewbonanni.github.io/mallard/docs/examples/#conjugate-wall),
 [`channel_inlet`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-inlet),
 [`channel_inlet_data`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-inlet-data),
 [`poiseuille_pipe`](https://matthewbonanni.github.io/mallard/docs/examples/#poiseuille-pipe),
-[`taylor_couette_rotating`](https://matthewbonanni.github.io/mallard/docs/examples/#taylor-couette-rotating),
-[`channel_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-retau180)
+[`taylor_couette_rotating`](https://matthewbonanni.github.io/mallard/docs/examples/#taylor-couette-rotating)
 and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 **Imposes** the wall temperature `T` (required) and the wall velocity as
