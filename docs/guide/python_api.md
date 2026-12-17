@@ -383,6 +383,15 @@ session lasts until the interpreter exits or end() is called, after which no oth
 comm, an mpi4py communicator (uv pip install "mallard-python[mpi]"), runs the solvers on its processes instead
 of MPI_COMM_WORLD: every process of comm starts the session and runs the same cases.
 
+#### `session.rank()`
+
+This process's rank among the processes the solvers run on (MPI_COMM_WORLD, or comm): from 0 to
+size() - 1, so that a script prints once, from rank 0. 0 without MPI.
+
+#### `session.size()`
+
+The number of processes the solvers run on; 1 without MPI.
+
 #### `session.end()`
 
 Closes every solver, then finalizes Kokkos (and MPI, if the session started it).

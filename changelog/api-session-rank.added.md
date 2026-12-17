@@ -1,0 +1,1 @@
+- `mallard::Session::rank()` and `size()`, and `mallard.Session.rank()` and `size()` in Python: the process's rank among those the solvers run on (`MPI_COMM_WORLD`, or the communicator the session was given) and their number, 0 and 1 without MPI, so a program prints once, from rank 0, without calling MPI itself. (#1606). Guide: docs/guide/cpp_api.md#mpi.

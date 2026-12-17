@@ -215,6 +215,10 @@ Session::~Session() {
     impl->mpi.reset();
 }
 
+int Session::rank() const { return comm::rank(); }
+
+int Session::size() const { return comm::size(); }
+
 Value::Value(const bool b) : text_(b ? "true" : "false") {}
 Value::Value(const int i) : text_(std::to_string(i)) {}
 Value::Value(const long i) : text_(std::to_string(i)) {}

@@ -82,6 +82,13 @@ class Session {
          */
         Session(int & argc, char **& argv, const void * mpi_comm);
         ~Session();
+        /**
+         * @brief This process's rank among the processes the solvers run on (MPI_COMM_WORLD, or the communicator
+         *        given): from 0 to size() - 1, so that a program prints once, from rank 0. 0 without MPI.
+         */
+        int rank() const;
+        /** @brief The number of processes the solvers run on; 1 without MPI. */
+        int size() const;
         Session(const Session &) = delete;
         Session & operator=(const Session &) = delete;
 

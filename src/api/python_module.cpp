@@ -163,6 +163,11 @@ nb::object field(nb::handle self, PySolver & s, const std::string & name, const 
 
 std::unique_ptr<mallard::Session> session;
 
+mallard::Session & session_or_throw() {
+    if (!session) throw std::runtime_error("mallard: the session has ended");
+    return *session;
+}
+
 /** @brief Replaces the callback `id` of hook `held` with `hook` (None: none), registered by `on`. */
 template <typename On>
 void set_hook(PySolver & s, nb::object & held, mallard::CallbackId & id, nb::object hook, On && on) {
@@ -207,6 +212,8 @@ NB_MODULE(MALLARD_MODULE(Mallard_DIM), m) {
     });
     m.def("end_session", [] { session.reset(); });
     m.def("has_session", [] { return session != nullptr; });
+    m.def("rank", [] { return session_or_throw().rank(); });
+    m.def("size", [] { return session_or_throw().size(); });
 
     m.def("case_dimension", [](const std::string & text, const std::string & name) {
         return mallard::Case::from_toml(text, name).dimension();

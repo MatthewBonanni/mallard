@@ -201,6 +201,15 @@ class Session:
         self.comm = comm
         _session = self
 
+    def rank(self):
+        """This process's rank among the processes the solvers run on (MPI_COMM_WORLD, or comm): from 0 to
+        size() - 1, so that a script prints once, from rank 0. 0 without MPI."""
+        return self._module.rank()
+
+    def size(self):
+        """The number of processes the solvers run on; 1 without MPI."""
+        return self._module.size()
+
     def end(self):
         """Closes every solver, then finalizes Kokkos (and MPI, if the session started it)."""
         global _session
