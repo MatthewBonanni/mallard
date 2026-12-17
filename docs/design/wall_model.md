@@ -110,6 +110,10 @@ removes it.
   vertex values. The containing cell's value at its own height ($h_f = (\mathbf{x}_c - \mathbf{x}_f) \cdot \mathbf{n}$, without interpolation) is the cheaper option for meshes whose
   near-wall cells are aligned with the wall; it is equivalent to the
   interpolation at the cell's centroid and is what structured codes do.
+  With `viscous_gradients = "reconstruction"` the point takes the TENO
+  polynomial of its cell instead, exact to its degree, which only the
+  cell's owner has: the owners evaluate the points in their cells and send
+  them to the walls' ranks.
 - **Location.** At setup, a walk from the wall cell through the face across
   which $\mathbf{x}_e$ lies most outside (the face with the largest $(\mathbf{x}_e - \mathbf{x}_\mathrm{face}) \cdot \mathbf{n}_\mathrm{out}$), translated across periodic seams, until $\mathbf{x}_e$ is inside the cell
   (the same test as the transmissive boundary's image search). The walk is

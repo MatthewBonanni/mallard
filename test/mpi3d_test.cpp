@@ -363,6 +363,32 @@ TEST(MPI3DTest, WallModelsMatchSerial) {
     }
 }
 
+TEST(MPI3DTest, WallModelsOfReconstructionGradientsMatchSerialWithAndWithoutStepGraphs) {
+    // The exchange and edge points take the polynomials of their cells, which only their owners have: the
+    // owners evaluate them and send them to the ranks of the walls, also within a step graph
+    for (const char * partitioner : {"multijagged", "hilbert"}) {
+        std::ostringstream s;
+        s << "[run]\nn_steps = 4\ncfl = 0.4\n"
+          << "[mesh]\ntype = \"cartesian_tet\"\nNx = 6\nNy = 8\nNz = 4\nLx = 1.0\nLy = 1.0\nLz = 0.6\n"
+          << "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"back\", \"front\"]\n"
+          << "[parallel]\npartitioner = \"" << partitioner << "\"\n"
+          << "[initialize]\ntype = \"analytical\"\nrho = \"1.0 + 0.1 * sin(6.283 * x)\"\n"
+          << "u = [\"0.5 + 0.1 * sin(6.283 * z)\", \"0.05 * sin(6.283 * x)\", \"0.02\"]\np = \"1.0\"\n"
+          << "[[boundaries]]\nname = \"bottom\"\ntype = \"wall_isothermal\"\nT = 1.0\n"
+          << "wall_model = { model = \"gfm\", exchange_distance = 0.45, edge_distance = 0.9 }\n"
+          << "[[boundaries]]\nname = \"top\"\ntype = \"wall_adiabatic\"\n"
+          << "wall_model = { model = \"equilibrium\", exchange_cells = 3.0 }\n"
+          << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"SSPRK3\"\n"
+          << "viscous_gradients = \"reconstruction\"\n"
+          << "[numerics.face_reconstruction]\ntype = \"TENO\"\norder = 4\n"
+          << "[physics]\ntype = \"navier_stokes\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n"
+          << "mu = 1e-3\nPr = 0.72\n"
+          << "[output]\ncheck_interval = 1000000\n"
+          << "[source]\nmass_flow = [0.5, 0.0, 0.0]\n";
+        expect_matches_serial_with_and_without_step_graphs(s.str());
+    }
+}
+
 TEST(MPI3DTest, DynamicFlameEfficiencyOnTetrahedraMatchesSerial) {
     // The test filter passes exchange the filtered progress variable; beta is an exact domain sum
     std::ostringstream s;

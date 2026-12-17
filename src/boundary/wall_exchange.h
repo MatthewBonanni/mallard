@@ -64,6 +64,10 @@ struct WallModelData {
     Kokkos::View<rtype *[2][N_DIM]> offsets;     // (row, point, dim): point minus the cell's centroid, in its frame
     Kokkos::View<rtype *[2]> heights;            // (row, [h, edge distance])
     Kokkos::View<WallModelParameters *> params;  // (boundary condition)
+    // viscous_gradients = "reconstruction": W at the points from the polynomials of the cells holding them, set by
+    // Solver::update_wall_model; (row, point): the point's row of point_W, empty otherwise
+    Kokkos::View<int32_t *[2]> point_row;
+    Kokkos::View<rtype **[2][N_CONSERVATIVE]> point_W;  // (point row, 0, 0, var)
 
     bool active() const { return out.active(); }
 };
@@ -91,13 +95,14 @@ WallModelData make_wall_model_data(const Mesh & mesh, const std::vector<int32_t>
 
 /**
  * @brief Evaluates the wall model of every modeled face (one row of
- *        WallModelData) from the state and its viscous LSQ gradient
- *        reconstructed linearly at the exchange and edge points, and writes
- *        the modeled flux. A gas mixture (mixture.n_species > 0) samples u
- *        and T from the gradient variables of its transport (values,
- *        mixture_gradients) and p from the cell, and freezes cp, R and Pr at
- *        the exchange cell's composition, with mu(T) the power law through
- *        the mixture viscosity at the exchange and wall temperatures.
+ *        WallModelData) from the state at the exchange and edge points, and
+ *        writes the modeled flux. The state there is WallModelData::point_W
+ *        if set, else the cell's state and its viscous LSQ gradient
+ *        reconstructed linearly. A gas mixture (mixture.n_species > 0)
+ *        samples u and T from the gradient variables of its transport
+ *        (values, mixture_gradients) and p from the cell, and freezes cp, R
+ *        and Pr at the exchange cell's composition, with mu(T) the power law
+ *        through the mixture viscosity at the exchange and wall temperatures.
  */
 struct WallModelFunctor {
     WallModelData wm;
@@ -155,13 +160,7 @@ struct WallModelFunctor {
             }
         } else {
             double q[N_CONSERVATIVE];
-            FOR_I_CONSERVATIVE {
-                q[i] = static_cast<double>(W(c, i));
-                for (uint8_t d = 0; d < N_DIM; d++) q[i] += static_cast<double>(gradients(c, i, d) * wm.offsets(k, s, d));
-            }
-            if (!(q[0] > 0.0) || !(q[N_DIM + 1] > 0.0)) {
-                FOR_I_CONSERVATIVE q[i] = static_cast<double>(W(c, i));
-            }
+            point_state(k, s, q);
             FOR_I_DIM u[i] = q[1 + i];
             p = q[N_DIM + 1];
             T = p / (q[0] * gas.R());
@@ -211,16 +210,21 @@ struct WallModelFunctor {
      * @brief The non-equilibrium terms along the flow direction t at the
      *        exchange point of row k (single gas): t . [grad p + rho (u . grad) u
      *        - rho g - f], with u relative to the wall and f the mass flow force
-     *        (of the last stage) per unit volume.
+     *        (of the last stage) per unit volume; rho and u at the point as
+     *        sample() takes them, the gradients the cell's.
      */
     KOKKOS_INLINE_FUNCTION
     double forcing(const uint32_t k, const BoundaryCondition & bc, const double * u_t, const double U) const {
         if (!(U > 0.0)) return 0.0;
         const int32_t c = wm.cells(k, 0);
-        double q[N_DIM + 1];
-        for (uint8_t i = 0; i <= N_DIM; i++) {
-            q[i] = static_cast<double>(W(c, i));
-            for (uint8_t d = 0; d < N_DIM; d++) q[i] += static_cast<double>(gradients(c, i, d) * wm.offsets(k, 0, d));
+        double q[N_CONSERVATIVE];
+        if (wm.point_row.extent(0) > 0) {
+            point_state(k, 0, q);
+        } else {
+            for (uint8_t i = 0; i <= N_DIM; i++) {
+                q[i] = static_cast<double>(W(c, i));
+                for (uint8_t d = 0; d < N_DIM; d++) q[i] += static_cast<double>(gradients(c, i, d) * wm.offsets(k, 0, d));
+            }
         }
         const double rho = q[0] > 0.0 ? q[0] : static_cast<double>(W(c, 0));
         double u[N_DIM];
@@ -235,6 +239,33 @@ struct WallModelFunctor {
             F += term * u_t[i] / U;
         }
         return F;
+    }
+
+    /** @brief W at point s of row k (single gas): point_W if set, else linear(). */
+    KOKKOS_INLINE_FUNCTION
+    void point_state(const uint32_t k, const uint8_t s, double * q) const {
+        if (wm.point_row.extent(0) > 0) {
+            const int32_t r = wm.point_row(k, s);
+            FOR_I_CONSERVATIVE q[i] = static_cast<double>(wm.point_W(r, 0, 0, i));
+            return;
+        }
+        rtype r[N_DIM];
+        FOR_I_DIM r[i] = wm.offsets(k, s, i);
+        linear(W, gradients, wm.cells(k, s), r, q);
+    }
+
+    /** @brief W of cell c and its gradient at offset r from the centroid, or W(c) where that is not admissible. */
+    KOKKOS_INLINE_FUNCTION
+    static void linear(const Kokkos::View<rtype *[N_CONSERVATIVE]> & W,
+                       const Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> & gradients, const int32_t c, const rtype * r,
+                       double * q) {
+        FOR_I_CONSERVATIVE {
+            q[i] = static_cast<double>(W(c, i));
+            for (uint8_t d = 0; d < N_DIM; d++) q[i] += static_cast<double>(gradients(c, i, d) * r[d]);
+        }
+        if (!(q[0] > 0.0) || !(q[N_DIM + 1] > 0.0)) {
+            FOR_I_CONSERVATIVE q[i] = static_cast<double>(W(c, i));
+        }
     }
 
     KOKKOS_INLINE_FUNCTION

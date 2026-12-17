@@ -399,6 +399,13 @@ Walls and symmetry planes take polynomial gradients too:
 - **Symmetry planes** take the cell's polynomial, whose mirror images are
   exact for a symmetric flow, and keep the normal stress only.
 - Inflow, outflow and transmissive faces keep least squares.
+- **Modeled walls** (`wall_model`) keep the model's flux, and the model's
+  exchange and edge points take the state of the polynomial of the cell
+  holding them, exact to its degree, rather than the cell average plus its
+  least-squares gradient ([theory](../theory/boundaries_sources.md#exchange-point)).
+  Troubled cells keep the latter. A wall fit at a modeled wall is not used
+  there: it asks for the no-slip state, which the outer flow over a modeled
+  wall does not have.
 
 Gas mixtures take the species' gradients from the same polynomials: TENO
 reconstructs `W = [rho, u, p]` and the mass fractions with the same central

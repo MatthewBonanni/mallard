@@ -158,7 +158,9 @@ wall at the exchange point, $\mathbf{u}$ the velocity relative to the wall,
 $\mathbf{g}$ gravity and $\mathbf{f}$ the `mass_flow` force per unit volume
 (that of the previous Runge-Kutta stage, since the force of a stage cancels
 that stage's wall flux; restart files carry it). The gradients are the
-least-squares gradients of the exchange cell. The convective term stays with
+least-squares gradients of the exchange cell; $\rho$ and $\mathbf{u}$ are
+those the model samples at the point, from the cell's TENO polynomial with
+`viscous_gradients = "reconstruction"`. The convective term stays with
 the pressure gradient: the pressure gradient alone over-predicts the layer's
 response, the two nearly canceling in the inner layer of mild pressure
 gradients ([Park & Moin 2014](../references.md#park-moin-2014)). The stress
@@ -319,7 +321,9 @@ the recovery temperature $T_m + U_m^2/(2c_p)$ of the others (the
 temperatures the layer spans; $T_2 = 1.05\,T_m$ when they are closer than
 0.1%). The velocity and temperature at the exchange point come from the
 cell's values and least-squares gradients of $\mathbf{u}$ and $T$ (those of
-the mixture's viscous terms), the pressure from the cell. A flamelet gas
+the mixture's viscous terms), the pressure from the cell, with either
+`viscous_gradients`: the TENO point values of $\mathbf{W}$ would need the
+species polynomials for $T$. A flamelet gas
 takes $\mu$ and $\kappa/c_p$ of its table point, constant across the
 layer. The walls are non-catalytic, so the modeled energy flux is that of
 [the modeled wall](boundaries_sources.md#coupling-to-the-les) with no species flux.
@@ -340,6 +344,16 @@ kept. The wall flux is therefore computed from the same values on any
 number of ranks, and the results are independent of the partition. The
 cost is a deeper halo where a partition boundary runs parallel to a wall
 within $h$ (or `edge_distance`) of it.
+
+With `viscous_gradients = "reconstruction"` the state at the points comes
+from the containing cells' TENO polynomials
+([Boundary conditions and sources](boundaries_sources.md#exchange-point)),
+which only the cells' owners have. At setup each rank sends the owners of the
+halo cells holding its points their global ids and offsets; at every
+evaluation the owners evaluate those points with their own and send the
+values back, in the order of the setup. A point's value is then the same
+whichever rank owns the wall face, and the results stay independent of the
+partition.
 
 The models keep no state between stages, so restart files carry nothing new
 and a restarted run reproduces an uninterrupted one bitwise.

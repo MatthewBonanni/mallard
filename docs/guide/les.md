@@ -405,6 +405,13 @@ Pitfalls:
   wall face or in its halo; the halo deepens until they are, which is costly
   when a partition boundary runs parallel to a wall within `h` (or
   `edge_distance`) of it.
+- **Gradients.** With `[numerics] viscous_gradients = "reconstruction"` the
+  points of single gases take the TENO polynomial of the cell holding them,
+  exact to its degree, instead of the cell average plus its least-squares
+  gradient, and so does the non-equilibrium model's state at the exchange
+  point; its pressure and velocity gradients stay the cell's
+  ([Numerics: viscous gradients](numerics.md#viscous-gradients)). Gas mixtures
+  keep the transport variables' gradients.
 - **Non-equilibrium model in attached flow.** `non_equilibrium` adds the
   pressure gradient, convection and body forces (gravity, the `mass_flow`
   force) at the exchange point to the layer, for boundary layers that
