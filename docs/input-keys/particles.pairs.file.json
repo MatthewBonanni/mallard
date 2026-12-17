@@ -1,0 +1,10 @@
+{
+ "default": "\"particle_pairs_neighbors.csv\"",
+ "description": "Its CSV file, default `particle_pairs_<name>.csv`",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#particlespairs",
+ "set_in": [],
+ "type": "string"
+}

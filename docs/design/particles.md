@@ -716,6 +716,35 @@ on for runs with probes. Staging the reductions in the step graph, as the gas
 probes do, would let the device run past them; it matters once probes sample
 every few steps of a large run.
 
+## Lagrangian statistics (#764)
+
+`[[particles.autocorrelation]]` and `[[particles.pairs]]` sample on the host
+with the probes (`Particles::write_lagrangian`, from `write_probes`), so their
+steps are step limits as the probes' are and runs without them are unchanged.
+An origin gathers every particle (id, position, velocity) to every rank once;
+the members, their velocities at the origin and the pairs (found in bins of
+the band's width, about each periodic image) are kept on every rank in id
+order. Each row then fills one array per member, zero for members a rank does
+not hold, and sums it over the ranks: each member is on one rank at most, so
+the sum is exact (`+ 0.0` turns a `-0.0` into the `+0.0` the sum gives on
+several ranks), and every rank has the same values in the same order. The
+statistics are plain sums over the members or pairs in that order, the same
+on any rank count, bit for bit; the cost is a reduction of 2 N_DIM + 1 values
+per member per row. Keeping the members on every rank costs N_DIM + 1 doubles
+per member (two ids and N_DIM per pair) of host memory, fine to millions.
+Separations take the nearest image over the combinations of the periodic
+translations in {-1, 0, 1}, which is right below half a period; rotational
+periodicity is refused. Single-particle displacements cannot take the nearest
+image of x - x0, which wraps past half a period: each row adds the nearest
+image of the step since the member's position at the last row, kept with its
+displacement on every rank (2 N_DIM more doubles per member), so it is right
+while no particle moves half a period between rows; on meshes with rotational
+periodicity the displacement columns are `nan`. Restart files carry each origin as
+`PARTICLE_AUTOCORRELATION_<name>` (t0, then per member its id, its velocity at
+the origin, its position at the last row and its displacement)
+and `PARTICLE_PAIRS_<name>` (t0, then per pair both ids and the separation),
+from which the covariance at the origin is recomputed in the same order.
+
 ## Restart files
 
 Restart files carry the particles as named arrays (version 6), written by rank
