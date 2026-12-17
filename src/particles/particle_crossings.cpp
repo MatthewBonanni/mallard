@@ -12,9 +12,11 @@
  */
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <numeric>
 #include <span>
 
@@ -72,18 +74,17 @@ std::vector<Particles::CrossingEntry> Particles::crossing_entries(const Input & 
                 }
             }
             regions.get(e.at("region"), c.where + ".region");
-            if (!tally) {
-                std::vector<std::string> names;
-                if (contains_optional(e, "fields")) names = find_value<std::vector<std::string>>(e, "fields");
-                c.fields = resolve_fields(names, c.where + ".fields", line_of(e, "fields"), DOCS);
-            }
+            std::vector<std::string> names;
+            if (contains_optional(e, "fields")) names = find_value<std::vector<std::string>>(e, "fields");
+            c.fields = resolve_fields(names, c.where + ".fields", line_of(e, "fields"), docs);
             out.push_back(std::move(c));
         }
     }
     return out;
 }
 
-void Particles::init_crossings(const Input & input, const Input & table, region::Regions & regions) {
+void Particles::init_crossings(const Input & input, const Input & table, region::Regions & regions,
+                               const RestartArrays * restart) {
     const std::vector<CrossingEntry> entries = crossing_entries(table, regions);
     if (entries.empty()) return;
     const auto h_action = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), walker.face_action);
@@ -120,10 +121,13 @@ void Particles::init_crossings(const Input & input, const Input & table, region:
         }
         c.exits = n_zones > 0;
         const uint32_t entry = static_cast<uint32_t>(crossings.size());
+        // Entries that average fields append their events, as those of [[particles.crossings]] do
+        const bool appends = !tally || !entry_keys.fields.columns.empty();
         if (tally) events.tallied |= 1u << entry;
+        if (tally && appends) events.fielded |= 1u << entry;
         if (c.exits) {
             any_exits = true;
-            recorded_exits = recorded_exits || !tally;
+            recorded_exits = recorded_exits || appends;
             bool leaves = false;
             for (const auto & piece : region.pieces()) {
                 for (const std::string & name : piece.zones) {
@@ -173,7 +177,7 @@ void Particles::init_crossings(const Input & input, const Input & table, region:
                 s.entry = entry;
                 s.sign = piece.flip ? -1.0 : 1.0;
                 surfaces.push_back(s);
-                n_recorded_pieces += tally ? 0 : 1;
+                n_recorded_pieces += appends ? 1 : 0;
             }
         }
         c.fields = entry_keys.fields.fields;
@@ -184,7 +188,7 @@ void Particles::init_crossings(const Input & input, const Input & table, region:
             const bool append = resume && std::filesystem::exists(c.file) && std::filesystem::file_size(c.file) > 0;
             std::ofstream out(c.file, append ? std::ios::app : std::ios::trunc);
             if (!out) throw cannot_write(what, c.file);
-            if (!append) out << (tally ? flux_header() : record_header(c.fields, c.exits ? "" : ",DIRECTION")) << "\n";
+            if (!append) out << (tally ? flux_header(c) : record_header(c.fields, c.exits ? "" : ",DIRECTION")) << "\n";
         }
         crossings.push_back(std::move(c));
     }
@@ -219,7 +223,43 @@ void Particles::init_crossings(const Input & input, const Input & table, region:
     }
     Kokkos::deep_copy(crossing_columns, h_columns);
     Kokkos::deep_copy(crossing_width, h_width);
+    if (events.tallied != 0) init_flux_sums(width_max, restart);
     remember_positions();
+}
+
+void Particles::init_flux_sums(const uint32_t width_max, const RestartArrays * restart) {
+    using particles::CrossingEvents;
+    events.n_sums = CrossingEvents::FLUX_FIELDS + 2 * width_max;
+    events.sums = Kokkos::View<int64_t *>("particle_fluxes_sums", crossings.size() * events.n_sums * EXACT_SUMS_WIDTH);
+    events.weighed = is_solid;
+    if (is_solid) {
+        events.props = props;
+        events.block = x;
+        events.width = width;
+        events.mass_at = is_droplet ? N_DIM + particles::Droplet::MASS : CrossingEvents::NO_MASS;
+        events.density = solid.density;
+    }
+    h_flux_tally = mirrors(events.tally);
+    h_flux_sums = mirrors(events.sums);
+    for (auto & c : crossings) c.summed.assign(size_t(events.n_sums) * EXACT_SUMS_WIDTH, 0);
+    // A restart continues each open interval the file carries: on one rank, the sums being exact
+    auto h_tally = Kokkos::create_mirror_view(events.tally);
+    auto h_sums = Kokkos::create_mirror_view(events.sums);
+    for (size_t e = 0; e < crossings.size(); e++) {
+        particles::Crossing & c = crossings[e];
+        if (c.interval == 0 || !restart) continue;
+        const size_t n = 3 + (CrossingEvents::FLUX_FIELDS + 2 * c.columns.size()) * EXACT_SUMS_WIDTH;
+        for (const auto & [key, values] : *restart) {
+            if (key != "PARTICLE_FLUXES_" + c.name || values.size() != n) continue;
+            c.t_start = values[0];
+            c.resumed = true;
+            if (distributed && !comm::is_root()) break;
+            for (size_t i = 0; i < 2; i++) h_tally(e, i) = static_cast<uint64_t>(values[1 + i]);
+            for (size_t k = 0; k + 3 < n; k++) h_sums(e * events.n_sums * EXACT_SUMS_WIDTH + k) = static_cast<int64_t>(values[3 + k]);
+        }
+    }
+    Kokkos::deep_copy(events.tally, h_tally);
+    Kokkos::deep_copy(events.sums, h_sums);
 }
 
 void Particles::remember_positions() {
@@ -285,7 +325,7 @@ void Particles::detect_crossings() {
 }
 
 void Particles::evaluate_crossings() {
-    if (!records_crossings()) return;
+    if (!records_crossings() && events.fielded == 0) return;
     const auto recorded = events;
     const auto xs = x;
     const auto a = aux;
@@ -334,7 +374,18 @@ void Particles::evaluate_crossings() {
             const uint32_t c = columns(e, j);
             out(k, j) = c == mass_column ? static_cast<double>(values[N_DIM + particles::Droplet::MASS]) : vars[c];
         }
+        if (!((recorded.fielded >> e) & 1u)) return;
+        int64_t * acc = recorded.sums.data() + (size_t(e) * recorded.n_sums + particles::CrossingEvents::FLUX_FIELDS) *
+                                                   EXACT_SUMS_WIDTH;
+        for (uint32_t j = 0; j < widths(e); j++) {
+            exact_sums_atomic_add(acc + 2 * j * EXACT_SUMS_WIDTH, out(k, j));
+            exact_sums_atomic_add(acc + (2 * j + 1) * EXACT_SUMS_WIDTH, out(k, j) * out(k, j));
+        }
     });
+    // Without records to write, the events of fluxes are spent here
+    if (records_crossings()) return;
+    const Kokkos::View<uint32_t> count = events.count;
+    gated::parallel_for("particle_fluxes_spent", 1, KOKKOS_LAMBDA(const uint32_t) { count() = 0; });
 }
 
 bool Particles::records_crossings() const {
@@ -397,9 +448,9 @@ void Particles::write_crossings(const uint64_t step, const double t, const doubl
     size_t at = 0;
     for (size_t e = 0; e < crossings.size(); e++) {
         particles::Crossing & c = crossings[e];
-        if (c.interval > 0) continue;
         const size_t begin = at;
         while (at < order.size() && rows[stride * order[at]] == double(e)) at++;
+        if (c.interval > 0) continue;
         if (c.started && begin == at) continue;
         std::ofstream out(c.file, std::ios::app);
         if (!out) throw cannot_write("the particle crossings file", c.file);
@@ -442,22 +493,54 @@ bool Particles::fluxes_due(const uint64_t step) const {
                        [&](const auto & c) { return c.interval > 0 && step % c.interval == 0; });
 }
 
-std::string Particles::flux_header() const {
+std::string Particles::flux_header(const particles::Crossing & c) const {
     std::string out = "step,t,t_start,PARCELS_OUT,PARCELS_IN,PARCELS_NET";
-    if (uniform_parcels) out += ",PARTICLES_OUT,PARTICLES_IN,PARTICLES_NET,MASS_OUT,MASS_IN,MASS_NET,MASS_RATE";
+    if (is_solid) out += ",PARTICLES_OUT,PARTICLES_IN,PARTICLES_NET,MASS_OUT,MASS_IN,MASS_NET,MASS_RATE";
+    for (const auto & f : c.fields) {
+        for (uint32_t i = 0; i < f.n_components; i++) {
+            const std::string name = f.n_components == 1 ? f.name : f.name + "_" + "XYZ"[i];
+            out += ",MEAN_" + name + ",STD_" + name;
+        }
+    }
+    return out;
+}
+
+std::vector<int64_t> Particles::open_flux(const size_t e, const uint64_t * tally, const int64_t * sums) const {
+    const particles::Crossing & c = crossings[e];
+    const size_t n = (particles::CrossingEvents::FLUX_FIELDS + 2 * c.columns.size()) * EXACT_SUMS_WIDTH;
+    std::vector<int64_t> out(2 + n);
+    for (size_t i = 0; i < 2; i++) out[i] = static_cast<int64_t>(tally[2 * e + i] - c.counted[i]);
+    const int64_t * at = sums + e * events.n_sums * EXACT_SUMS_WIDTH;
+    for (size_t k = 0; k < n; k++) out[2 + k] = at[k] - c.summed[k];
+    for (size_t k = 0; k < n; k += EXACT_SUMS_WIDTH) exact_sums_carry(out.data() + 2 + k);
     return out;
 }
 
 void Particles::write_fluxes(const uint64_t step, const double t) {
     if (!fluxes_due(step)) return;
     const auto h_tally = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), events.tally);
-    std::vector<uint64_t> sums(h_tally.data(), h_tally.data() + h_tally.size());
-    if (distributed) comm::allreduce(std::span<uint64_t>(sums), comm::Op::SUM);
-    const double parcel = static_cast<double>(weight), mass = static_cast<double>(weight) * static_cast<double>(solid.mass());
+    const auto h_sums = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), events.sums);
+    std::vector<size_t> due, at;
+    std::vector<int64_t> open;
+    const size_t n_entry = size_t(events.n_sums) * EXACT_SUMS_WIDTH;
     for (size_t e = 0; e < crossings.size(); e++) {
         particles::Crossing & c = crossings[e];
         if (c.interval == 0 || step % c.interval != 0) continue;
-        h_tally(e, 0) = h_tally(e, 1) = 0;
+        due.push_back(e);
+        at.push_back(open.size());
+        const std::vector<int64_t> o = open_flux(e, h_tally.data(), h_sums.data());
+        open.insert(open.end(), o.begin(), o.end());
+        // The next interval counts from here; carrying keeps the sums' integers from growing
+        int64_t * sums = h_sums.data() + e * n_entry;
+        for (size_t k = 0; k < n_entry; k += EXACT_SUMS_WIDTH) exact_sums_carry(sums + k);
+        c.counted[0] = h_tally(e, 0);
+        c.counted[1] = h_tally(e, 1);
+        c.summed.assign(sums, sums + n_entry);
+    }
+    if (events.sums.span() > 0) Kokkos::deep_copy(events.sums, h_sums);
+    if (distributed) comm::allreduce(std::span<int64_t>(open), comm::Op::SUM);
+    for (size_t k = 0; k < due.size(); k++) {
+        particles::Crossing & c = crossings[due[k]];
         const double t_start = c.t_start;
         c.t_start = t;
         if (!comm::is_root() || !output_files_enabled()) continue;
@@ -465,23 +548,57 @@ void Particles::write_fluxes(const uint64_t step, const double t) {
         if (!out) throw cannot_write("the particle fluxes file", c.file);
         if (!c.started) out << provenance::csv_comment() << "\n";
         c.started = true;
-        const uint64_t n_out = sums[2 * e], n_in = sums[2 * e + 1];
-        const int64_t net = static_cast<int64_t>(n_out) - static_cast<int64_t>(n_in);
-        out << std::setprecision(17) << step << "," << t << "," << t_start << "," << n_out << "," << n_in << "," << net;
-        if (uniform_parcels) {
-            for (const double unit : {parcel, mass}) {
-                out << "," << unit * static_cast<double>(n_out) << "," << unit * static_cast<double>(n_in) << ","
-                    << unit * static_cast<double>(net);
+        const int64_t * o = open.data() + at[k];
+        const int64_t * acc = o + 2;
+        const auto total = [&](const uint32_t j) { return exact_sums_total(acc + j * EXACT_SUMS_WIDTH); };
+        const auto net = [&](const uint32_t j) {
+            int64_t d[EXACT_SUMS_WIDTH];
+            for (uint32_t i = 0; i < EXACT_SUMS_LIMBS; i++) d[i] = acc[j * EXACT_SUMS_WIDTH + i] - acc[(j + 1) * EXACT_SUMS_WIDTH + i];
+            d[EXACT_SUMS_LIMBS] = acc[j * EXACT_SUMS_WIDTH + EXACT_SUMS_LIMBS] + acc[(j + 1) * EXACT_SUMS_WIDTH + EXACT_SUMS_LIMBS];
+            return exact_sums_total(d);
+        };
+        out << std::setprecision(17) << step << "," << t << "," << t_start << "," << o[0] << "," << o[1] << ","
+            << o[0] - o[1];
+        if (is_solid) {
+            using particles::CrossingEvents;
+            for (const uint32_t j : {CrossingEvents::FLUX_PARTICLES, CrossingEvents::FLUX_MASS}) {
+                out << "," << total(j) << "," << total(j + 1) << "," << net(j);
             }
-            out << "," << mass * static_cast<double>(net) / (t - t_start);
+            out << "," << net(CrossingEvents::FLUX_MASS) / (t - t_start);
+        }
+        const double n = static_cast<double>(o[0] + o[1]);
+        for (uint32_t j = 0; j < c.columns.size(); j++) {
+            const double nan = std::numeric_limits<double>::quiet_NaN();
+            const uint32_t sum = particles::CrossingEvents::FLUX_FIELDS + 2 * j;
+            const double mean = n > 0.0 ? total(sum) / n : nan;
+            const double var = n > 0.0 ? total(sum + 1) / n - mean * mean : nan;
+            out << "," << mean << "," << (n > 0.0 ? std::sqrt(std::max(var, 0.0)) : nan);
         }
         out << "\n";
     }
-    Kokkos::deep_copy(events.tally, h_tally);
 }
 
 void Particles::resume_fluxes(const double t) {
-    for (auto & c : crossings) c.t_start = t;
+    for (auto & c : crossings) {
+        if (!c.resumed) c.t_start = t;
+    }
+}
+
+RestartArrays Particles::flux_arrays() const {
+    RestartArrays arrays;
+    for (size_t e = 0; e < crossings.size(); e++) {
+        const particles::Crossing & c = crossings[e];
+        if (c.interval == 0) continue;
+        std::vector<int64_t> open = open_flux(e, h_flux_tally.data(), h_flux_sums.data());
+        if (distributed) {
+            comm::allreduce(std::span<int64_t>(open), comm::Op::SUM);
+            for (size_t k = 2; k < open.size(); k += EXACT_SUMS_WIDTH) exact_sums_carry(open.data() + k);
+        }
+        std::vector<double> values{c.t_start};
+        for (const int64_t v : open) values.push_back(static_cast<double>(v));
+        arrays.emplace_back("PARTICLE_FLUXES_" + c.name, std::move(values));
+    }
+    return arrays;
 }
 
 std::vector<std::string> Particles::flux_files() const {

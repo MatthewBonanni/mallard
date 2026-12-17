@@ -1,0 +1,3 @@
+- `[[particles.fluxes]]` weighs each parcel by its own weight and mass, so `PARTICLES_*` and `MASS_*` are written for injected particles, droplets and parcels of any weight, as exact fixed-point sums that are bitwise the same on any rank count, thread count and with or without step graphs; rows of clouds of one weight and diameter are unchanged.
+- `[[particles.fluxes]] fields`: the mean and standard deviation (`MEAN_<f>`, `STD_<f>`) of particle fields over the crossings of each interval.
+- Restart files carry each `[[particles.fluxes]]` entry's open interval (`PARTICLE_FLUXES_<name>`): a restarted run writes the rows of the run it continues, bit for bit, wherever the restart falls.

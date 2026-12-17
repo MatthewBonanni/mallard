@@ -1756,15 +1756,17 @@ for a surface `DIRECTION`, then the fields. At most 8 entries.
 The particles crossing a surface or leaving through a boundary zone, counted
 per interval ([Particle fluxes](guide/particles.md#particle-fluxes)): per row
 `step`, `t`, `t_start` (the start of the interval), `PARCELS_OUT`,
-`PARCELS_IN`, `PARCELS_NET`, and for solid particles of one weight and diameter (seeded, not droplets)
+`PARCELS_IN`, `PARCELS_NET`, for solid particles and droplets (each parcel weighed by its own weight and mass)
 `PARTICLES_OUT`, `PARTICLES_IN`, `PARTICLES_NET`, `MASS_OUT`, `MASS_IN`,
-`MASS_NET`, `MASS_RATE`. At most 8 entries.
+`MASS_NET`, `MASS_RATE`, then `MEAN_<f>` and `STD_<f>` of each column of `fields`. A restart file carries
+each entry's open interval. At most 8 entries.
 
 | Key | Description |
 |---|---|
 | `name` | Its name. Required |
 | `region` | As in `[[particles.crossings]]`: a boundary zone (by name) or a surface of regions of shapes that does not move; its pieces count toward the 8 of `[[particles.crossings]]`. Required |
 | `interval` | Steps between rows, default 1 |
+| `fields` | As in `[[particles.crossings]]`: fields whose mean and standard deviation over the interval's crossings each row writes, default none |
 | `file` | Its CSV file, default `particle_fluxes_<name>.csv` |
 
 ### `[[particles.trajectories]]`

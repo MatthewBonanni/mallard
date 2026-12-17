@@ -767,6 +767,21 @@ gathers the events to rank 0 and sorts them by entry, id and fraction of the
 step, which makes the files rank-count independent. Events are few next to the
 particles, so this gather does not contradict the snapshots' design.
 
+Fluxes (`[[particles.fluxes]]`, #1563, #1581) tally the same events instead
+of appending them: integer counts, and for solid particles and droplets each
+parcel's weight and weight times particle mass, added with atomics to exact
+fixed-point sums (`exact_sums_atomic_add`). Integers make the rows
+independent of the order of the additions, so of the rank count, the threads
+and step graphs. An entry with `fields` also appends its events, whose values
+and squares the crossings' evaluation kernel adds to its sums; without
+per-crossing entries a kernel then empties the buffer, so the host reads
+nothing between rows. The tallies are cumulative and the host keeps each
+entry's values at its last row, writing differences: a restart staged in a
+step graph before the host writes a row still yields what is open after it.
+Restart files carry the open counts and sums (`PARTICLE_FLUXES_<name>`, sums
+carried into 32-bit limbs, which doubles hold exactly) with the interval's
+start, restored on one rank.
+
 Trajectories (`[[particles.trajectories]]`) are snapshots of a subset, staged
 by the snapshots' kernel with a membership filter: a per-seed-id bit mask
 built at initialization from a hash of the id (`fraction`) and the region at
@@ -808,6 +823,6 @@ each output.
   droplet's position, wall films, and a ledger term for the droplets.
 - **Of #761:** normal velocities of children (in opposite pairs, to conserve momentum), grandchildren, breakup of
   wall films, and validation against measured spray penetration (#765).
-- **Of #756:** probes through surfaces (fluxes of particles), histograms, the
+- **Of #756:** histograms, the
   residence time per visit and visit counts, crossings located within a stage,
   and probes staged in the step graph.

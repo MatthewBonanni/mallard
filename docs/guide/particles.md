@@ -1785,7 +1785,8 @@ region = {type = "boundary", of = {type = "half_space", point = [0.2, 0, 0], nor
 interval = 100
 ```
 
-Deposition rate on a wall that catches the particles:
+Deposition rate on a wall that catches the particles, with the mean and
+spread of the diameters and velocities of those that arrive:
 
 ```toml
 [[particles.walls]]
@@ -1796,6 +1797,7 @@ interaction = "stick"
 name = "deposition"
 region = "plate"
 interval = 100
+fields = ["D_P", "V"]
 ```
 
 A `[[particles.fluxes]]` entry counts the particles that cross a surface or
@@ -1808,19 +1810,26 @@ finds them, and writes one row per `interval` steps to its CSV file
 | `step`, `t` | The step and time of the row |
 | `t_start` | The time of the previous row (0, or the restart's time, for the first): the row counts the crossings in (`t_start`, `t`] |
 | `PARCELS_OUT`, `PARCELS_IN`, `PARCELS_NET` | Parcels crossing out of the region the surface bounds, into it, and out less in; through a boundary zone, those leaving (`in` is 0) |
-| `PARTICLES_OUT`, `PARTICLES_IN`, `PARTICLES_NET` | Solid particles of one weight and diameter only: parcels times `weight`, the physical particles (per unit depth in 2D) |
-| `MASS_OUT`, `MASS_IN`, `MASS_NET` | Solid particles of one weight and diameter only: particles times the mass of one, `density * pi * diameter^3 / 6` |
-| `MASS_RATE` | Solid particles of one weight and diameter only: `MASS_NET / (t - t_start)`, the mass flux through the surface over the interval |
+| `PARTICLES_OUT`, `PARTICLES_IN`, `PARTICLES_NET` | Solid particles and droplets: the sum of each crossing parcel's `weight`, the physical particles (per unit depth in 2D) |
+| `MASS_OUT`, `MASS_IN`, `MASS_NET` | Solid particles and droplets: the sum of each crossing parcel's weight times the mass of one of its particles (`density * pi * D_P^3 / 6`, a droplet's own mass `M_P`) |
+| `MASS_RATE` | Solid particles and droplets: `MASS_NET / (t - t_start)`, the mass flux through the surface over the interval |
+| `MEAN_<f>`, `STD_<f>` | Per column of `fields` (a vector by component, `MEAN_V_X`): the mean and standard deviation of the field over the crossings of the interval, out and in, each parcel counting once as in [particle probes](#particle-probes); `nan` without crossings |
 
 A half space is the side its `normal` points away from: the plane above
 bounds `x < 0.2`, so `out` counts the particles crossing it toward `+x`,
 downstream, and `MASS_RATE` is the mass flux in that direction. Tracers are massless and get the parcel counts
-only, and so do particles whose parcels differ in weight or diameter (from
-[injectors](#injectors), or droplets), until fluxes weigh each parcel. The counts are integers summed on the device, so the rows are bitwise
-the same on any number of ranks and with or without step graphs, and no
-per-crossing rows are written or held: a run with millions of crossings
-writes one small row per interval. Steps decided on the device stop at the
-rows, as for [probes](#particle-probes).
+only. Each parcel is weighed by its own weight and diameter (or mass), so
+parcels of [injectors](#injectors) and droplets count as they are. `fields`
+takes the names [`[[particles.crossings]]`](#particle-crossings) does, evaluated at
+the crossing. The counts are integers and the
+weights, masses and fields are summed exactly in fixed point on the device,
+so the rows are bitwise the same on any number of ranks and threads and with
+or without step graphs, and no per-crossing rows are written: a run with
+millions of crossings writes one small row per interval (with `fields`, the
+crossings of a step are held on the device until they are summed). Steps decided on the device stop at the
+rows, as for [probes](#particle-probes). A restart file carries each entry's
+open interval, so a restarted run writes the rows of the run it continues,
+bit for bit.
 
 ![Fluxes through the circle bounding the core probe's disk in the particle_vortex example: parcels out and in per interval, and the seeds inside less the summed net flux, which equals the probe's count at every row](../images/guide/particle_fluxes-light.svg#gh-light-mode-only)
 ![Fluxes through the circle bounding the core probe's disk in the particle_vortex example: parcels out and in per interval, and the seeds inside less the summed net flux, which equals the probe's count at every row](../images/guide/particle_fluxes-dark.svg#gh-dark-mode-only)
@@ -1836,8 +1845,11 @@ steps: equal at every row.*
 
 - A closed surface counts every crossing either way, so a particle orbiting
   near it adds to both `out` and `in`; `net` is what changes the count inside.
-- A restart starts a new interval at its time: write restarts at multiples of
-  `interval` to keep the rows of a straight run.
+- A restart from a file written before fluxes carried their intervals, or
+  of an entry whose `fields` changed, starts a new interval at its time.
+- `STD_<f>` is `sqrt(mean(f^2) - mean(f)^2)`: a field whose spread is below
+  about `1e-8` of its mean (a temperature of 300 K varying by microkelvins)
+  rounds to 0 or to noise.
 - The last row is at the last multiple of `interval`: the crossings after it
   are not written.
 - The limits and the second-order location of
