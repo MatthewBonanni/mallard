@@ -665,9 +665,42 @@ runs (two-way coupling is refused there).
   exchange coefficient `beta d^2 / (18 mu phi)`.
 - **Exact dilute limits.** Each reduces to its isolated law at phi = 0 bit for
   bit, so a particle leaving the suspension does not see its drag jump.
-- **Capped phi.** Nothing keeps particles apart (#1463), and a cell can
-  deposit more than it holds; the laws read at most random close packing,
-  0.64, where they would otherwise grow without bound.
+- **Capped phi.** Without four-way coupling nothing keeps particles apart, and
+  a cell can deposit more than it holds; the laws read at most random close
+  packing, 0.64, where they would otherwise grow without bound.
+
+## Collisions: the granular stress (#1463)
+
+`coupling = "four-way"` adds the MP-PIC granular stress (Snider 2001).
+Choices:
+
+- **A stress on the mesh, not soft-sphere DEM.** DEM resolves each contact:
+  it needs a device neighbor search (cell lists rebuilt every step, with
+  their own halo of particles across ranks) and a step below the contact
+  time, orders of magnitude below the gas's for stiff particles, and a parcel
+  of many particles has no contact geometry. The stress reuses the volume
+  deposit of `volume_filtered` and the dense laws
+  (`Particles::reads_gas_fraction`): per stage one Green-Gauss gradient over
+  the owned cells and a read per particle, capturable and bitwise across
+  ranks with no further exchange. It answers the issue's acceptance (a bed
+  stops at the model's close packing) at the cells' scale; DEM stays open
+  for particle-scale contact.
+- **A force like gravity.** `Solid::granular` is set per particle on the
+  kernel's copy, as `solid_fraction` is, and added to the forces of
+  `motion()`, so the exponential integration of stiff particles and the wall
+  rebound see it. `exchange()` leaves it out of the gas's source, as it
+  leaves out gravity's.
+- **Behind a flag.** `Solid::four_way` gates both additions: an off run
+  adds no zero (whose sign could flip a `-0.0`), so it is bitwise unchanged.
+- **Conservative.** The face stresses telescope, and their harmonic mean
+  vanishes beside a cell without particles, so with a deposit in each
+  particle's own cell the particles' momentum is kept to round-off (the
+  arithmetic mean loses the edge faces' share to the empty cells).
+- **Explicit, with a limiter.** Snider's stress is implicit in the particle
+  volume fraction, which would need a solve across particles. Explicit, the
+  stress near close packing outruns any gas step; each cell's force is capped
+  so that a step moves a particle at most a quarter of its cell
+  (`GRANULAR_STEP`), which in tests only acts on overshoots past close packing.
 
 ## Evaporating droplets (#760)
 
@@ -880,8 +913,10 @@ each output.
   the history force on droplets, splashing, drag and heat transfer of solid
   particles in mixtures,
   and validation against DNS of particle-laden flow.
-- **Of #758:** four-way coupling (collisions), statistics and probes of the
-  dispersed-phase fields, and run-health warnings.
+- **Of #758:** statistics and probes of the dispersed-phase fields, and
+  run-health warnings. Four-way coupling is the MP-PIC granular stress (#1463);
+  soft-sphere collisions (DEM), with a device neighbor search, are left for
+  when particle-scale contact matters.
 - **Of #760:** multicomponent liquids, internal conduction, real-fluid
   (supercritical) droplets, the species composition reconstructed to the
   droplet's position, wall films, and a ledger term for the droplets.

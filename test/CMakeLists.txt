@@ -97,6 +97,7 @@ set(MALLARD_TEST_SOURCES
     particle_trajectories_test.cpp
     particle_sort_test.cpp
     particles_breakup_test.cpp
+    particles_collisions_test.cpp
     particles_coupling_test.cpp
     particles_dense_test.cpp
     particles_volume_filter_test.cpp

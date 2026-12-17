@@ -1232,10 +1232,12 @@ void Solver::check_particles(CheckReport & r) {
                                                     : "; the neighbors raise the drag severalfold: choose a dense-suspension "
                                                       "drag (drag = \"tenneti\", \"gidaspow\" or "
                                                       "\"khalloufi_capecelatro\")";
+        const std::string collisions = particles->four_way()
+                                           ? "collisions matter there"
+                                           : "collisions matter there: set coupling = \"four-way\" in [particles]";
         r.warning(diagnostic_code::PARTICLE_VOLUME_FRACTION,
-                  logging::format("particle volume fraction up to %.3g, above %.3g: the suspension is not dilute, so "
-                                  "collisions (four-way coupling), which the model leaves out, matter there",
-                                  largest, particles::VOLUME_FRACTION_LIMIT) + volume + drag);
+                  logging::format("particle volume fraction up to %.3g, above %.3g: the suspension is not dilute, so ",
+                                  largest, particles::VOLUME_FRACTION_LIMIT) + collisions + volume + drag);
     }
 }
 

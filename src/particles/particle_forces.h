@@ -45,6 +45,26 @@ enum class Nusselt : uint8_t { RANZ_MARSHALL, GUNN };
  */
 inline constexpr rtype MAX_SOLID_FRACTION = 0.64_r;
 
+/** @brief The fraction of its cell's size the granular stress may move a particle by in a step (its limiter). */
+inline constexpr rtype GRANULAR_STEP = 0.25_r;
+
+/**
+ * @brief The granular stress of four-way coupling (MP-PIC; Harris & Crighton 1994, Snider 2001), a pressure of the
+ *        particles' volume fraction phi: tau = P_s phi^beta / max(phi_cp - phi, epsilon (1 - phi)). It grows without
+ *        bound toward close packing phi_cp, and the particles feel -grad(tau) / phi per volume.
+ */
+struct GranularStress {
+    rtype pressure = 100.0_r;     // P_s
+    rtype exponent = 3.0_r;       // beta
+    rtype close_packing = 0.64_r; // phi_cp
+    static constexpr rtype EPSILON = 1e-7_r;
+
+    KOKKOS_INLINE_FUNCTION rtype stress(const rtype phi) const {
+        const rtype f = Kokkos::fmax(phi, 0.0_r);
+        return pressure * Kokkos::pow(f, exponent) / Kokkos::fmax(close_packing - f, EPSILON * (1.0_r - f));
+    }
+};
+
 /**
  * @brief C_D Re / 24 of Singh et al. (AIAA J. 60(2), 2022, Appendix C), from
  *        continuum to free-molecular flow and from subsonic to hypersonic slip:
@@ -257,6 +277,8 @@ struct Solid {
     Drag drag = Drag::STOKES;
     Nusselt nusselt = Nusselt::RANZ_MARSHALL;
     rtype solid_fraction = 0.0;  // dense(): the particles' volume fraction phi around this one (set_gas_fraction())
+    bool four_way = false;
+    rtype granular[N_DIM] = {};  // four_way: the granular stress's force per particle volume, -grad(tau) / phi
     rtype gravity[N_DIM] = {};
     rtype gas_gravity[N_DIM] = {};  // of [source], in the fluid acceleration of the added mass
     bool pressure_gradient = false;
@@ -341,7 +363,8 @@ struct Solid {
     /**
      * @brief What a particle with block values y from its velocity on, and stage rates rate (of rates()),
      *        gives the gas per unit time: mass, momentum and total energy, out[0, N_CONSERVATIVE). The gas
-     *        receives the opposite of the particle's change less gravity's: -m (dv/dt - g) and -m (de/dt - g . v),
+     *        receives the opposite of the particle's change less gravity's and the granular stress's (granular):
+ *        -m (dv/dt - g) + V_p f_s and -m (de/dt - g . v) + V_p f_s . v,
      *        e = c_p T_p + |v|^2 / 2 (energy_state; without heat transfer only the kinetic part). In a rotating
      *        frame g includes the apparent acceleration of the particle at x (apparent()), whose Coriolis part
      *        does no work. Volume filtered, less the pressure gradient's force -V_p grad p (G the gas gradients)
@@ -364,8 +387,15 @@ struct Solid {
             gravity_work += y[i] * g[i];
         }
         out[N_DIM + 1] = -m * ((heated() ? rate[2 * N_DIM] : work) - gravity_work);
+        const rtype V_p = m / density;
+        // The granular stress acts among the particles (and the walls), not on the gas
+        if (four_way) {
+            FOR_I_DIM {
+                out[1 + i] += V_p * granular[i];
+                out[N_DIM + 1] += V_p * y[i] * granular[i];
+            }
+        }
         if (volume_filtered) {
-            const rtype V_p = m / density;
             FOR_I_DIM {
                 const rtype dp = G[(N_DIM + 1) * N_DIM + i];
                 out[1 + i] -= V_p * dp;
@@ -495,6 +525,7 @@ struct Solid {
             const rtype dp = reads_gradients() ? G[(N_DIM + 1) * N_DIM + i] : 0.0_r;
             force[i] = density * gravity[i] + (pressure_gradient ? -dp : -rho * gravity[i]) +
                        C_A * (rho * gas_gravity[i] - dp);
+            if (four_way) force[i] += granular[i];
         }
         if (lift) {
             // Saffman: F / V_p = 1.615 (6 / (pi d)) sqrt(rho mu / |w|) (u - v) x w

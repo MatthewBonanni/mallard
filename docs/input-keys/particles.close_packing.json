@@ -1,0 +1,13 @@
+{
+ "default": "0.64",
+ "description": "With `coupling = \"four-way\"`: the volume fraction where the granular stress diverges, between 0 and 1, default 0.64",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#particles",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/colliding_particles.toml"
+ ],
+ "type": "number"
+}

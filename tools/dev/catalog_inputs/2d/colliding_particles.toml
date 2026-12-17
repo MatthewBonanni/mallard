@@ -1,0 +1,47 @@
+# For the key catalog only (tools/dev/input_catalog.py): solid particles with collisions (four-way coupling)
+# and the granular stress of MP-PIC.
+
+[run]
+n_steps = 1
+
+[mesh]
+type = "cartesian"
+Nx = 8
+Ny = 8
+Lx = 1.0
+Ly = 1.0
+
+[initialize]
+p = 1.0
+T = 1.0
+u = [0.0, 0.0]
+
+[[periodic]]
+zones = ["left", "right"]
+
+[[periodic]]
+zones = ["bottom", "top"]
+
+[numerics]
+preset = "first_order"
+
+[physics]
+type = "navier_stokes"
+units = "nondimensional"
+mu = 0.01
+gamma = 1.4
+p_ref = 1.0
+T_ref = 1.0
+rho_ref = 1.0
+
+[particles]
+type = "solid"
+diameter = 0.01
+density = 1000.0
+coupling = "four-way"
+close_packing = 0.62
+granular_pressure = 10.0
+granular_exponent = 3.0
+deposition_width = 0.2
+weight = 100.0
+points = [[0.5, 0.5]]

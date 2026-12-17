@@ -1,0 +1,14 @@
+{
+ "default": "100.0",
+ "description": "With `coupling = \"four-way\"`: $P_s$ (Pa) of the granular stress `tau = P_s phi^beta / max(close_packing - phi, 1e-7 (1 - phi))`, default 100",
+ "dimension": "pressure (kg m^-1 s^-2)",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#particles",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/colliding_particles.toml"
+ ],
+ "type": "number"
+}

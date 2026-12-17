@@ -98,6 +98,7 @@ constexpr int MAX_BOUNCES = 8;
 const std::string SOLID_DOCS = "docs/guide/particles.md#solid-particles";
 const std::string COUPLING_DOCS = "docs/guide/particles.md#two-way-coupling";
 const std::string DISPERSION_DOCS = "docs/guide/particles.md#subgrid-dispersion";
+const std::string COLLISION_DOCS = "docs/guide/particles.md#collisions-four-way-coupling";
 
 /** @brief A vector of N_DIM components of [particles]. */
 std::vector<rtype> read_vector(const Input & table, const std::string & key, const Dimension & dimension) {
@@ -605,19 +606,51 @@ Particles::Start Particles::read_settings(const Input & input, region::Regions &
             start.T_given = true;
         }
     }
-    record_options("particles.coupling", {"one-way", "two-way"});
+    record_options("particles.coupling", {"one-way", "two-way", "four-way"});
     const std::string coupling = find_value_or<std::string>(table, "coupling", "one-way");
-    if (coupling != "one-way" && coupling != "two-way") {
-        throw not_accepted(table, "particles.coupling", coupling, {"one-way", "two-way"});
+    if (coupling != "one-way" && coupling != "two-way" && coupling != "four-way") {
+        throw not_accepted(table, "particles.coupling", coupling, {"one-way", "two-way", "four-way"});
     }
-    coupled = coupling == "two-way";
+    coupled = coupling != "one-way";
     if (coupled && !is_solid) {
         throw InputError(Diagnostic{.key = "particles.coupling",
                                     .line = line_of(table, "coupling"),
-                                    .message = "\"two-way\" is for solid particles; tracers are massless and do not act "
-                                               "on the gas",
+                                    .message = "\"" + coupling + "\" is for solid particles; tracers are massless and do "
+                                               "not act on the gas",
                                     .fix = "Set type = \"solid\", or remove coupling",
                                     .docs = COUPLING_DOCS});
+    }
+    if (coupling == "four-way") {
+        if (is_droplet) {
+            throw InputError(Diagnostic{.key = "particles.coupling",
+                                        .line = line_of(table, "coupling"),
+                                        .message = "\"four-way\" is for solid particles: the volume of evaporating "
+                                                   "droplets is not deposited yet",
+                                        .fix = "Set coupling = \"two-way\"",
+                                        .docs = COLLISION_DOCS});
+        }
+        solid.four_way = true;
+        granular.close_packing = find_real_or(table, "close_packing", dim::none, granular.close_packing);
+        if (!(granular.close_packing > 0.0_r && granular.close_packing < 1.0_r)) {
+            throw InputError(Diagnostic{.key = "particles.close_packing",
+                                        .line = line_of(table, "close_packing"),
+                                        .message = "must be between 0 and 1",
+                                        .docs = COLLISION_DOCS});
+        }
+        granular.pressure = find_real_or(table, "granular_pressure", dim::pressure, granular.pressure);
+        if (!(granular.pressure > 0.0_r) || !std::isfinite(granular.pressure)) {
+            throw InputError(Diagnostic{.key = "particles.granular_pressure",
+                                        .line = line_of(table, "granular_pressure"),
+                                        .message = "must be positive",
+                                        .docs = COLLISION_DOCS});
+        }
+        granular.exponent = find_real_or(table, "granular_exponent", dim::none, granular.exponent);
+        if (!(granular.exponent >= 1.0_r) || !std::isfinite(granular.exponent)) {
+            throw InputError(Diagnostic{.key = "particles.granular_exponent",
+                                        .line = line_of(table, "granular_exponent"),
+                                        .message = "must be at least 1",
+                                        .docs = COLLISION_DOCS});
+        }
     }
     if (is_solid) {
         // In 2D a parcel stands for particles per unit depth
@@ -1115,6 +1148,7 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
             gas_fractions = State("particle_gas_fraction", mesh->n_cells, 0);
             gated::fill(gas_fractions.flow, 1.0_r);
         }
+        if (four_way()) granular_forces = Kokkos::View<rtype *[N_DIM]>("particle_granular_forces", n_owned);
         if (filtered_gas) held_fractions = Kokkos::View<rtype *>("particle_held_gas_fraction", n_owned);
     }
     if (is_droplet) work = Kokkos::View<double **, Kokkos::LayoutRight>("particle_work", capacity, droplet.gas.n_species);
@@ -1290,6 +1324,8 @@ void Particles::velocity(const ParticleView & x_stage, const ParticleView & dxdt
     const auto sgs_delta = sgs_width;
     const StateView alpha = gas_fractions.flow;
     const bool dense = this->dense();
+    if (four_way()) granular_field(dt, dt_device);
+    const auto f_s = granular_forces;
     gated::parallel_for("particle_rhs", capacity, KOKKOS_LAMBDA(const uint32_t s) {
         rtype * rate = dxdt.data() + size_t(w) * s;
         if (ids(s) == EMPTY) {
@@ -1323,6 +1359,7 @@ void Particles::velocity(const ParticleView & x_stage, const ParticleView & dxdt
                 if (two) drop.exchange(values, values + N_DIM, rate, out);
             } else {
                 if (dense) sphere.set_gas_fraction(alpha(pc(s), 0));
+                if (sphere.four_way) FOR_I_DIM sphere.granular[i] = f_s(pc(s), i);
                 sphere.rates(Ws, G, values, values + N_DIM, step_dt, first_stage, start.data() + size_t(n_start) * s,
                              rate, history ? a.data() + size_t(n_aux) * s + n_quantity_aux : nullptr,
                              history ? time() : 0.0_r);
@@ -1423,6 +1460,51 @@ void Particles::deposit_gas_fraction(const ParticleView & x_stage, const std::fu
         alpha(c, 0) = 1.0_r - q(c, 0) / V(c);
     });
     exchange(gas_fractions);
+}
+
+void Particles::granular_field(const rtype dt, const rtype * dt_device) {
+    const particles::GranularStress stress = granular;
+    const rtype rho_p = solid.density;
+    const StateView alpha = gas_fractions.flow;
+    const auto out = granular_forces;
+    const auto face_offsets = mesh->offsets_faces_of_cell;
+    const auto cell_faces = mesh->faces_of_cell;
+    const auto cells_of_face = mesh->cells_of_face;
+    const auto normals = mesh->face_normals;
+    const PeriodicMaps periodic = mesh->periodic_maps();
+    const auto shift = mesh->face_shift;
+    const auto V = mesh->cell_measure;
+    gated::parallel_for("particle_granular_field", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
+        // Green-Gauss with the faces' harmonic mean stress, which vanishes beside a cell without particles, so that
+        // the faces' forces cancel in pairs among the particles; the cell's own on a boundary: a wall holds them up
+        rtype grad[N_DIM] = {};
+        for (uint32_t k = face_offsets(c); k < face_offsets(c + 1); k++) {
+            const uint32_t f = cell_faces(k);
+            const int32_t c0 = cells_of_face(f, 0), c1 = cells_of_face(f, 1);
+            const rtype tau0 = stress.stress(1.0_r - alpha(c0, 0));
+            const rtype tau1 = c1 >= 0 ? stress.stress(1.0_r - alpha(c1, 0)) : tau0;
+            const rtype tau = tau0 + tau1 > 0.0_r ? 2.0_r * tau0 * tau1 / (tau0 + tau1) : 0.0_r;
+            const bool own = c0 == static_cast<int32_t>(c);
+            rtype s[N_DIM];
+            FOR_I_DIM s[i] = tau * normals(f, i);
+            if (!own && periodic.rotated()) periodic.unrotate(shift(f), s);
+            FOR_I_DIM grad[i] += own ? s[i] : -s[i];
+        }
+        // Over phi, floored where the stress is negligible, so that a stray particle is not flung
+        const rtype phi = Kokkos::fmax(1.0_r - alpha(c, 0), 0.01_r);
+        FOR_I_DIM out(c, i) = -grad[i] / (V(c) * phi);
+        // The stress is explicit and stiff near close packing: within a step it moves a particle at most a
+        // fraction of its cell, as an implicit stress would stop it there
+        const rtype h = dt_device ? *dt_device : dt;
+        if (h > 0.0_r) {
+            const rtype size = N_DIM == 3 ? Kokkos::cbrt(V(c)) : Kokkos::sqrt(V(c));
+            const rtype limit = particles::GRANULAR_STEP * size * rho_p / (h * h);
+            rtype norm = 0.0_r;
+            FOR_I_DIM norm += out(c, i) * out(c, i);
+            norm = Kokkos::sqrt(norm);
+            if (norm > limit) FOR_I_DIM out(c, i) *= limit / norm;
+        }
+    });
 }
 
 void Particles::hold_gas_fraction(const ParticleView & x_end, const std::function<void(const State &)> & exchange) {
@@ -1605,7 +1687,7 @@ std::vector<std::string> Particles::field_names(const Input & input) {
     if (type != "solid" && type != "droplet") return {};
     std::vector<std::string> names = {"PARTICLE_VOLUME_FRACTION", "PARTICLE_NUMBER_DENSITY"};
     FOR_I_DIM names.push_back(std::string("PARTICLE_U_") + "XYZ"[i]);
-    if (find_value_or<std::string>(table, "coupling", "one-way") == "two-way") {
+    if (find_value_or<std::string>(table, "coupling", "one-way") != "one-way") {
         for (const auto & name : CONSERVATIVE_NAMES) names.push_back("PARTICLE_SOURCE_" + std::string(name));
         if (type == "droplet" && table.contains("liquid") && table.at("liquid").contains("species")) {
             names.push_back("PARTICLE_SOURCE_RHOY_" + find_value<std::string>(table.at("liquid"), "species"));
@@ -1651,7 +1733,9 @@ void Particles::fields(Kokkos::View<rtype *[N_CONSERVATIVE]> W, FaceReconstructi
     // What they give the gas at their present state, from the rates of a step of zero length (explicit)
     sample(W, reconstruction, gradient, gradients);
     const bool dense = this->dense();
-    if (dense) deposit_gas_fraction(xs, exchange);
+    if (dense || four_way()) deposit_gas_fraction(xs, exchange);
+    if (four_way()) granular_field(0.0_r, nullptr);
+    const auto f_s = granular_forces;
     const StateView alpha = gas_fractions.flow;
     const auto Wp = W_point;
     const auto pc = point_cell;
@@ -1686,6 +1770,7 @@ void Particles::fields(Kokkos::View<rtype *[N_CONSERVATIVE]> W, FaceReconstructi
             const bool started = history && a(s, history_at + particles::Solid::T_REF) > 0.0_r;
             if (started) for (uint32_t j = 0; j <= particles::Solid::T_REF; j++) h[j] = a(s, history_at + j);
             if (dense) sphere.set_gas_fraction(alpha(pc(s), 0));
+            if (sphere.four_way) FOR_I_DIM sphere.granular[i] = f_s(pc(s), i);
             sphere.rates(Ws, G, position, y, 0.0_r, true, start, rate, started ? h : nullptr,
                          started ? h[particles::Solid::T_LAST] : 0.0_r);
             sphere.exchange(position, y, rate, o, G);

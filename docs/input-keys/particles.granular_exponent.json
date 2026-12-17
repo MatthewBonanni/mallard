@@ -1,0 +1,13 @@
+{
+ "default": "3.0",
+ "description": "With `coupling = \"four-way\"`: beta of the granular stress, at least 1, default 3",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#particles",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/colliding_particles.toml"
+ ],
+ "type": "number"
+}
