@@ -24,6 +24,7 @@ SECTIONS = [
     ("Commands", "commands", "mallard.", ["info", "diff", "report", "pack", "command", "CommandError", "share"]),
     ("`mallard.post`", "post", "mallard.post.", ["extract", "derive", "average", "convergence", "signal"]),
     ("`mallard.validate`", "validate", "mallard.validate.", ["verdict", "run", "figures", "cases", "load", "compare", "CaseError"]),
+    ("Running cases", "_solver", "mallard.", ["Case", "Session", "Solver", "DeviceArray", "Error"]),
 ]
 
 
