@@ -36,11 +36,11 @@ interval = 10
 ```
 
 *Used in:*
+[`heated_cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-cylinder),
 [`pulsed_jet`](https://matthewbonanni.github.io/mallard/docs/examples/#pulsed-jet),
 [`source_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#source-regions),
 [`moving_heaters`](https://matthewbonanni.github.io/mallard/docs/examples/#moving-heaters),
-[`cad_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#cad-regions),
-[`hot_gas_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#hot-gas-regions)
+[`cad_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#cad-regions)
 and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 ```toml

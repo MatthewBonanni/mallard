@@ -762,11 +762,11 @@ T = 300.0                   # [K]; or an expression: "300 + 200 * x"
 ```
 
 *Used in:*
+[`conjugate_wall`](https://matthewbonanni.github.io/mallard/docs/examples/#conjugate-wall),
 [`channel_inlet`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-inlet),
 [`channel_inlet_data`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-inlet-data),
 [`poiseuille_pipe`](https://matthewbonanni.github.io/mallard/docs/examples/#poiseuille-pipe),
-[`taylor_couette_rotating`](https://matthewbonanni.github.io/mallard/docs/examples/#taylor-couette-rotating),
-[`channel_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-retau180)
+[`taylor_couette_rotating`](https://matthewbonanni.github.io/mallard/docs/examples/#taylor-couette-rotating)
 and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 **Imposes** the wall temperature `T` (required) and the wall velocity as
@@ -979,6 +979,7 @@ T = 300.0
 
 *Used in:*
 [`heated_duct`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-duct),
+[`cooled_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#cooled-channel),
 [`channel_inlet`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-inlet),
 [`channel_inlet_data`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-inlet-data),
 [`pulsed_jet`](https://matthewbonanni.github.io/mallard/docs/examples/#pulsed-jet).
@@ -1123,8 +1124,8 @@ p = 101325.0
 [`wedge`](https://matthewbonanni.github.io/mallard/docs/examples/#wedge),
 [`nozzle`](https://matthewbonanni.github.io/mallard/docs/examples/#nozzle),
 [`heated_duct`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-duct),
-[`average_outlet`](https://matthewbonanni.github.io/mallard/docs/examples/#average-outlet),
-[`forced_inlet`](https://matthewbonanni.github.io/mallard/docs/examples/#forced-inlet)
+[`cooled_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#cooled-channel),
+[`average_outlet`](https://matthewbonanni.github.io/mallard/docs/examples/#average-outlet)
 and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 **Imposes** the pressure `p` on subsonic faces (the incoming acoustic wave),
@@ -1230,9 +1231,9 @@ T = 1.0
 *Used in:*
 [`sphere_mach3`](https://matthewbonanni.github.io/mallard/docs/examples/#sphere-mach3),
 [`ellipsoid`](https://matthewbonanni.github.io/mallard/docs/examples/#ellipsoid),
+[`heated_cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-cylinder),
 [`sphere_axisymmetric`](https://matthewbonanni.github.io/mallard/docs/examples/#sphere-axisymmetric),
-[`pulsed_jet`](https://matthewbonanni.github.io/mallard/docs/examples/#pulsed-jet),
-[`cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#cylinder)
+[`pulsed_jet`](https://matthewbonanni.github.io/mallard/docs/examples/#pulsed-jet)
 and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 **Imposes** a characteristic free stream: the outgoing Riemann invariant

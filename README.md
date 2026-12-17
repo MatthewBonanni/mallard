@@ -43,6 +43,7 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 - [Finite-rate chemistry](https://matthewbonanni.github.io/mallard/docs/guide/thermochemistry/#finite-rate-chemistry): stiff Rosenbrock or BDF integration in every cell, with Strang or SIMPLER splitting
 - [Tabulated chemistry](https://matthewbonanni.github.io/mallard/docs/guide/flamelet/): flamelet/progress-variable (FPV) tables, with LES and thickened flames
 - Detailed transport, Soret diffusion, and optically thin radiation
+- [Conjugate heat transfer](https://matthewbonanni.github.io/mallard/docs/guide/conjugate_heat_transfer/): solid zones of the mesh conduct heat, with temperature-dependent conductivity and heat sources, coupled to the flow so that the energy the gas loses is the heat the solids gain
 - [Rotating reference frames](https://matthewbonanni.github.io/mallard/docs/guide/sources/#rotating-frame): Coriolis and centrifugal forces, for rotor and swirler sectors without mesh motion
 - Sources and sponges as expressions over [regions](https://matthewbonanni.github.io/mallard/docs/guide/geometry/#regions): moving, periodic, solution-defined, or from STL and OBJ solids
 

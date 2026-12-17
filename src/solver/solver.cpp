@@ -288,7 +288,8 @@ void Solver::setup_from_input() {
     run_health.setup_phases.clear();
 
     logging::section("Setup");
-    SetupStages stages(setup_cache, *this);
+    // The solids are not among the stages a setup cache keeps
+    SetupStages stages(SolidSetup::present(input) ? nullptr : setup_cache, *this);
     const bool was_read = mesh_read;
     mesh_read = false;
     bool resumed = false;
@@ -338,6 +339,11 @@ void Solver::setup_from_input() {
         used_regions = std::make_unique<region::Regions>(input, *mesh);
         // Output of states read from files takes no steps
         if (!state_reader) init_particles(*used_regions);
+        if (conjugate) {
+            conjugate->pair(*mesh, is_distributed());
+            if (time_integrator) conjugate->set_stage_weights(ConservationLedger::stage_weights(*time_integrator));
+            for (const auto & setting : conjugate->settings()) mesh_setup.settings.push_back(setting);
+        }
         if (!geometry_only) {
             init_les();
             if (particles && particles->disperses()) particles->set_subgrid(les_coefficients, les_width);
@@ -443,6 +449,11 @@ void Solver::read_mesh_keys() {
     curved::read_shapes(input);
     curved::enabled(input);
     axisymmetric = find_value_or<bool>(input, "physics", "axisymmetric", false);
+    solid_setup.reset();
+    if (SolidSetup::present(input)) {
+        solid_setup = SolidSetup::from_input(input);
+        add_solid_interface_entry();
+    }
 }
 
 void Solver::record_mesh_provenance() {

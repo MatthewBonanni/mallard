@@ -132,12 +132,15 @@ if(Mallard_DIM EQUAL 2)
     periodic_test.cpp
     preset_validation_test.cpp
     positivity_test.cpp
+    solid_conduction_test.cpp
+    conjugate_test.cpp
     )
 else()
     list(APPEND MALLARD_TEST_SOURCES
     physics3d_test.cpp
     mesh3d_test.cpp
     curved3d_test.cpp
+    conjugate3d_test.cpp
     teno3d_test.cpp
     riemann3d_test.cpp
     boundary3d_test.cpp

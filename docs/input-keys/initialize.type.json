@@ -100,6 +100,7 @@
   "examples/wedge/input.toml",
   "tools/dev/catalog_inputs/2d/check.toml",
   "tools/dev/catalog_inputs/2d/compressed_output.toml",
+  "tools/dev/catalog_inputs/2d/conjugate.toml",
   "tools/dev/catalog_inputs/2d/high_order_view.toml",
   "tools/dev/catalog_inputs/2d/profile_files.toml",
   "tools/dev/catalog_inputs/2d/steady.toml",

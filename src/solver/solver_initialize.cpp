@@ -188,7 +188,7 @@ void Solver::init_solution_restart() {
 
 void Solver::init_solution_remap() {
     remap::Report report;
-    const RestartData restart = remap::remap_restart(input, *mesh, mesh->axisymmetric, report);
+    const RestartData restart = remap::remap_restart(input, *mesh, mesh->axisymmetric, report, conjugate.get());
     const std::string file = find_value<std::string>(input, "initialize", "file");
     apply_restart(restart, file, false);
     initial_state = "remap of " + file + " (step " + std::to_string(step) + ", t = " + logging::real(double(t)) +
@@ -261,6 +261,10 @@ void Solver::apply_restart(const RestartData & restart, const std::string & file
     probes.restore_spectra(restart, file, statistics.resets());
     if (resume_output && !statistics.resets()) convergence.restore(restart, file, averages_start());
     if (step_controller.enabled()) step_controller.restore(restart.attributes);
+    if (conjugate) {
+        conjugate->restore(restart.array("solid_temperature"), restart.array("solid_temperature_old"),
+                           restart.array("solid_temperature_gradient"), restart.array("solid_step"));
+    }
     restore_characteristic_state(restart);
     if (!resume_output) return;
     // A rewind sets aside the files of the steps it repeats, before any writer continues

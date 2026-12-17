@@ -1,0 +1,12 @@
+{
+ "default": "1e-10",
+ "description": "Conjugate gradients stop when the residual is this fraction of the right-hand side's norm. Default 1e-10",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#solid",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/conjugate.toml"
+ ],
+ "type": "number"
+}
