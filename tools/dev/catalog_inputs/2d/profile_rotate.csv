@@ -1,0 +1,4 @@
+# mallard-profile {"coordinates": ["y"], "units": {"y": "m", "U_X": "m/s", "U_Y": "m/s"}, "source": "a linear profile along y, for the key catalog", "transforms": []}
+y,U_X,U_Y
+0,0,0
+1,0,-10

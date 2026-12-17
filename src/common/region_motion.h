@@ -111,6 +111,13 @@ class CrossedLevels {
 };
 
 /**
+ * @brief The levels of values - value in every owned cell, fitted as SolutionLevels fits a condition's (no
+ *        gradient along a direction no neighbor is offset in): for an isosurface of a field read from files,
+ *        values given in every local cell (owned and halo).
+ */
+Levels field_levels(const Mesh & mesh, const std::vector<double> & values, double value);
+
+/**
  * @brief The quadrature points of a surface cut from conditions alone
  *        (cuts_on_device) in the first count() of a CrossedLevels' cells, on
  *        the device: those elements(mesh, region, levels) gives in these

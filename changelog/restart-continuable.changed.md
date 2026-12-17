@@ -1,0 +1,1 @@
+- `mallard info` (and the session's `file.info`) reports a restart file of a format version newer than the build reads as not continuable, with the version as the reason, instead of failing to read it.

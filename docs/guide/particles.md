@@ -378,8 +378,11 @@ through shear, `forces` adds the forces of
 | `"basset_history"` | the history force of [Boussinesq (1885)](../references.md#boussinesq-1885) and [Basset (1888)](../references.md#basset-1888), `(9 / d) sqrt(rho mu / pi)` times the integral of `dw(s) / sqrt(t - s)` over the path, `w = u - v` the slip | the slip changes in less than `tau`: impulsive starts, shocks, `rho / rho_p` not small; a few percent of the drag for heavy particles in gas | expensive: 29 history vectors per particle, kept and summed every stage; order 3/2 in the step |
 | `"thermophoresis"` | the force of [Talbot et al. (1980)](../references.md#talbot-1980) down the temperature gradient, from the particle's thermal `conductivity` | particles below a few µm cross strong temperature gradients: soot and dust near cooled or heated walls, where it can outweigh settling | | cheap: the cell's pressure and density gradients, already computed for the gas state at the particle, and a few operations |
 
-The gradients come from the cell's least-squares gradient. `mallard list keys
-particles` shows each entry's cost, and the key catalog says why.
+The gradients are those of the polynomial the particle reads its gas from, at
+its position: one order below the reconstruction (order `k - 1` with TENO of
+order `k`), and first order in troubled cells and with `FO` and `MUSCL`, whose
+linear fit has a gradient constant over the cell.
+`mallard list keys particles` shows each entry's cost, and the key catalog says why.
 
 **The history force.** When the slip changes, the drag lags behind it while
 the shed vorticity diffuses away: `"basset_history"` adds that memory, a
@@ -1296,7 +1299,11 @@ Where:
 - `region` a boundary zone (or several, `{type = "zones", ...}`): uniformly
   over the zone's faces, by area, with the velocity along the inward normal
   unless `direction` is given; `weighting = "mass_flux"` weighs the faces by
-  the gas's mass flux into the domain instead (below);
+  the gas's mass flux into the domain instead (below). On straight faces the
+  normal is the face's; on [curved boundaries](meshes.md#curved-boundaries)
+  (`[[mesh.curved]]` or high-order mesh elements) particles enter on the
+  curve or surface itself, uniformly in its true area, along its normal where
+  each enters, so a circle sends a uniform radial fan however coarse its faces;
 - `region` a filled region of shapes (a sphere, a box, their booleans) or of
   the mesh (`"domain"`, a cell zone), inline or by name: uniformly in its
   volume.
@@ -1389,13 +1396,14 @@ holds 5873 parcels (24.60 µg per meter of depth) against 5873.3 for the
 integral of `mass_flow` over the mass of a parcel; at every step the count is
 below the integral by the fraction of a parcel carried over, less than one.*
 
-![Where injectors put particles: along the inward normal of a boundary zone, uniformly in a filled region, and from points with and without a cone](../images/guide/particle_injection_sites-light.svg#gh-light-mode-only)
-![Where injectors put particles: along the inward normal of a boundary zone, uniformly in a filled region, and from points with and without a cone](../images/guide/particle_injection_sites-dark.svg#gh-dark-mode-only)
+![Where injectors put particles: along the normal of a curved boundary zone, uniformly in a filled region, and from points with and without a cone](../images/guide/particle_injection_sites-light.svg#gh-light-mode-only)
+![Where injectors put particles: along the normal of a curved boundary zone, uniformly in a filled region, and from points with and without a cone](../images/guide/particle_injection_sites-dark.svg#gh-dark-mode-only)
 
 *Each panel a Mallard run of solid particles of 100 µm into air at rest.
-Left: `region = "inner"`, the inner circle of an annulus, with `speed = 5.0`
-and no `direction`: particles enter uniformly along the circle and move along
-its inward normal (arrows), radially out, after 6 ms. Middle: a filled region,
+Left: `region = "inner"`, the inner circle of an annulus of 48 cells around,
+curved (`[[mesh.curved]]` with `type = "circle"`), with `speed = 5.0` and no
+`direction`: particles enter uniformly along the circle and move along its
+normal where each enters (arrows), a uniform radial fan, after 6 ms. Middle: a filled region,
 the union of a disk and a tilted rectangle, with `velocity = [0.0, 0.0]`:
 particles fill it uniformly in area, whatever cells (gray) it cuts. Right: two
 `point` injectors with `speed = 10.0` along x, after 5 ms: `cone_angle = 15`
@@ -1901,6 +1909,7 @@ flow's orders:
 |---|---|---|
 | Gas at the particle, TENO of order `k` | `k` | 2.95 to 5.23 for TENO3 to TENO5 on quadrilaterals, triangles, hexahedra and tetrahedra |
 | Gas at the particle, `FO` and `MUSCL` | 2 | 1.96 to 3.07 (the linear least-squares fit) |
+| Pressure-gradient, added-mass and lift forces, TENO of order `k` | `k - 1` (their gradients) | 1.89 to 1.99 (TENO3) and 2.66 to 3.10 (TENO4), pressure gradient and lift, on quadrilaterals, triangles, hexahedra and tetrahedra; 0.63 to 1.16 with the cell's least-squares gradient of earlier versions |
 | Pathlines in space | the flow's: 1 (`FO`), 2 (`MUSCL`), `k` (TENO) | 0.92 to 0.94 (`FO`), 2.28 to 3.19 (`MUSCL`), 2.94 to 5.09 (TENO3 to TENO5) |
 | Trajectories in time | the integrator's: 1 (`FE`), 3 (`SSPRK3`, `RDPK3Sp35`), 4 (`RK4`, `SSPRK54`, `CK45`) | 1.02 to 1.05, 2.97 to 3.14 and 3.96 to 4.22: tracers, drag relaxation, settling and Schiller-Naumann response, also at `dt = tau / 2` |
 | Stiff particles (`tau < dt`), exponential | 3, exact for a gas velocity and force linear over the step | 2.90 (position) and 2.79 (velocity), RK4 at `dt / tau` = 12.5 to 3.1 |
@@ -1971,8 +1980,10 @@ resolve $\eta$ at them ($256^3$ at $Re_\lambda = 100$).
   stage and a walk of a cell or two per step, independent of the other
   particles. Kernels run over every slot, so a `capacity` far above the number
   of particles costs memory and time.
-- **Linear fits.** With `FO`, `MUSCL` or troubled TENO cells, the cells
-  holding particles (only those) compute a least-squares gradient each stage.
+- **Linear fits.** With `FO`, `MUSCL` or troubled TENO cells, the particles
+  read the stage's least-squares gradients, which viscous runs compute anyway;
+  in inviscid runs the cells holding particles (only those) compute one each
+  stage.
 - **Sorting.** At the start and every `sort_interval` steps (default 10) each rank moves its
   particles into its first slots, ordered by the cell holding them, and so
   along the mesh's [cell numbering](performance.md#cell-numbering): neighboring

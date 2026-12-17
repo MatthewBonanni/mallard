@@ -305,7 +305,10 @@ constexpr Option EXTRACT_OPTIONS[] = {
      "Extract a region as a [[probes]] entry of --fields with this region: the name of a region of the input's "
      "[regions] or of the mesh (domain, a boundary or cell zone), or an inline TOML table, a region "
      "('{type = \"rectangle\", center = [0.5, 0.5], size = [0.4, 0.2]}') or a probe type ('{type = \"line\", "
-     "start = [0, 0], end = [1, 0], n_points = 50}'). Default: none."},
+     "start = [0, 0], end = [1, 0], n_points = 50}'). A boundary zone of the input's [[boundaries]] is a boundary "
+     "probe (boundary = ZONE): one sample per face, its face values as the run's boundary probes write them, with "
+     "x, y(, z), s (2D), the normal and AREA, and the face quantities (CP, CF, Y_PLUS, TAU_W, Q_W, ...). Default: "
+     "none."},
     {"--name", "", "NAME",
      "The name of the --region probe and of --snapshot: probe_NAME.csv, probe_NAME_reductions.csv, "
      "NAME.vtkhdf. Default: extract."},
@@ -313,13 +316,19 @@ constexpr Option EXTRACT_OPTIONS[] = {
      "The fields of --region and --snapshot, separated by commas, as [[probes]] and [[write_data]] take "
      "them (RHO,U,P,T,MASS_FLUX). Default: RHO,U,P,T."},
     {"--reductions", "", "LIST",
-     "The reductions of --region, separated by commas: integral, mean, favre, rms, min, max. Default: integral, "
-     "mean, min and max of a region; none of a probe type."},
+     "The reductions of --region, separated by commas: integral, mean, favre, rms, min, max, and of a boundary "
+     "zone moment. Default: integral, mean, min and max of a region; none of a probe type."},
     {"--sampling", "", "cell|point",
      "Whether --region samples cell averages or the reconstruction's point values. Default: cell."},
     {"--snapshot", "", "vtkhdf|vtu",
      "Also write a snapshot of --fields (of --region, if given) at each step extracted, as [[write_data]] "
      "writes it: OUTPUT/NAME.vtkhdf, or .vtu files with a .pvd index. Default: none."},
+    {"--triangles", "", "N",
+     "Decimate the --snapshot vtu of a surface --region to at most N triangles, for viewing over slow links: "
+     "OUTPUT/NAME_<step>.vtp and NAME.pvd. The points kept are points of the snapshot, with their exact "
+     "values; each triangle's cell values are the AREA-weighted means of the faces it stands for, its AREA "
+     "their sum, so integrals over it are those of the snapshot (docs/guide/output.md#decimated-surfaces). "
+     "Default: none, every face."},
     {"--high-order", "", "on|off",
      "With a TENO input, also write NAME_high_order: the reconstruction's polynomials at the nodes of VTK "
      "Lagrange cells, as [[write_data]] high_order does (docs/guide/output.md#high-order-view); the whole mesh "
@@ -337,7 +346,8 @@ constexpr Option EXTRACT_OPTIONS[] = {
     {"--latest", "", "", "Extract only the last snapshot selected."},
     {"--output", "-o", "DIR",
      "The directory the files go to, under the names the input gives them (a probe's file and "
-     "reductions_file). Default: extract."},
+     "reductions_file); -: the one snapshot of a surface --snapshot vtu --region, as VTP, to standard output "
+     "and no file (ssh host mallard post extract ... -o - > wall.vtp). Default: extract."},
     {"--format", "", "text|json",
      "text: sections and tables, with the units of every quantity; json: the same as one JSON object, for "
      "scripts. Default: text."},
@@ -366,6 +376,12 @@ constexpr Option DERIVE_OPTIONS[] = {
      "The format of the snapshots: OUTPUT/NAME.vtkhdf, the series of a file per snapshot, or .vtu files with a "
      ".pvd index. Default: vtkhdf, or vtu in builds without HDF5."},
     {"--name", "", "NAME", "The name of the snapshots: NAME.vtkhdf. Default: derived."},
+    {"--triangles", "", "N",
+     "Decimate the --snapshot vtu of a surface --region to at most N triangles, for viewing over slow links: "
+     "OUTPUT/NAME_<step>.vtp and NAME.pvd. The points kept are points of the snapshot, with their exact "
+     "values; each triangle's cell values are the AREA-weighted means of the faces it stands for, its AREA "
+     "their sum, so integrals over it are those of the snapshot (docs/guide/output.md#decimated-surfaces). "
+     "Default: none, every face."},
     {"--high-order", "", "on|off",
      "With a TENO input, also write NAME_high_order: the reconstruction's polynomials at the nodes of VTK "
      "Lagrange cells, as [[write_data]] high_order does (docs/guide/output.md#high-order-view); the whole mesh "
@@ -467,6 +483,11 @@ constexpr Option FLAME_OPTIONS[] = {
     {"--reference-speed", "", "S_L",
      "A laminar flame speed to compare with, in m/s (Cantera's): the report gives the errors of the "
      "consumption and displacement speeds. Default: none."},
+    {"--surface", "", "",
+     "Also the flame surface, the isotherm of X_F cut watertight from the cells' linear temperature averaged at "
+     "the mesh nodes: its area A_F (2D: "
+     "length; axisymmetric: per radian), its projection A_P along --direction, the wrinkling A_F / A_P and the "
+     "consumption speed per unit area S_C A_P / A_F."},
     {"--rtol", "", "R",
      "Cells share a row of the profile where their centers agree to R times the mesh's extent along "
      "--direction. Default: 1e-6."},
@@ -658,14 +679,19 @@ constexpr std::string_view INPUT_ARGUMENT[] = {"INPUT"};
 constexpr std::string_view CAMPAIGN_ARGUMENT[] = {"campaign.toml"};
 
 constexpr Option CAMPAIGN_FORMAT = {"--format", "", "text|json",
-                                   "text: a table; json: one JSON object, for scripts. Default: text."};
+                                   "text: a table; json: one JSON object, for scripts, and an error as one too (its "
+                                   "file, table, key and line). Default: text."};
 constexpr Option CAMPAIGN_FORCE = {"--force", "", "",
                                   "Start afresh the points that already ran whose input the campaign changed (their "
                                   "directories are moved aside)."};
 constexpr Option CAMPAIGN_ONLY = {"--only", "", "PATTERN",
                                  "Only the points whose names match this shell pattern; repeat for several."};
 
-constexpr Option CAMPAIGN_PLAN_OPTIONS[] = {CAMPAIGN_FORCE, CAMPAIGN_FORMAT};
+constexpr Option CAMPAIGN_PLAN_OPTIONS[] = {
+    CAMPAIGN_FORCE,
+    {"--dry-run", "", "", "List the points, their solver keys and t_stop without writing anything."},
+    CAMPAIGN_FORMAT,
+};
 constexpr Option CAMPAIGN_RUN_OPTIONS[] = {
     CAMPAIGN_FORCE,
     CAMPAIGN_ONLY,
@@ -674,7 +700,10 @@ constexpr Option CAMPAIGN_RUN_OPTIONS[] = {
     {"--no-wait", "", "",
      "Return once the points that can start have started (submitted, with a scheduler); mallard campaign status "
      "follows them, and run again starts the rest."},
-    CAMPAIGN_FORMAT,
+    {"--format", "", "text|json|jsonl",
+     "text: progress lines on stderr and a table; json: one JSON object, for scripts; jsonl: one JSON event per "
+     "line on stdout as it happens (a point started, its progress, finished or failed), the last the status; "
+     "errors as in json. Default: text."},
 };
 constexpr Option CAMPAIGN_STATUS_OPTIONS[] = {CAMPAIGN_ONLY, CAMPAIGN_FORMAT};
 constexpr Option CAMPAIGN_RESULTS_OPTIONS[] = {
@@ -683,6 +712,7 @@ constexpr Option CAMPAIGN_RESULTS_OPTIONS[] = {
      "The table: .csv, or .parquet with pyarrow. Default: NAME.results.csv next to the campaign file NAME.toml."},
     CAMPAIGN_FORMAT,
 };
+constexpr Option CAMPAIGN_KEYS_OPTIONS[] = {CAMPAIGN_FORMAT};
 constexpr Option CAMPAIGN_CONVERGENCE_OPTIONS[] = {
     {"--axis", "", "NAME", "The refinement axis. Default: the campaign's only mesh or time axis."},
     {"--order", "", "P",
@@ -910,18 +940,19 @@ constexpr Command COMMANDS[] = {
         .name = "campaign plan",
         .group = "Run",
         .summary = "Write the case directory of every point of a campaign (sweep, sample or refinement study)",
-        .synopsis = "mallard campaign plan campaign.toml [--force] [--format text|json]",
+        .synopsis = "mallard campaign plan campaign.toml [--force] [--dry-run] [--format text|json]",
         .description =
             "Reads the campaign file: a base case, the axes it varies and how they are combined or sampled. "
             "Writes one case directory per point, its input.toml the base with the point's settings, and lists "
             "the points, running nothing. A point that already ran keeps its directory; one whose input the "
-            "campaign changed is an error until --force moves it aside.\n"
+            "campaign changed is an error until --force moves it aside. --dry-run lists the points, their solver "
+            "keys and t_stop and writes nothing.\n"
             "\n"
             "Runs the campaign driver, python -m mallard.campaign, with the Python package this install has (share/mallard/tools) and this mallard for the runs. It needs Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The campaign file is described in docs/guide/campaigns.md.",
         .options = CAMPAIGN_PLAN_OPTIONS,
         .arguments = CAMPAIGN_ARGUMENT,
         .examples = "$ mallard campaign plan sweep.toml\n"
-                    "$ mallard campaign plan sweep.toml --format json",
+                    "$ mallard campaign plan sweep.toml --dry-run --format json",
         .exit_status = "0  planned\n"
                        "1  an error in the campaign file, or Python cannot be run\n"
                        "2  usage error",
@@ -933,7 +964,7 @@ constexpr Command COMMANDS[] = {
         .group = "Run",
         .summary = "Run the points of a campaign that are not done, with retries; running it again resumes",
         .synopsis = "mallard campaign run campaign.toml [--only PATTERN] [--retry] [--concurrency N] [--no-wait]\n"
-                    "                    [--force] [--format text|json]",
+                    "                    [--force] [--format text|json|jsonl]",
         .description =
             "Plans the campaign and runs every point that is not done, at most [run] concurrency at a time, on "
             "this machine or through Slurm, PBS or Kubernetes ([run] launcher). A failed point is retried from "
@@ -946,7 +977,8 @@ constexpr Command COMMANDS[] = {
         .arguments = CAMPAIGN_ARGUMENT,
         .examples = "$ mallard campaign run sweep.toml\n"
                     "$ mallard campaign run sweep.toml --only 'Re-1*' --concurrency 4\n"
-                    "$ mallard campaign run sweep.toml --no-wait",
+                    "$ mallard campaign run sweep.toml --no-wait\n"
+                    "$ mallard campaign run sweep.toml --format jsonl",
         .exit_status = "0  every point is done (with --no-wait: none failed)\n"
                        "1  a point failed, an error in the campaign file, or Python cannot be run\n"
                        "2  usage error",
@@ -959,8 +991,9 @@ constexpr Command COMMANDS[] = {
         .summary = "The state of every point of a campaign: done, running, failed, waiting or pending",
         .synopsis = "mallard campaign status campaign.toml [--only PATTERN] [--format text|json]",
         .description =
-            "Lists each point with its state, attempts, simulated time, wall time and outcome, from the point "
-            "directories and the run records in them, without starting anything.\n"
+            "Lists each point with its axis values, state, attempts, simulated time (and the t_stop it runs to), "
+            "wall time and outcome, from the point directories and the run records in them, without starting "
+            "anything.\n"
             "\n"
             "Runs the campaign driver, python -m mallard.campaign, with the Python package this install has (share/mallard/tools) and this mallard for the runs. It needs Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The campaign file is described in docs/guide/campaigns.md.",
         .options = CAMPAIGN_STATUS_OPTIONS,
@@ -1014,6 +1047,28 @@ constexpr Command COMMANDS[] = {
                        "2  usage error",
         .dim = Case::front_end,
         .run = campaign_convergence_main,
+    },
+    {
+        .name = "campaign keys",
+        .group = "Run",
+        .summary = "Every key of a campaign file: its type, default, accepted values and where it applies",
+        .synopsis = "mallard campaign keys [--format text|json]",
+        .description =
+            "Lists the tables and keys of a campaign file, for an editor or a form: each key's type, default (or "
+            "what leaving it out means), accepted values, whether it is required, and when it applies (the "
+            "launchers a [run] key is for, the design or the other key it goes with). The campaign driver reads "
+            "the keys from the same declaration, so the list is what it accepts.\n"
+            "\n"
+            "Runs the campaign driver, python -m mallard.campaign, with the Python package this install has (share/mallard/tools). It needs Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The campaign file is described in docs/guide/campaigns.md.",
+        .options = CAMPAIGN_KEYS_OPTIONS,
+        .arguments = {},
+        .examples = "$ mallard campaign keys\n"
+                    "$ mallard campaign keys --format json",
+        .exit_status = "0  listed\n"
+                       "1  Python cannot be run\n"
+                       "2  usage error",
+        .dim = Case::front_end,
+        .run = campaign_keys_main,
     },
     {
         .name = "new",
@@ -1166,8 +1221,8 @@ constexpr Command COMMANDS[] = {
             "or integrals, or a mesh file (Gmsh or Fluent .msh, .cas, .cgns, an OpenFOAM case, a Mallard HDF5 "
             "mesh). Output files are read by any build, of any dimension and precision; a mesh file by the solver "
             "of its dimension, which also reports its quality as mallard check does. For a restart file it says "
-            "whether this build continues from it, and if not why (precision, dimension, flow variables, "
-            "compression without zlib): continuable and incompatibilities in --format json (mallard-file-info).\n"
+            "whether this build continues from it, and if not why (a newer format version, precision, dimension, "
+            "flow variables, compression without zlib): continuable and incompatibilities in --format json (mallard-file-info).\n"
             "\n"
             "RUN_DIR is a directory a run wrote to: its start from mallard.jsonl and, from the same records as its "
             "report.html, its outcome, health (lowest values, repairs, conservation), cost and warnings, each with "
@@ -1186,9 +1241,9 @@ constexpr Command COMMANDS[] = {
                     "$ mallard info runs/cylinder\n"
                     "$ mallard info runs/cylinder --html            # rebuild runs/cylinder/report.html",
         .exit_status = "0  the file was read\n"
-                       "1  a file cannot be read (missing, not Mallard's, newer, its write unfinished), a run "
-                       "directory's file differs from its output record, --input finds no run block, or --html no "
-                       "mallard.jsonl\n"
+                       "1  a file cannot be read (missing, not Mallard's, newer but for a restart file, its write "
+                       "unfinished), a run directory's file differs from its output record, --input finds no run "
+                       "block, or --html no mallard.jsonl\n"
                        "2  usage error",
         .dim = Case::file,
         .run = info_main,
@@ -1526,7 +1581,8 @@ constexpr Command COMMANDS[] = {
         .summary = "Probes, region integrals and snapshots of existing output, as the run would have written them",
         .synopsis = "mallard post extract FILE... [-i input.toml] [--probe NAMES] [-o DIR]\n"
                     "mallard post extract FILE... --region REGION [--fields LIST] [--reductions LIST]\n"
-                    "mallard post extract FILE... --snapshot vtkhdf|vtu [--fields LIST] [--region REGION]",
+                    "mallard post extract FILE... --snapshot vtkhdf|vtu [--fields LIST] [--region REGION]\n"
+                    "mallard post extract FILE... --snapshot vtu --region SURFACE [--triangles N] [-o DIR|-]",
         .description =
             "Sets up the case of a restart file, snapshot or series and writes probes of its stored state, without "
             "rerunning: the input's [[probes]] (points, curves, cut planes, surfaces with their fluxes, region "
@@ -1544,7 +1600,10 @@ constexpr Command COMMANDS[] = {
             "\n"
             "Files go to the output directory under the names the input gives them, so a run's files are never "
             "overwritten. The report lists each file with its times and fields, and every reduction of the last "
-            "snapshot with its units. Under mpirun -n N the probes are evaluated on N ranks.",
+            "snapshot with its units. Under mpirun -n N the probes are evaluated on N ranks.\n"
+            "\n"
+            "For viewing far from the data, --triangles decimates a surface or slice to a triangle budget, and "
+            "-o - writes it to standard output instead of a file, to stream over ssh.",
         .options = EXTRACT_OPTIONS,
         .arguments = FILES_ARGUMENTS,
         .examples = "$ mallard post extract solut/flow.vtkhdf      # every [[probes]] of the run\n"
@@ -1552,7 +1611,9 @@ constexpr Command COMMANDS[] = {
                     "$ mallard post extract solut/flow.vtkhdf --latest --region domain --fields RHO,RHOE\n"
                     "$ mallard post extract solut/flow.xmf --times 0.1:0.5 --fields MASS_FLUX --reductions integral \\\n"
                     "      --region '{type = \"cut_plane\", point = [0.5, 0, 0], normal = [1, 0, 0]}'\n"
-                    "$ mallard post extract solut/flow.vtkhdf --latest --snapshot vtkhdf --fields P,T",
+                    "$ mallard post extract solut/flow.vtkhdf --latest --snapshot vtkhdf --fields P,T\n"
+                    "$ ssh hpc mallard post extract run/solut/flow.vtkhdf --latest --snapshot vtu --region wall \\\n"
+                    "      --fields P,T --triangles 200000 -o - > wall.vtp",
         .exit_status = "0  every snapshot was extracted\n"
                        "1  a file cannot be read, the case cannot be set up, or the file is not of its mesh\n"
                        "2  usage error",
@@ -1646,7 +1707,7 @@ constexpr Command COMMANDS[] = {
         .summary = "Position, thermal thickness, consumption and displacement speed of a premixed flame in saved "
                    "snapshots",
         .synopsis = "mallard post flame FILE... [--direction x|y|z] [--species NAME] [--burnt-temperature T] "
-                    "[--reference-speed S_L] [-o DIR]",
+                    "[--reference-speed S_L] [--surface] [-o DIR]",
         .description =
             "Sets up the case of a series of restart files or snapshots of a premixed flame, planar on average, and "
             "measures the flame in each: its profile along --direction (each row the mean over the other "
@@ -1655,7 +1716,8 @@ constexpr Command COMMANDS[] = {
             "T_b (the peak, or --burnt-temperature); its thermal thickness DELTA_T = (T_b - T_u) / max |dT/dx|, "
             "and max |dT/dx| itself; its consumption speed S_C = -int omega_k "
             "dx / (rho_u (Y_k,u - Y_k,b)) of the deficient reactant k, which in a steady flame is the flame speed, "
-            "in any frame; and its displacement speed S_D, the speed of X_F relative to the fresh gas.\n"
+            "in any frame; and its displacement speed S_D, the speed of X_F relative to the fresh gas. With "
+            "--surface, also the area of the flame surface, the isotherm of X_F, and its wrinkling.\n"
             "\n"
             "The production rates are the run's own: the OMEGA_* fields of snapshots that hold them with T, RHO, "
             "the velocity and Y_* (read on the mesh alone), else computed from each stored state by the case's "
@@ -1671,6 +1733,7 @@ constexpr Command COMMANDS[] = {
         .arguments = FILES_ARGUMENTS,
         .examples = "$ mallard post flame solut/flame.vtkhdf\n"
                     "$ mallard post flame solut/flame.vtkhdf --reference-speed 2.33237\n"
+                    "$ mallard post flame solut/flame.vtkhdf --surface\n"
                     "$ mallard post flame solut/restart_*.restart --species O2 --times 2e-4:6e-4\n"
                     "$ mallard post flame solut/flame.vtkhdf --format json | jq .summary",
         .exit_status = "0  the flame was measured in every snapshot\n"

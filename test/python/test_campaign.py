@@ -111,7 +111,7 @@ def test_links_replace_the_files_mallard_lists(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("text, message", [
-    ('base = "input.toml"\n[[axis]]\nname = "a"\nvalues = [1]\nvalue = 3\n', "unknown key axis[0].value"),
+    ('base = "input.toml"\n[[axis]]\nname = "a"\nvalues = [1]\nvalue = 3\n', "axis[0].value: unknown key"),
     ('base = "input.toml"\n[[axis]]\nname = "a"\nrange = [1, 2]\n', "a range needs n"),
     ('base = "input.toml"\n[[axis]]\nname = "a"\nvalues = [1, 1]\n', "has a value twice"),
     ('base = "input.toml"\n[design]\ntype = "sobol"\nn = 4\n[[axis]]\nname = "a"\nvalues = [1]\n',
@@ -641,7 +641,7 @@ def real_mallard(*argv, cwd):
 
 
 @pytest.mark.skipif(REAL is None, reason="needs a mallard build on PATH")
-@pytest.mark.parametrize("command", ["plan", "run", "status", "results", "convergence"])
+@pytest.mark.parametrize("command", ["plan", "run", "status", "results", "convergence", "keys"])
 def test_mallard_campaign_takes_the_drivers_options(tmp_path, command):
     help_page = real_mallard("campaign", command, "--help", cwd=tmp_path)
     assert help_page.returncode == 0, help_page.stderr
@@ -661,3 +661,127 @@ def test_mallard_campaign_runs_the_driver_with_this_mallard(tmp_path):
     assert ran.returncode == 0, ran.stderr
     rows = json.loads(ran.stdout)["points"]
     assert [(r["name"], r["status"]) for r in rows] == [("gamma-1.3", "done")]
+
+
+@pytest.mark.parametrize("command", ["status", "results", "convergence"])
+def test_a_missing_base_input_is_an_error_naming_base(tmp_path, mock, capsys, command):
+    path = case(tmp_path, 'base = "input.toml"\n[[axis]]\nname = "h"\nkind = "mesh"\nvalues = [1, 0.5]\n'
+                          '[[qoi]]\nname = "Fx"\nfile = "forces_wall.csv"\nvalue = "Fx_pressure"\n')
+    os.remove(tmp_path / "input.toml")
+    assert cli(command, path) == 1
+    assert "input.toml does not exist" in capsys.readouterr().err
+    assert cli(command, path, "--format", "json") == 1
+    error = json.loads(capsys.readouterr().out)["errors"][0]
+    assert (error["section"], error["key"], error["line"]) == ("", "base", 1)
+
+
+def test_errors_as_json_name_the_file_table_key_and_line(tmp_path, mock, capsys):
+    path = case(tmp_path, 'base = "input.toml"\n[[axis]]\nname = "a"\nvalues = [1]\n'
+                          '[[axis]]\nname = "b"\nrange = [2, 1]\nn = 2\n')
+    assert cli("plan", path, "--format", "json") == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["schema"] == "mallard-campaign-error" and out["command"] == "plan"
+    assert out["errors"] == [{"file": path, "section": "axis[1]", "key": "range", "line": 7,
+                              "message": "low must be below high"}]
+    (tmp_path / "campaign.toml").write_text('base = "input.toml"\nlinks = []\nlink = 1\n[run]\nlauncher = "local"\n'
+                                            'thread = 2\n[[axis]]\nname = "physics.mu"\nvalues = [1.0]\n')
+    cli("plan", path, "--format", "json")
+    errors = json.loads(capsys.readouterr().out)["errors"]
+    assert [(e["section"], e["key"], e["line"], e["message"]) for e in errors] == [
+        ("", "link", 3, "unknown key"), ("run", "thread", 6, "unknown key")]
+    (tmp_path / "campaign.toml").write_text('base = "input.toml"\n[[axis]]\nname = "a"\nvalues = [1]\n'
+                                            'set = {"boundaries[inlet].u" = 1}\n')
+    cli("plan", path, "--format", "json")
+    error = json.loads(capsys.readouterr().out)["errors"][0]
+    assert (error["section"], error["key"], error["line"]) == ("axis[0].set", "boundaries[inlet].u", 5)
+    (tmp_path / "campaign.toml").write_text('base = "input.toml"\n[[axis]]\nname = \n')
+    cli("plan", path, "--format", "json")
+    assert json.loads(capsys.readouterr().out)["errors"][0]["line"] == 3
+
+
+def test_plan_dry_run_lists_values_keys_and_t_stop_writing_nothing(tmp_path, mock, capsys):
+    path = case(tmp_path, SWEEP.replace('"run.cfl" = "2 * 0.4"', '"run.t_stop" = "10 / Re"'))
+    assert cli("plan", path, "--dry-run", "--format", "json") == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["dry_run"] and not (tmp_path / "points").exists()
+    p = out["points"][3]
+    assert (p["name"], p["values"], p["t_stop"]) == ("Re-100_U-0.1", {"Re": 100, "U": pytest.approx(0.1)}, 0.1)
+    assert p["settings"]["physics.mu"] == pytest.approx(0.002)
+    (tmp_path / "template.toml").write_text('template = "box"\nlinks = []\n[[axis]]\nname = "physics.mu"\n'
+                                            'values = [0.001]\n')
+    assert cli("plan", tmp_path / "template.toml", "--dry-run", "--format", "json") == 0
+    assert json.loads(capsys.readouterr().out)["points"][0]["t_stop"] == 1.0
+    assert not (tmp_path / "points").exists()
+
+
+def test_status_rows_carry_axis_values_and_t_stop_before_plan(tmp_path, mock, capsys):
+    path = case(tmp_path, CONTINUED.format(weights="", extra=""), RESTARTS)
+    assert cli("status", path, "--format", "json") == 0
+    rows = json.loads(capsys.readouterr().out)["points"]
+    assert [(r["values"], r["t_stop"], r["continue_from"]) for r in rows[:2]] == [
+        ({"physics.mu": 0.001}, 1.0, None), ({"physics.mu": 0.004}, 1.0, "mu-0.003")]
+
+
+def test_run_streams_its_events_as_json_lines(tmp_path, mock, capsys):
+    path = case(tmp_path, RUNS.format(run=""), BASE + "[mock]\nprogress_sleep = 0.1\ndiverge_above_mu = 0.0035\n")
+    assert cli("run", path, "--format", "jsonl") == 1
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert events[0]["type"] == "start" and events[0]["schema"] == "mallard-campaign-events"
+    assert events[0]["points"] == ["mu-0.001", "mu-0.002", "mu-0.003", "mu-0.004"]
+    by = {}
+    for e in events[1:-1]:
+        by.setdefault(e["point"], []).append(e)
+    for name, mine in by.items():
+        kinds = [e["type"] for e in mine]
+        assert kinds[0] == "started" and kinds[-1] == ("failed" if name == "mu-0.004" else "finished"), kinds
+    progress = [e for e in by["mu-0.001"] if e["type"] == "progress"]
+    assert progress and 0 < progress[0]["t"] <= progress[0]["t_stop"] == 1.0
+    assert by["mu-0.004"][-1]["outcome"] == "diverged" and by["mu-0.004"][-1]["retry"] is False
+    done = events[-1]
+    assert done["type"] == "done" and done["exit_status"] == 1 and len(done["points"]) == 4
+
+
+def test_run_reports_an_error_as_a_json_line(tmp_path, mock, capsys):
+    from mallard.campaign import runner
+    path = case(tmp_path, RUNS.format(run=""))
+    with runner.Lock(str(tmp_path / "points")):
+        assert cli("run", path, "--format", "jsonl") == 1
+    (line,) = capsys.readouterr().out.splitlines()
+    error = json.loads(line)
+    assert error["type"] == "error" and "another driver" in error["errors"][0]["message"]
+
+
+def test_the_key_catalog_is_what_the_driver_reads(tmp_path, mock, capsys, monkeypatch):
+    from mallard.campaign import keys, runner
+    assert cli("keys", "--format", "json") == 0
+    catalog = json.loads(capsys.readouterr().out)
+    assert catalog["schema"] == "mallard-campaign-keys"
+    k = catalog["keys"]
+    assert k["axis"]["form"] == "array" and k["run"]["form"] == "table"
+    assert k["run.launcher"]["values"] == sorted(runner.LAUNCHERS, key=keys.LAUNCHERS.index)
+    assert k["run.script"]["launchers"] == ["slurm", "pbs", "kubernetes"] and k["run.ranks"]["launchers"] == ["local"]
+    assert k["run.poll"]["default_by"]["defaults"]["slurm"] == "15.0" and k["qoi.name"]["required"]
+    assert k["axis.n"]["applies"] == {"axis.range": True, "design.type": ["product"]}
+    read = set()
+    get = spec.Table.get
+
+    def recording(self, key):
+        read.add(f"{self.section}.{key}" if self.section else key)
+        return get(self, key)
+
+    monkeypatch.setattr(spec.Table, "get", recording)
+    spec.load(case(tmp_path, 'base = "input.toml"\n[design]\n[run]\n[continuation]\nweights = {a = 1}\n'
+                             '[[axis]]\nname = "a"\nvalues = [1]\n[[qoi]]\nname = "q"\nfile = "f.csv"\nvalue = "a"\n'))
+    assert read == set(k)  # the driver reads every key the catalog lists, and only those
+    c = spec.load(case(tmp_path, 'base = "input.toml"\n[run]\n[[axis]]\nname = "a"\nvalues = [1]\n[design]\n'))
+    for path, attr in (("run.concurrency", c.run.concurrency), ("run.retries", c.run.retries),
+                       ("run.mpirun", c.run.mpirun), ("design.seed", c.design.seed),
+                       ("axis.spacing", c.axes[0].spacing), ("directory", c.directory)):
+        assert k[path]["default"] == keys.toml(attr), path
+    assert c.run.poll == float(k["run.poll"]["default_by"]["defaults"]["local"])
+
+
+def test_the_guides_key_tables_are_the_catalogs():
+    p = subprocess.run([sys.executable, os.path.join(HERE, "..", "..", "tools", "docs", "campaign_keys.py"), "--check"],
+                       capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr

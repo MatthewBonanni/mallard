@@ -7,6 +7,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import time
 from dataclasses import dataclass, field
 
@@ -60,26 +61,41 @@ def names(campaign, rows):
     return [f"{i:04d}_{n}" if seen[n] > 1 else n for i, n in enumerate(out)]
 
 
+def new_base(campaign, directory, executable=None):
+    """`mallard new` of a template campaign's template into `directory`."""
+    os.makedirs(os.path.dirname(directory), exist_ok=True)
+    argv = [executable or _lib.executable(), "new", campaign.template, directory, "--force"]
+    if campaign.quick:
+        argv.append("--quick")
+    p = subprocess.run(argv, capture_output=True, text=True)
+    if p.returncode != 0:
+        raise spec.CampaignError(f"mallard new {campaign.template} failed: {p.stderr.strip() or p.stdout.strip()}",
+                                 campaign.path, "", "template")
+
+
 def prepare_base(campaign, executable=None):
     """Makes the base case of a template campaign (`mallard new`) and runs `prepare` in the base directory, once."""
     marker = os.path.join(campaign.base_dir, ".prepared")
     if campaign.template is not None and not os.path.exists(campaign.base_input):
-        os.makedirs(os.path.dirname(campaign.base_dir), exist_ok=True)
-        argv = [executable or _lib.executable(), "new", campaign.template, campaign.base_dir, "--force"]
-        if campaign.quick:
-            argv.append("--quick")
-        p = subprocess.run(argv, capture_output=True, text=True)
-        if p.returncode != 0:
-            raise spec.CampaignError(f"mallard new {campaign.template} failed: {p.stderr.strip() or p.stdout.strip()}")
-    if not os.path.exists(campaign.base_input):
-        raise spec.CampaignError(f"{campaign.path}: the base input {campaign.base_input} does not exist")
+        new_base(campaign, campaign.base_dir, executable)
+    check_base(campaign)
     if campaign.prepare and not os.path.exists(marker):
         p = subprocess.run(campaign.prepare, shell=True, cwd=campaign.base_dir, capture_output=True, text=True)
         if p.returncode != 0:
             raise spec.CampaignError(f"prepare ({campaign.prepare!r}) failed in {campaign.base_dir}: "
-                                     f"{p.stderr.strip() or p.stdout.strip()}")
+                                     f"{p.stderr.strip() or p.stdout.strip()}", campaign.path, "", "prepare")
         with open(marker, "w") as f:
             f.write(campaign.prepare + "\n")
+
+
+def check_base(campaign):
+    """An error naming `base` (or `template`) when the base input is not there."""
+    if os.path.exists(campaign.base_input):
+        return
+    if campaign.template is not None:
+        raise spec.CampaignError(f"the base input {campaign.base_input} does not exist yet: mallard campaign plan "
+                                 "makes it from the template", campaign.path, "", "template")
+    raise spec.CampaignError(f"the base input {campaign.base_input} does not exist", campaign.path, "", "base")
 
 
 def base_files(campaign, executable=None):
@@ -91,7 +107,7 @@ def base_files(campaign, executable=None):
         for pattern in campaign.links:
             found = sorted(os.path.relpath(p, base) for p in glob.glob(os.path.join(base, pattern)))
             if not found:
-                raise spec.CampaignError(f"{campaign.path}: links: nothing in {base} matches {pattern!r}")
+                raise spec.CampaignError(f"nothing in {base} matches {pattern!r}", campaign.path, "", "links")
             out += [f for f in found if f not in out]
         return out
     exe = executable or _lib.executable(required=False)
@@ -116,9 +132,21 @@ def base_files(campaign, executable=None):
     return out
 
 
-def plan(campaign):
-    """Every point of the campaign, with its input (not yet written)."""
-    base = tomlio.load(campaign.base_input)
+def read_base(campaign, path=None):
+    path = path or campaign.base_input
+    if path == campaign.base_input:
+        check_base(campaign)
+    try:
+        return tomlio.load(path)
+    except (OSError, ValueError) as e:
+        raise spec.CampaignError(f"the base input: {e}", campaign.path, "",
+                                 "template" if campaign.template is not None else "base") from None
+
+
+def plan(campaign, base=None):
+    """Every point of the campaign, with its input (not yet written); `base`, the base input's path, if not the
+    campaign's."""
+    base = read_base(campaign, base)
     rows = spec.combinations(campaign)
     out = []
     for i, (name, row) in enumerate(zip(names(campaign, rows), rows)):
@@ -128,7 +156,7 @@ def plan(campaign):
             try:
                 tomlio.set_path(data, key, value)
             except ValueError as e:
-                raise spec.CampaignError(f"{campaign.path}: point {name}: {e}") from None
+                raise spec.CampaignError(f"point {name}: {e}", campaign.path, *spec.origin(campaign, key)) from None
         out.append(Point(name, i, row, sets, os.path.join(campaign.points_dir, name), data))
     for hook in PLAN_HOOKS:
         hook(campaign, out)
@@ -137,6 +165,22 @@ def plan(campaign):
 
 PLAN_HOOKS = []  # functions (campaign, points) adjusting the planned points, registered by the modules that use them
 WRITE_HOOKS = []  # functions (campaign, point) run once a point's directory is written
+
+
+def dry_run(campaign, executable=None):
+    """The points `plan` would write, without writing anything: a template campaign whose base is not made yet
+    is made in a temporary directory."""
+    if campaign.template is None or os.path.exists(campaign.base_input):
+        return plan(campaign)
+    with tempfile.TemporaryDirectory(prefix="mallard-campaign-") as tmp:
+        new_base(campaign, os.path.join(tmp, "base"), executable)
+        return plan(campaign, os.path.join(tmp, "base", "input.toml"))
+
+
+def t_stop(point):
+    """The point's `[run] t_stop`, or None."""
+    v = tomlio.get_path(point.input, "run.t_stop")
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
 def input_text(point):

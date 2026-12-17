@@ -8,8 +8,9 @@ non-premixed flames, or premixed flames (FPI, model `fpi`,
 [below](#premixed-flames-fpi)). A run then costs little
 more than a non-reacting one: six or seven values per cell instead of
 `5 + N_species`, and no stiff chemistry. Reading tables needs a build with
-HDF5. Design and rationale: [design notes](../design/flamelet.md); the table
-format: [table_format.md](../design/table_format.md).
+HDF5. Formulation: [theory](../theory/flamelet.md); design and rationale:
+[design notes](../design/flamelet.md); the table format:
+[table_format.md](../design/table_format.md).
 
 Mallard does not generate tables: they come from
 [chemtab](https://github.com/MatthewBonanni/chemtab), a separate table
@@ -92,7 +93,8 @@ flamelet and the dotted line the last unstable one:
 A lookup maps the transported `(Z, C)` to `Lambda` with the table's bounds of
 `C` at that `(Z, Sz)`, then interpolates multilinearly between the `2^3`
 nodes of the table cell around `(Z, Sz, Lambda)`
-([design](../design/flamelet.md#4-lookup-on-the-device)).
+([theory](../theory/flamelet.md#lookup);
+[design](../design/flamelet.md#4-lookup-on-the-device)).
 
 ![Bounds of C against Z at 3 normalized variances, with a transported state mapped to Lambda = 0.6, and the 8 corners of a table cell around a query point](../images/guide/flamelet_lookup-light.svg#gh-light-mode-only)
 ![Bounds of C against Z at 3 normalized variances, with a transported state mapped to Lambda = 0.6, and the 8 corners of a table cell around a query point](../images/guide/flamelet_lookup-dark.svg#gh-dark-mode-only)
@@ -102,7 +104,7 @@ nodes of the table cell around `(Z, Sz, Lambda)`
   a_gamma (T - T0)`. The temperature follows from the transported energy in
   closed form, `p = rho R T`, so heat release, compression and acoustics are
   consistent with the energy equation; every Riemann solver and face
-  reconstruction works.
+  reconstruction works ([theory](../theory/flamelet.md#thermodynamics)).
 - **Transport** (`navier_stokes`): `MU`, `KAPPA` and `CP` from the table;
   unity Lewis number, `rho D = kappa / cp` for both scalars, and the heat
   flux `-(kappa / cp) grad h` (so that enthalpy diffuses with `Z`, as in the
@@ -301,7 +303,7 @@ nothing.
 With `[les]` every lookup (thermodynamics, transport, the source of `C` and the
 output fields) is at the cell's subgrid variance of `Z`, the table's second
 axis. The algebraic closure of Pierce & Moin (1998) sets it from the resolved
-gradient:
+gradient ([theory](../theory/flamelet.md#subgrid-variance-of-the-mixture-fraction)):
 
 $$
 \widetilde{Z''^2} = \min\left(C_Z \Delta^2 |\nabla \tilde Z|^2,\ \tilde Z (1 - \tilde Z)\right)
@@ -475,6 +477,17 @@ source of `C` computes:
 
 ![Temperature and progress variable of the FPI flame at 20 cells per thermal thickness against Cantera's flame, and its displacement speed against time at 10, 20 and 40 cells](../images/guide/flamelet_fpi_flame-light.svg#gh-light-mode-only)
 ![Temperature and progress variable of the FPI flame at 20 cells per thermal thickness against Cantera's flame, and its displacement speed against time at 10, 20 and 40 cells](../images/guide/flamelet_fpi_flame-dark.svg#gh-dark-mode-only)
+
+## Heat-loss tables
+
+A table with the heat-loss axis `H_NORM` (an `fpv` or `fpi` table whose
+flamelets have lost heat, on axes `Z`, `Sz`, `H_NORM`, `Lambda`;
+[table format](../design/table_format.md#54-heat-loss-the-optional-axis-h_norm))
+is read and checked: `mallard table check` accepts it and lists the axis.
+A run does not use it yet, since the flamelet gas does not couple the
+enthalpy to the table; it refuses the table with `physics.table`. A table
+tagged `fpv-h`, the retired tag of chemtab's first heat-loss tables, is
+refused with how to regenerate it.
 
 ## Not yet supported
 

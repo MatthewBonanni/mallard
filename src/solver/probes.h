@@ -506,9 +506,13 @@ class Probes {
             // Staged probes: values of each record slot, (slot, local sample * variables)
             Kokkos::View<rtype **, Kokkos::LayoutRight, Kokkos::SharedHostPinnedSpace> staging;
 
-            /** @brief Locate points (the same on every rank) in the owned cells. */
+            /**
+             * @brief Locate points (the same on every rank) in the owned cells, with locator if given; in_cell: whether
+             *        a cell contains each point (collective).
+             */
             void locate(const Mesh & mesh, const std::vector<probe::Point> & points, uint32_t n_variables,
-                        const std::vector<probe::Point> & point_normals = {});
+                        const std::vector<probe::Point> & point_normals = {}, const PointLocator * locator = nullptr,
+                        std::vector<uint8_t> * in_cell = nullptr);
             /** @brief Points of known cells, all with the normal n (if given). */
             void in_cells(const Mesh & mesh, const probe::CellPoints & set, const std::vector<probe::Point> & n,
                           uint32_t n_variables);
@@ -572,6 +576,7 @@ class Probes {
                                            const ProbeFields & fields, const ProbeReference & reference);
         struct NodeOutput;
         std::shared_ptr<NodeOutput> node_output;
+        std::shared_ptr<const PointLocator> point_locator;  // of the moving probes, built for the first
         bool point_species_wanted = false;
 
         struct Probe {
@@ -736,6 +741,21 @@ class Probes {
                 Kokkos::View<uint32_t *, Kokkos::SharedHostPinnedSpace> staged_points;
             };
             std::shared_ptr<Isosurface> isosurface;
+            /**
+             * @brief Points or curves that move (geometry.placement): where they are at t = 0, located anew where they
+             *        are at each write; samples outside the mesh then are NaN and left out of the reductions.
+             */
+            struct Track {
+                const Mesh * mesh = nullptr;
+                std::shared_ptr<const PointLocator> locator;
+                probe::Geometry start;
+                uint32_t n_evaluated = 0;
+                bool quadrature = false;  // its quadrature points are located too (reductions of curves)
+                std::vector<uint8_t> nodes_inside, quadrature_inside;  // where it was last located
+            };
+            std::shared_ptr<Track> track;
+            /** @brief Moves the samples of a track where they are at t and locates them (collective). */
+            void track_to(double t);
             /**
              * @brief A moving region at time t: its samples, the owned cells it covers, and (rank 0) their
              *        weights f V in global cell order (collective).
