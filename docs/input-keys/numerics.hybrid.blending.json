@@ -1,0 +1,16 @@
+{
+ "default": "\"switch\"",
+ "description": "`switch` (default): each sensor sets a cell's upwind fraction to 1 above its threshold; `smooth`: to the logistic `1 / (1 + exp(-s (S / S_0 - 1)))` of its value `S` and threshold `S_0` (Hennemann et al. 2021), `s = ln(9999)`, 0 below 1e-3 and 1 above 1 - 1e-3, so the fraction rises continuously from 0 at about `S_0 / 4` to 1 at about `1.75 S_0`. `sensor_threshold = 1` still turns the compression sensor off. [Theory](docs/theory/fluxes.md#contact-sensor-and-smooth-blending)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#numericshybrid",
+ "set_in": [
+  "examples/sod/hybrid.toml"
+ ],
+ "type": "string",
+ "values": [
+  "smooth",
+  "switch"
+ ]
+}
