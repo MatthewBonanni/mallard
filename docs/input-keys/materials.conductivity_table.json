@@ -1,0 +1,12 @@
+{
+ "description": "Instead, a temperature-dependent conductivity: rows `[T (K), k (W/(m K))]` with `T` increasing, at least two, e.g. `[[300, 15], [900, 25]]`; `k` is interpolated linearly between rows and constant beyond the ends, and each step takes it at the temperature extrapolated to the step's end. Plain SI numbers",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#materials",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/conjugate.toml"
+ ],
+ "type": "array",
+ "unset": "conductivity is constant"
+}

@@ -307,6 +307,19 @@ struct Outcome {
 bool migrates_particles(const Solver & solver) { return solver.get_particles() && solver.get_particles()->migrates(); }
 
 /**
+ * @brief Why solids step on the host: a distributed run exchanges their interface values there, and conduction that
+ *        stops on a residual reads it there. Empty when they step on the device.
+ */
+std::string solids_on_the_host(const Solver & solver) {
+    if (!solver.get_conjugate()) return "";
+    if (solver.is_distributed()) return "the solids' interface values are exchanged through the host";
+    if (solver.get_conjugate()->solid().get_settings().fixed_iterations == 0) {
+        return "solid conduction stops on a residual it reads on the host ([solid] iterations = N steps on the device)";
+    }
+    return "";
+}
+
+/**
  * @brief Queued steps take the graph's step path on every backend; its capture records no fence, allocation or
  *        host copy.
  */
@@ -314,6 +327,11 @@ void expect_capturable(const StepGraphGuard & guard, const Solver & solver) {
     if (Solver::are_cuda_graphs_off()) return;
     if (migrates_particles(solver)) {
         EXPECT_EQ(solver.device_steps_unsupported(), "particles migrate between ranks through the host");
+        EXPECT_EQ(guard.captures(), 0u);
+        return;
+    }
+    if (const std::string reason = solids_on_the_host(solver); !reason.empty()) {
+        EXPECT_EQ(solver.device_steps_unsupported(), reason);
         EXPECT_EQ(guard.captures(), 0u);
         return;
     }
@@ -2269,7 +2287,7 @@ ExampleOutcome run_example(const ExampleCase & c, const int depth) {
     o.rejected = solver.get_rejected_steps();
     o.queued = solver.get_queued_steps();
     // The host writes [[particles.crossings]] after every step, so none runs ahead of it
-    o.host_steps = migrates_particles(solver) ||
+    o.host_steps = migrates_particles(solver) || !solids_on_the_host(solver).empty() ||
                    (solver.get_particles() && !solver.get_particles()->crossing_files().empty());
     std::ifstream in(log);
     for (std::string line; std::getline(in, line);) {

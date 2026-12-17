@@ -54,12 +54,20 @@ class HaloExchange {
          */
         void finish(const State & U, const Kokkos::DefaultExecutionSpace & exec = Kokkos::DefaultExecutionSpace());
 
+        /** @brief Overwrite the halo rows of values (cell, column) with the owners' rows (collective among neighbors). */
+        void exchange(const Kokkos::View<rtype **> & values,
+                      const Kokkos::DefaultExecutionSpace & exec = Kokkos::DefaultExecutionSpace());
+
         bool active() const { return !ranks.empty(); }
 
         bool uses_nccl() const { return nccl; }
 
     private:
         void allocate_buffers(uint32_t n_values_per_cell);
+        /** @brief Post the messages of the packed send buffer, stride values per cell. */
+        void post(uint32_t stride, const Kokkos::DefaultExecutionSpace & exec);
+        /** @brief Wait for the messages of post() and leave them in the receive buffer. */
+        void wait(const Kokkos::DefaultExecutionSpace & exec);
 
         std::vector<int> ranks;
         bool nccl = false;

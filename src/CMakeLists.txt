@@ -51,6 +51,7 @@ add_library(MallardCore STATIC
     mesh/mesh_block.cpp
     mesh/mesh_quality.cpp
     mesh/zone.cpp
+    mesh/zone_split.cpp
     mesh/box_tree.cpp
     boundary/boundary.cpp
     boundary/boundary_coordinates.cpp
@@ -112,6 +113,7 @@ add_library(MallardCore STATIC
     solver/solver_statistics.cpp
     solver/solver_time_step.cpp
     solver/solver_check.cpp
+    solver/solver_conjugate.cpp
     solver/setup_cache.cpp
     solver/solver_mesh_fields.cpp
     solver/check_report.cpp
@@ -181,6 +183,9 @@ add_library(MallardCore STATIC
     particles/particle_crossings.cpp
     particles/particle_trajectories.cpp
     particles/particles.cpp
+    solid/conjugate.cpp
+    solid/solid_conduction.cpp
+    solid/solid_input.cpp
 )
 
 target_include_directories(MallardCore PUBLIC
@@ -195,6 +200,7 @@ target_include_directories(MallardCore PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/io
     ${CMAKE_CURRENT_SOURCE_DIR}/parallel
     ${CMAKE_CURRENT_SOURCE_DIR}/particles
+    ${CMAKE_CURRENT_SOURCE_DIR}/solid
 )
 target_link_libraries(MallardCore PUBLIC Kokkos::kokkos Threads::Threads toml11::toml11)
 

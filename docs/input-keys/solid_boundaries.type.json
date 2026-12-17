@@ -1,0 +1,18 @@
+{
+ "description": "`fixed_temperature`, `heat_flux`, `convective` or `adiabatic`",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#solid_boundaries",
+ "required": true,
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/conjugate.toml"
+ ],
+ "type": "string",
+ "values": [
+  "adiabatic",
+  "convective",
+  "fixed_temperature",
+  "heat_flux"
+ ]
+}

@@ -67,6 +67,12 @@ constexpr int GPUS_PER_NODE = 8;
 
 std::string point(const std::array<double, N_DIM> & x) { return quality_point(x); }
 
+// The case's mesh as the flow's partition sees it: the solids' cells are partitioned on their own
+MeshBlock flow_mesh_block(const Input & input, const ConjugateHeatTransfer * conjugate) {
+    MeshBlock block = read_mesh_block(input);
+    return conjugate ? conjugate->flow_block(block, true) : block;
+}
+
 std::vector<CheckPeriodic> periodic_summary(const Mesh & mesh);
 
 } // namespace
@@ -774,7 +780,7 @@ void Solver::check_memory(CheckReport & r, const CheckOptions & options, const m
         r.target_bytes = r.bytes;
         r.target_bytes_peak = r.bytes_peak;
     } else if (r.ranks == 1) {
-        const DistributedMesh whole(read_mesh_block(input), Mesh::periodic_pairs(input));
+        const DistributedMesh whole(flow_mesh_block(input, conjugate.get()), Mesh::periodic_pairs(input));
         const PartSize part = check_part(whole, r.target_ranks);
         r.target_owned = part.owned;
         r.target_halo = part.halo;
@@ -879,7 +885,7 @@ void Solver::check_sizing(CheckReport & r, const CheckOptions & options) const {
     }
     r.min_partitioned = true;
     const uint64_t max_ranks = std::max<uint64_t>(1, n_cells_global / 64);
-    const DistributedMesh whole(read_mesh_block(input), Mesh::periodic_pairs(input));
+    const DistributedMesh whole(flow_mesh_block(input, conjugate.get()), Mesh::periodic_pairs(input));
     PartSize part = n == 1 ? PartSize{n_cells_global, 0, 0, 0, 0} : check_part(whole, n, r.ranks_per_node);
     for (int tries = 0; !fits(part); tries++) {
         if (tries == 16 || uint64_t(n) >= max_ranks) {
@@ -1062,7 +1068,8 @@ void Solver::check_cost(CheckReport & r, const CheckOptions & options, memory::T
                 row.part.halo_remote = static_cast<uint64_t>(double(own.halo_remote) * scale);
             } else {
                 if (!whole) {
-                    whole = std::make_unique<DistributedMesh>(read_mesh_block(input), Mesh::periodic_pairs(input));
+                    whole = std::make_unique<DistributedMesh>(flow_mesh_block(input, conjugate.get()),
+                                                            Mesh::periodic_pairs(input));
                 }
                 row.part = check_part(*whole, n, r.ranks_per_node);
             }

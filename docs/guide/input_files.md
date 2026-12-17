@@ -81,6 +81,7 @@ fields = ["RHO", "U_X", "P", "T"]
 | `[[write_data]]`, `[output]` | no | [Output](output.md) |
 | `[[probes]]`, `[[forces]]`, `[integrals]` | no | [Probes and monitors](probes.md) |
 | `[particles]` | no | [Particles](particles.md) |
+| `[[solids]]`, `[[materials]]`, `[[solid_boundaries]]`, `[solid]` | no | [Conjugate heat transfer](conjugate_heat_transfer.md) |
 | `[statistics]` and its subtables | no | [Statistics](statistics.md) |
 | `[parallel]` | no | [Running in parallel](parallel.md) |
 
