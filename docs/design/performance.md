@@ -576,8 +576,11 @@ of the terms, so the per-cell layout gives the host's values on any number of ra
 itself (`region::LevelCut`) reduce the first `total()` of its points with their weights; those sampled per cell
 reduce the crossed cells that hold points, each weighing the sum of its points' weights that `LevelCut::cell_weights`
 adds in the host's order (piece by piece, then point by point), so a cell's weight is the host's merged one bit for
-bit. Time-averaged isosurfaces (whose averages sum each cell's points in the host's order), isosurfaces the device
-does not cut, and probes reading cell data are left to the host:
+bit. Time-averaged isosurfaces keep their means per owned cell as moving regions do, with `w` the sum of a cell's
+point weights and `w q` that of its points' products: host and device each add a cell's points exactly in fixed
+point and round once (`exact_sums_add`, `LevelCut::cell_sums`), so the sums do not depend on the order of the
+points, which is position-sorted on the host and piece by piece on the device. Isosurfaces the device does not cut,
+and probes reading cell data, are left to the host:
 the device stops at their writes, the host writes them and evaluates the triggers, and on resuming copies the
 values into the device's trigger variables (rank 0's, sent to every rank with one host `allgatherv`).
 

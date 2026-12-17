@@ -2089,6 +2089,54 @@ TEST(StepQueueTest, TriggersOfIsosurfaceProbesAreReducedOnTheDevice) {
               run_case("isosurface_reductions_at_step", at_step, 3).queued);
 }
 
+TEST(StepQueueTest, TriggersOfTimeAveragedIsosurfaceProbesAreReducedOnTheDevice) {
+    // The blast's isobar averaged per cell, sampled per cell, at the points the device cuts (several in a cell) and
+    // per cell over two pieces, every 2 steps and written every 3, reduced on the device from its own means per cell:
+    // the queue stops only at a sampling step after the write whose every value the condition equals, as a
+    // checkpoint at that step does
+    const std::string iso = "{type = \"isosurface\", field = \"P\", value = 1.25}";
+    const std::string pieces = "{type = \"union\", regions = [{type = \"isosurface\", field = \"P\", value = 1.25, "
+                               "flip = true}, {type = \"isosurface\", field = \"P\", value = 1.4}]}";
+    const std::string reductions = "reductions = [\"integral\", \"mean\", \"favre\", \"rms\", \"min\", \"max\"]\n";
+    const auto probe = [&](const std::string & name, const std::string & region, const std::string & sampling) {
+        return "[[probes]]\nname = \"" + name + "\"\nregion = " + region + "\nfields = [\"P\", \"RHO\"]\n" + sampling +
+               "interval = 3\naverage = true\n" + reductions + "reductions_file = \"{dir}/" + name + "_reductions.csv\"\n";
+    };
+    const std::string probes =
+        "check_interval = 1000\n" + RESTARTS + "[statistics]\ninterval = 2\nt_start = 0.01\n" +
+        probe("front", iso, "") + probe("cut", iso, "sampling = \"point\"\n") + probe("pieces", pieces, "") +
+        "[[probes]]\nname = \"pt\"\nfile = \"{dir}/pt.csv\"\ninterval = 3\nfields = [\"P\"]\n"
+        "point = " + point_of("0.6", "0.5", "0.2") + "\n";
+    Case c;
+    c.run = "n_steps = 24\ncfl = 0.5\n";
+    c.extra = probes;
+    c.distributed = comm::size() > 1;
+    const Outcome reference = run_case("averaged_isosurface_reference", c, 0);
+    const std::vector<std::string> names = {"INTEGRAL_MEAN_P", "MEAN_MEAN_P", "FAVRE_MEAN_P",
+                                            "RMS_MEAN_P",      "MIN_MEAN_P",  "MAX_MEAN_RHO"};
+    if (comm::is_root()) {
+        for (const char * f : {"front_reductions.csv", "cut_reductions.csv", "pieces_reductions.csv"}) {
+            EXPECT_GT(value_at(reference, f, N_DIM == 2 ? "LENGTH" : "AREA", 6), 0.0) << f;
+            EXPECT_NE(value_at(reference, f, "INTEGRAL_MEAN_P", 6), value_at(reference, f, "INTEGRAL_MEAN_P", 9)) << f;
+        }
+    }
+    const std::string when = written_at(reference, "front", names, "pt", "P", 6) + " and " +
+                             written_at(reference, "cut", names, "pt", "P", 6) + " and " +
+                             written_at(reference, "pieces", names, "pt", "P", 6) + " and step % 3 == 2";
+    const auto trigger = [&](const std::string & condition) {
+        return probes + "[[triggers]]\nname = \"values\"\nwhen = \"" + condition + "\"\ndo = \"checkpoint\"\n";
+    };
+    c.extra = trigger(when);
+    const Outcome o = expect_queue_invariant("averaged_isosurface", c);
+    EXPECT_EQ(o.step, 24u);
+    if (comm::is_root()) {
+        EXPECT_TRUE(o.files.count("restart_000008.restart"));
+    }
+    Case at_step = c;
+    at_step.extra = trigger("step == 8");
+    EXPECT_EQ(run_case("averaged_isosurface", c, 3).queued, run_case("averaged_isosurface_at_step", at_step, 3).queued);
+}
+
 TEST(StepQueueTest, SpectraTheDeviceSampledAtAStopOfTheQueueAreWrittenOnce) {
     // The trigger stops the queue at step 20, whose statistics and spectra the device sampled: the host writes the
     // staged sample there, once, and does not sample the statistics again
