@@ -435,6 +435,23 @@ rest, within 0.2%; and the impulsively started sphere crossing a rotational
 periodic side, its history turned with it. The sum of exponentials is within
 $7.3 \times 10^{-4}$ of $1/\sqrt{t}$ over nine decades (`test/particles_test.cpp`).
 
+The **inviscid unsteady force** of compressible flow: its kernel's area, the
+added-mass coefficient, within 2% of
+[Parmar et al.'s](../references.md#parmar-2008)
+$\tfrac{1}{2}(1 + 1.8M^2 + 7.6M^4)$ up to slip Mach 0.5 and $1/2$ at 0; its
+response to a step in the gas the kernel's exact one at every stage, with the
+impulse $C_M(M)\,\rho\,\delta u$ at Mach 0 and 0.4; in the incompressible
+limit, half the gas's acceleration $\rho\,\mathrm{D}\mathbf{u}/\mathrm{D}t$ along
+its own path, the convective part included, and a sphere a tenth as dense as
+the gas rising with the added mass $\rho / 2$ within 0.1%, stable although its
+own acceleration enters the force. A Mach 1.22 shock in air passing a heavy
+sphere gives it the impulse $I = \int C_D\,\mathrm{d}t/(d/U_s) = 2.27$ for a
+sphere twice a cell and 2.24 for one a tenth of a cell, whose kernel is 4
+steps and a quarter step long, against 2.20 for
+[Behrendt et al.'s](../references.md#behrendt-2022) point-particle model and
+2.13 for a sphere that resolves the shock; the pressure-gradient force's is
+3.56 to 3.62 against the exact 3.54 (`test/particles_test.cpp`).
+
 ![Particles near the switch to exponential integration, and above it](../images/verification/particles-stiff-light.svg#gh-light-mode-only)
 ![Particles near the switch to exponential integration, and above it](../images/verification/particles-stiff-dark.svg#gh-dark-mode-only)
 

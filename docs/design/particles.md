@@ -369,7 +369,7 @@ from the stage's gas state at the particle (`particles::Solid`,
 `particle_forces.h`), so drag and the forces are integrated at the
 integrator's order with the flow, and each stage's drag reads that stage's gas
 and velocity. tau = m d^2 / (18 mu f) with m = rho_p (+ rho / 2 with added
-mass), the viscosity at the particle's temperature and the drag correlation f.
+mass, + C_M rho with the inviscid unsteady force), the viscosity at the particle's temperature and the drag correlation f.
 The force per volume is rho_p g, then -rho g (buoyancy) or -grad p, then
 (rho g - grad p) / 2 for added mass, then Saffman lift, all divided by m.
 Pressure and velocity gradients are those of the polynomial the particle reads
@@ -410,6 +410,20 @@ migration moves it as bits with aux, restart files carry it
 (`PARTICLE_HISTORY`), and across rotational periodic sides relocation walks
 the N_DIM axes with the particle and turns the history by them. An injector
 (#759) must clear the history of a reused slot (t_ref = 0 starts it anew).
+
+**Inviscid unsteady force.** `"inviscid_unsteady"` (#1462) is the compressible
+added mass of Parmar et al. (2011): the gas's density-weighted acceleration
+convolved with a kernel of the acoustic time R / c whose area is C_M(M). The
+kernel is one complex exponential, so its history is one complex vector per
+particle plus the last step start's rho u, v, rho (w . grad) u, rho, sigma,
+lambda and time (5 N_DIM + 5 values in aux, after the Basset force's), advanced
+exactly over each step by the first stage, as the Basset force's. Only the
+gas's part keeps a history: the particle's own acceleration enters as an
+instantaneous added mass C_M rho, implicit in m, because its explicit history
+would be unstable for rho / rho_p above 1 when R / c is below the step, the
+common case for particles smaller than the cells. Migration, restarts
+(`PARTICLE_HISTORY`) and rotational periodic sides treat its vectors as the
+Basset force's; injection zeroes them (lambda = 0 starts the history).
 
 **Drag.** Stokes and Schiller-Naumann are functions of Re_p.
 Singh et al. (2022, Appendix C) also reads the slip Mach number, the Knudsen
@@ -708,7 +722,7 @@ Restart files carry the particles as named arrays (version 6), written by rank
 0 sorted by id (every rank gathers them, since each lays out the header): `PARTICLE_ID`, `PARTICLE_CELL` (the global id of the cell
 holding each particle), `PARTICLE_X` (positions, exact in double precision),
 `PARTICLE_V` (velocities of solid particles), `PARTICLE_T` (their temperatures, with heat transfer), `PARTICLE_M`, `PARTICLE_P`
-and `PARTICLE_E` (the block values of droplets, restored exactly), `PARTICLE_Q_<name>` (quantities), `PARTICLE_HISTORY` (the Basset history, 31 N_DIM + 2 values per particle)
+and `PARTICLE_E` (the block values of droplets, restored exactly), `PARTICLE_Q_<name>` (quantities), `PARTICLE_HISTORY` (the Basset history, 31 N_DIM + 2 values per particle, then the inviscid unsteady force's, 5 N_DIM + 5)
 and `PARTICLE_REMOVED` (the counts of particles that left the domain, that
 were lost, that stuck to walls, and of droplets that evaporated; files with
 the first two or three counts restart too). The device copies them into pinned host mirrors with the other restart

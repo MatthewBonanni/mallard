@@ -139,7 +139,8 @@ A solid particle has a velocity $\mathbf{v}$ of its own, set by the forces
 on it. Of the Maxey-Riley equation for a small sphere in a nonuniform flow
 ([Maxey & Riley 1983](../references.md#maxey-riley-1983)), Mallard keeps the
 drag, gravity, and buoyancy always, and adds the pressure-gradient,
-added-mass, Saffman lift, Basset history, and thermophoretic forces on request (`forces`). Per unit particle
+added-mass, Saffman lift, Basset history, and thermophoretic forces on request (`forces`), and
+for compressible flow the inviscid unsteady force that generalizes the added mass. Per unit particle
 volume $V_p = \pi d^3 / 6$,
 
 $$
@@ -496,6 +497,89 @@ memory older than $10^{3}\,t_{ref}$ fades, and the last $10^{-6}\,t_{ref}$
 is missed, an error of about $10^{-3}\,\lvert\mathbf{I}\rvert$. How the
 $\mathbf{z}_k$ advance in time:
 [numerics](../numerics/particles.md#integration-in-time).
+### Inviscid unsteady force
+
+In compressible flow the gas around an accelerating sphere does not move with
+it at once: the pressure waves its acceleration sends out cross the sphere in
+the acoustic time $R / c$, $R = d / 2$, and the force follows the gas's
+acceleration over the last few of them. For a sphere in a gas whose
+undisturbed state at the particle changes in time, the force per particle
+volume is
+([Parmar, Haselbacher & Balachandar 2011](../references.md#parmar-2011), in
+the density-weighted form of
+[Behrendt et al. 2022](../references.md#behrendt-2022))
+
+$$
+\begin{equation}
+\mathbf{f}_{iu} = \int_{-\infty}^{t} K(t - s)\left[\frac{\mathrm{D}(\rho\mathbf{u})}{\mathrm{D}t} - \frac{\mathrm{d}(\rho\mathbf{v})}{\mathrm{d}t}\right]_s \mathrm{d}s,
+\qquad
+\frac{\mathrm{D}(\rho\mathbf{u})}{\mathrm{D}t} = \frac{\mathrm{d}(\rho\mathbf{u})}{\mathrm{d}t} + \rho\,(\mathbf{w}\cdot\nabla)\mathbf{u},
+\label{eq:inviscid-unsteady}
+\end{equation}
+$$
+
+with $\mathrm{d}/\mathrm{d}t$ along the particle's path, $\mathbf{w} = \mathbf{u} - \mathbf{v}$
+the slip, and the kernel
+
+$$
+\begin{equation}
+K(t) = \frac{c}{R}\, e^{-a\,c t / R} \cos\!\left(b\,\frac{c t}{R}\right),
+\qquad
+C_M = \int_0^\infty K\,\mathrm{d}t = \frac{a}{a^2 + b^2}.
+\label{eq:inviscid-kernel}
+\end{equation}
+$$
+
+At low Mach number $a = b = 1$, the kernel of
+[Longhorn 1952](../references.md#longhorn-1952), whose integral is the added
+mass $C_M = 1/2$: as $c \to \infty$ it shrinks to $\delta(t) / 2$ and
+eq. $\eqref{eq:inviscid-unsteady}$ becomes the added mass of
+eq. $\eqref{eq:added-mass}$, with the gas's own acceleration in place of its
+inviscid estimate. At finite slip Mach number $M = \lvert\mathbf{w}\rvert / c$
+the kernel lasts longer and its area grows:
+[Parmar et al. 2008](../references.md#parmar-2008) computed it for spheres up
+to the critical $M = 0.6$, and found
+$C_M \approx \tfrac{1}{2}(1 + 1.8 M^2 + 7.6 M^4)$, about 1 at $M = 0.5$.
+Mallard takes the fit of their kernels by
+[Behrendt et al. 2022](../references.md#behrendt-2022),
+$a = 1 - 0.23 M - 1.47 M^2$ and $b = 1 - 0.10 M - 1.74 M^2$, held at
+$M = 0.6$ above it; its $C_M$ is within 2% of Parmar's up to $M = 0.5$.
+$c$ and $M$ are those of the gas at the particle, which change as it moves:
+in eq. $\eqref{eq:inviscid-kernel}$ they are those of the time the force is
+felt rather than of the acceleration, the same as long as they change little
+over the kernel.
+
+`"inviscid_unsteady"` adds the force, in place of `"added_mass"` (which it
+contains). Its part in the particle's own acceleration,
+$-C_M\,\rho\,\mathrm{d}\mathbf{v}/\mathrm{d}t$, is taken instantaneously, as an added mass
+$C_M \rho$ in the inertia of eq. $\eqref{eq:momentum}$: exact when the particle's
+acceleration changes little over $R / c$, as for particles much denser than the
+gas, for which the part is small anyway, and the part that keeps light
+particles stable. Its part in the gas,
+$\mathrm{d}(\rho\mathbf{u}) - \mathbf{v}\,\mathrm{d}\rho + \rho (\mathbf{w}\cdot\nabla)\mathbf{u}\,\mathrm{d}t$,
+keeps its history. The kernel is one complex exponential,
+$K = \mathrm{Re}\,\lambda e^{-\sigma t}$ with $\lambda = c / R$ and
+$\sigma = (a - i b)\lambda$, so the history is one complex vector per
+particle, advanced exactly over each step
+([numerics](../numerics/particles.md#the-inviscid-unsteady-force)): bounded
+cost and memory, and restarts and migration carry it.
+
+When a shock passes a sphere the force rises to about ten times the drag
+of the flow behind the shock while the shock crosses the sphere, and decays,
+oscillating, within a few $d / c$ after it
+([Parmar et al. 2009](../references.md#parmar-2009)), with the
+pressure-gradient force of `"pressure_gradient"` beside it. Resolving that
+history needs the shock thinner than the particle, so a point particle in
+cells larger than it feels the force spread over the time the smeared shock
+takes to cross its cell; the impulse is the same
+([Behrendt et al. 2022](../references.md#behrendt-2022)), and it sets the
+particle's motion afterwards. In the units of the drag behind the shock,
+$I = \int C_D\,\mathrm{d}t / (d / U_s)$ for a shock of speed $U_s$,
+Mallard's is 2.24 to 2.27 for a Mach 1.22 shock in air, whatever the
+particle's size against the cell, against 2.20 for Behrendt et al.'s
+point-particle model and 2.13 for a sphere that resolves the shock; the
+pressure-gradient force's is 3.56 to 3.62, against the exact 3.54.
+
 ### Thermophoresis
 
 Gas molecules arriving from the hotter side carry more momentum than those
@@ -533,9 +617,12 @@ and dust near cooled or heated walls.
 
 ### Forces left out
 
-- The **compressible unsteady force** of a shock passing a particle, which
-  dominates its first few acoustic times $d / c$, and the history force at
-  finite $Re_p$ ([#1462](https://github.com/MatthewBonanni/mallard/issues/1462)).
+- The history force at finite $Re_p$, and its compressible kernel
+  ([Parmar et al. 2011](../references.md#parmar-2011)), which differs from
+  Basset's only over the first acoustic times.
+- The **inviscid quasi-steady force** of the shocklets and bow shock of a
+  sphere above the critical slip Mach number 0.6, part of the drag laws'
+  compressible corrections (`"singh"`) rather than a force of its own.
 - The **Magnus lift** of a rotating sphere: particles have no rotation.
 - **Brownian motion** and electrostatic forces, which matter for sub-micron
   particles.

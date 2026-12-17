@@ -139,7 +139,8 @@ void read_motion(const Input & input, const Input & table, particles::Solid & so
         const std::vector<rtype> g = read_vector(table, "gravity", dim::acceleration);
         FOR_I_DIM solid.gravity[i] = g[i];
     }
-    const std::vector<std::string> forces = {"added_mass", "basset_history", "pressure_gradient", "saffman_lift", "thermophoresis"};
+    const std::vector<std::string> forces = {"added_mass",   "basset_history", "inviscid_unsteady",
+                                             "pressure_gradient", "saffman_lift",   "thermophoresis"};
     record_options("particles.forces", forces);
     describe_options(
         "particles.forces",
@@ -151,6 +152,12 @@ void read_motion(const Input & input, const Input & table, particles::Solid & so
            Cost::EXPENSIVE,
            "29 history vectors per particle (62 values in 2D, 92 in 3D), summed every stage: several times the "
            "particles' work and memory; order 3/2 in the step"}},
+         {"inviscid_unsteady",
+          {"Compressible added mass: the force of the gas's acceleration over the last acoustic times d / c "
+           "(Parmar et al.), for shocks and blasts; in place of added_mass",
+           Cost::MODERATE,
+           "a complex history vector and the last step's gas per particle (15 values in 2D, 20 in 3D), advanced once a "
+           "step; reads the cell's velocity gradient already computed"}},
          {"pressure_gradient",
           {"Force of the gas pressure gradient over the sphere's volume, in place of plain buoyancy", Cost::CHEAP,
            "reads the cell's pressure gradient that the point value already computes; a few operations"}},
@@ -166,7 +173,14 @@ void read_motion(const Input & input, const Input & table, particles::Solid & so
         solid.pressure_gradient = solid.pressure_gradient || force == "pressure_gradient";
         solid.lift = solid.lift || force == "saffman_lift";
         if (force == "basset_history" && !solid.history) solid.enable_history();
+        solid.unsteady = solid.unsteady || force == "inviscid_unsteady";
         solid.thermophoresis = solid.thermophoresis || force == "thermophoresis";
+    }
+    if (solid.unsteady && solid.added_mass) {
+        throw InputError(Diagnostic{.key = "particles.forces",
+                                    .line = line_of(table, "forces"),
+                                    .message = "\"inviscid_unsteady\" includes the added mass, which \"added_mass\" would add again",
+                                    .fix = "Keep one of the two: \"inviscid_unsteady\" in compressible flow"});
     }
 }
 
@@ -417,6 +431,12 @@ particles::Droplet read_droplet(const Input & input, const Input & table, const 
         throw InputError(Diagnostic{.key = "particles.forces",
                                     .line = line_of(table, "forces"),
                                     .message = "\"basset_history\" is not available for droplets yet",
+                                    .docs = DROPLET_DOCS});
+    }
+    if (motion.unsteady) {
+        throw InputError(Diagnostic{.key = "particles.forces",
+                                    .line = line_of(table, "forces"),
+                                    .message = "\"inviscid_unsteady\" is not available for droplets yet",
                                     .docs = DROPLET_DOCS});
     }
     if (motion.thermophoresis) {
@@ -873,7 +893,7 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
                                          " is inconsistent.");
             }
         }
-        // The history of the Basset force continues if the file has it, else starts at the first step
+        // The histories of the forces continue if the file has them, else start at the first step
         const uint32_t n_history = solid.n_history();
         const std::vector<double> * restored_history = n_history > 0 ? find_array("PARTICLE_HISTORY") : nullptr;
         if (restored_history && restored_history->size() != size_t(n_history) * n_restored) {
@@ -1208,7 +1228,8 @@ void Particles::velocity(const ParticleView & x_stage, const ParticleView & dxdt
     const particles::QuantityFunctor q = quantities.functor();
     const bool observe = first_stage && q.size() > 0;
     const uint32_t n_aux = aux_width(), n_quantity_aux = quantities.n_aux();
-    const bool inertia = is_solid, heat = heated, history = solid.history;
+    const bool inertia = is_solid, heat = heated, history = solid.history, unsteady = solid.unsteady;
+    const uint32_t unsteady_at = n_quantity_aux + solid.unsteady_at();
     const particles::Solid shared = solid;
     const auto Gp = G_point;
     const auto pc = point_cell;
@@ -1263,7 +1284,8 @@ void Particles::velocity(const ParticleView & x_stage, const ParticleView & dxdt
             } else {
                 sphere.rates(Ws, G, values, values + N_DIM, step_dt, first_stage, start.data() + size_t(n_start) * s,
                              rate, history ? a.data() + size_t(n_aux) * s + n_quantity_aux : nullptr,
-                             history ? time() : 0.0_r);
+                             history || unsteady ? time() : 0.0_r,
+                             unsteady ? a.data() + size_t(n_aux) * s + unsteady_at : nullptr);
                 FOR_I_DIM v[i] = values[N_DIM + i];
                 d = static_cast<double>(sphere.diameter);
                 if (heat) Tp = static_cast<double>(sphere.temperature(values + N_DIM));
@@ -1527,8 +1549,8 @@ void Particles::fields(Kokkos::View<rtype *[N_CONSERVATIVE]> W, FaceReconstructi
     const auto Y = scalars;
     const auto scratch = work;
     const auto a = aux;
-    const bool history = solid.history;
-    const uint32_t history_at = quantities.n_aux();
+    const bool history = solid.history, unsteady = solid.unsteady;
+    const uint32_t history_at = quantities.n_aux(), unsteady_at = history_at + solid.unsteady_at();
     constexpr uint32_t MAX_START = particles::Droplet::N_START;
     static_assert(particles::Solid::TAU_T + 1 <= MAX_START);
     gated::parallel_for("particle_field_sources", capacity, KOKKOS_LAMBDA(const uint32_t s) {
@@ -1552,8 +1574,19 @@ void Particles::fields(Kokkos::View<rtype *[N_CONSERVATIVE]> W, FaceReconstructi
             rtype h[particles::Solid::T_REF + 1];
             const bool started = history && a(s, history_at + particles::Solid::T_REF) > 0.0_r;
             if (started) for (uint32_t j = 0; j <= particles::Solid::T_REF; j++) h[j] = a(s, history_at + j);
-            sphere.rates(Ws, G, position, y, 0.0_r, true, start, rate, started ? h : nullptr,
-                         started ? h[particles::Solid::T_LAST] : 0.0_r);
+            // The inviscid unsteady force likewise, the gas's change since then left out: its history alone
+            const rtype t = started ? h[particles::Solid::T_LAST] : 0.0_r;
+            rtype iu[particles::Solid::IU_SIZE];
+            if (unsteady) {
+                for (uint32_t j = 0; j < particles::Solid::IU_SIZE; j++) iu[j] = a(s, unsteady_at + j);
+                FOR_I_DIM {
+                    iu[particles::Solid::IU_MOMENTUM + i] = Ws[0] * Ws[1 + i];
+                    iu[particles::Solid::IU_V + i] = y[i];
+                }
+                iu[particles::Solid::IU_RHO] = Ws[0];
+                iu[particles::Solid::IU_T] = t;
+            }
+            sphere.rates(Ws, G, position, y, 0.0_r, true, start, rate, started ? h : nullptr, t, unsteady ? iu : nullptr);
             sphere.exchange(position, y, rate, o);
         }
         FOR_I_CONSERVATIVE values(s, i) = static_cast<double>(parcel * o[i]);
@@ -1891,9 +1924,10 @@ void Particles::relocate() {
     const auto e = restitution;
     const auto step = step_start;
     const auto a = aux;
-    // The history of the Basset force turns with the particle across rotational periodic sides
-    const bool turn_history = solid.history && mesh->periodic_maps().rotated();
-    const uint32_t history_at = quantities.n_aux();
+    // The histories of the forces turn with the particle across rotational periodic sides
+    const bool basset = solid.history, unsteady = solid.unsteady;
+    const bool turn_history = (basset || unsteady) && mesh->periodic_maps().rotated();
+    const uint32_t history_at = quantities.n_aux(), unsteady_at = history_at + solid.unsteady_at();
     gated::parallel_for("particle_relocate", capacity, KOKKOS_LAMBDA(const uint32_t s) {
         if (ids(s) == EMPTY) return;
         uint32_t c = start(s);
@@ -1949,12 +1983,15 @@ void Particles::relocate() {
         bool turned = false;
         FOR_I_DIM for (uint8_t j = 0; j < N_DIM; j++) turned = turned || axes[j * N_DIM + i] != (i == j ? 1.0_r : 0.0_r);
         if (!turned) return;
-        for (uint32_t k = 0; k <= particles::BASSET_MODES; k++) {
-            // The z_k, then the slip at the last step's start
-            rtype * h = &a(s, history_at + N_DIM * k);
+        const auto turn = [&](rtype * h) {
             rtype r[N_DIM] = {};
             for (uint8_t j = 0; j < N_DIM; j++) FOR_I_DIM r[i] += axes[j * N_DIM + i] * h[j];
             FOR_I_DIM h[i] = r[i];
+        };
+        // The z_k, then the slip at the last step's start
+        if (basset) for (uint32_t k = 0; k <= particles::BASSET_MODES; k++) turn(&a(s, history_at + N_DIM * k));
+        if (unsteady) {
+            for (uint32_t k = 0; k < particles::Solid::IU_VECTORS; k++) turn(&a(s, unsteady_at + N_DIM * k));
         }
     });
     evaluate_crossings();
@@ -2341,6 +2378,7 @@ std::vector<std::pair<std::string, std::string>> Particles::settings() const {
         if (solid.added_mass) solid_text += ", added mass";
         if (solid.lift) solid_text += ", Saffman lift";
         if (solid.history) solid_text += ", Basset history";
+        if (solid.unsteady) solid_text += ", inviscid unsteady force";
         if (solid.thermophoresis) {
             solid_text += ", thermophoresis (conductivity " + logging::real(static_cast<double>(solid.conductivity)) + ")";
         }

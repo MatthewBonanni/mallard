@@ -374,6 +374,7 @@ through shear, `forces` adds the forces of
 |---|---|---|---|
 | `"pressure_gradient"` | `-grad p / rho_p` in place of the buoyancy `-g rho / rho_p` (equal in a gas at rest) | the gas accelerates: `rho / rho_p` is not small and the flow has strong pressure gradients (shocks, nozzles, vortex cores) | cheap: reads the cell's pressure gradient, already computed for the gas state at the particle |
 | `"added_mass"` | half the displaced gas mass, accelerated with the gas: `rho_p` becomes `rho_p + rho / 2` in `tau` and the inertia, and `(rho g - grad p) / 2` is added to the force | `rho / rho_p` is not small (bubbles, light particles in dense gas) | cheap: the same gradient, and a few operations |
+| `"inviscid_unsteady"` | the compressible added mass of [Parmar et al. (2011)](../references.md#parmar-2011): the gas's acceleration `D(rho u)/Dt` over the last few acoustic times `d / c`, weighted by a decaying, oscillating kernel whose area, the added-mass coefficient, grows from 1/2 at low slip Mach number to about 1 at Mach 0.5; the particle's own acceleration with that coefficient as an added mass. In place of `"added_mass"`, which it becomes in slow flow | shocks, blasts and detonations sweep the particles; `rho / rho_p` not small, or the first acoustic times matter (peak loads) | moderate: 15 values per particle in 2D, 20 in 3D, advanced once a step |
 | `"saffman_lift"` | the shear lift of [Saffman (1965)](../references.md#saffman-1965), `1.615 (6 / (pi d)) sqrt(rho mu / abs(w)) (u - v) x w` per volume, `w` the vorticity | particles slip through shear layers and boundary layers | cheap: the velocity gradient, a curl, a square root and a cross product |
 | `"basset_history"` | the history force of [Boussinesq (1885)](../references.md#boussinesq-1885) and [Basset (1888)](../references.md#basset-1888), `(9 / d) sqrt(rho mu / pi)` times the integral of `dw(s) / sqrt(t - s)` over the path, `w = u - v` the slip | the slip changes in less than `tau`: impulsive starts, shocks, `rho / rho_p` not small; a few percent of the drag for heavy particles in gas | expensive: 29 history vectors per particle, kept and summed every stage; order 3/2 in the step |
 | `"thermophoresis"` | the force of [Talbot et al. (1980)](../references.md#talbot-1980) down the temperature gradient, from the particle's thermal `conductivity` | particles below a few µm cross strong temperature gradients: soot and dust near cooled or heated walls, where it can outweigh settling | | cheap: the cell's pressure and density gradients, already computed for the gas state at the particle, and a few operations |
@@ -403,6 +404,28 @@ type = "solid"
 diameter = 50e-6
 density = 2500.0
 forces = ["basset_history", "added_mass", "pressure_gradient"]
+```
+
+**Shocks and the inviscid unsteady force.** When a shock passes a particle,
+for a few acoustic times `d / c` the pressure waves it sends round the sphere
+push it far harder than the drag of the flow behind the shock: up to ten
+times, in an impulse that sets the early motion of light particles and the
+pressure drop across dense curtains. `"pressure_gradient"` and
+`"inviscid_unsteady"` together give that load
+([theory](../theory/particles.md#inviscid-unsteady-force)). A particle much
+smaller than the cells sees the shock smeared over them, so its force is
+spread over the shock's passage through its cell rather than the acoustic
+time, but the impulse it receives is the same, whatever the particle's size
+against the cell and the kernel's against the step: what matters for its
+motion afterwards. Restart files carry the force's history.
+
+```toml
+[particles]
+type = "solid"
+diameter = 100e-6
+density = 2500.0
+drag = "singh"
+forces = ["pressure_gradient", "inviscid_unsteady"]
 ```
 
 With the history force, trajectories converge at order 3/2 in the step
@@ -448,7 +471,7 @@ small) and, unless coupled two-way, does not heat the gas. Particle expressions 
 | `density` | required | Material density `rho_p` |
 | `drag` | `"schiller_naumann"` | `"stokes"`, `"schiller_naumann"` or `"singh"` |
 | `gravity` | `[source] gravity`, else none | Gravity on the particles |
-| `forces` | `[]` | Further forces: `"pressure_gradient"`, `"added_mass"`, `"saffman_lift"`, `"basset_history"`, `"thermophoresis"` |
+| `forces` | `[]` | Further forces: `"pressure_gradient"`, `"added_mass"`, `"inviscid_unsteady"`, `"saffman_lift"`, `"basset_history"`, `"thermophoresis"` |
 | `conductivity` | required with `"thermophoresis"` | Particle thermal conductivity `k_p` |
 | `specific_heat` | none (no heat transfer) | Particle specific heat `c_p`: tracks the particle temperature |
 | `velocity` | the gas velocity at each seed | Velocity of every seeded particle |
