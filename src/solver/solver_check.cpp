@@ -1224,11 +1224,14 @@ void Solver::check_particles(CheckReport & r) {
     double largest = particle_fields.is_allocated() ? largest_in_column(particle_fields, mesh->n_owned(), 0) : 0.0;
     if (is_distributed()) largest = comm::allreduce(largest, comm::Op::MAX);
     if (largest > particles::VOLUME_FRACTION_LIMIT) {
+        const std::string volume = particles->volume_filtered()
+                                       ? ""
+                                       : "; the volume the particles take from the gas matters too: set volume_filtered "
+                                         "= true in [particles]";
         r.warning(diagnostic_code::PARTICLE_VOLUME_FRACTION,
                   logging::format("particle volume fraction up to %.3g, above %.3g: the suspension is not dilute, so "
-                                  "collisions (four-way coupling) and the volume the particles take from the gas, which "
-                                  "the model leaves out, matter there",
-                                  largest, particles::VOLUME_FRACTION_LIMIT));
+                                  "collisions (four-way coupling), which the model leaves out, matter there",
+                                  largest, particles::VOLUME_FRACTION_LIMIT) + volume);
     }
 }
 

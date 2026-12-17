@@ -22,6 +22,7 @@
 #include "launch_bounds.h"
 #include "region_motion.h"
 #include "viscous_flux.h"
+#include "volume_filter.h"
 
 namespace {
 
@@ -200,6 +201,8 @@ void Solver::calc_rhs(State state, State rhs_state, rtype t_stage, rtype c) {
     const bool started = reconstruction_started && solution.data() == conservatives.data();
     if (reconstruction_started && !started) discard_reconstruction();
     halo_current = false;
+    const bool filtered = particles && particles->volume_filtered();
+    if (filtered) particles->deposit_gas_fraction(state.particles, [this](const State & s) { halo.exchange(s); });
     update_boundary_states(t_stage, c);
     if (!average_pressure_outlets.empty()) {
         update_average_pressure_outlets(solution);
@@ -293,9 +296,19 @@ void Solver::calc_rhs(State state, State rhs_state, rtype t_stage, rtype c) {
         if (budget_pass) budget_rates_of_fluxes(1);
     }
 
+    if (filtered) {
+        parallel_for_set("filtered_fluxes", rhs_faces,
+                         particles::FilteredFluxes{particles->gas_fraction(), mesh->cells_of_face, face_flux});
+    }
     FaceFluxSumFunctor sum_functor{mesh->offsets_faces_of_cell, mesh->faces_of_cell, mesh->cells_of_face,
                                    face_flux, rhs, mesh->periodic_maps(), mesh->face_shift};
     gated::parallel_for("face_flux_sum", n_owned, sum_functor);
+    if (filtered) {
+        gated::parallel_for("filtered_rates", n_owned,
+                            particles::FilteredRates{particles->gas_fraction(), W_cells, mesh->offsets_faces_of_cell,
+                                                     mesh->faces_of_cell, mesh->cells_of_face, mesh->face_normals,
+                                                     mesh->periodic_maps(), mesh->face_shift, rhs});
+    }
 
     if (axisymmetric) {
         Kokkos::View<rtype *> mu = physics.is_viscous() ? cell_mu : Kokkos::View<rtype *>();
@@ -445,6 +458,9 @@ void Solver::add_sources(const State & solution, const State & rhs_state, const 
 
 void Solver::couple_particles(const State & solution, const State & rhs) {
     particles->couple(solution.particles, rhs, [this](const State & s) { halo.exchange(s); });
+    if (particles->volume_filtered()) {
+        particles->add_gas_fraction_rate(solution, rhs.particles, rhs, W_cells, [this](const State & s) { halo.exchange(s); });
+    }
     if (run_health.ledger.on()) {
         run_health.ledger.add_sources(LedgerSourceTerms{particles->coupling_sources().flow}, mesh->n_owned());
     }

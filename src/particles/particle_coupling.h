@@ -73,10 +73,12 @@ class Deposition {
          *        result() holds per owned cell the flow-block columns in flow and the rest in species.
          * @param positions The slots' positions (in their cells' frames), the first N_DIM of every stride values.
          * @param exchange Fills the halo cells of a State from their owners (a no-op undistributed).
+         * @param velocities If given (same stride), the result is instead the deposit's rate of change while the
+         *        positions move at these velocities and the slots stay in their cells (0 without a width).
          */
         void deposit(const Kokkos::View<uint64_t *> & ids, const Kokkos::View<uint32_t *> & cells,
                      const ParticleView & positions, uint32_t stride,
-                     const std::function<void(const State &)> & exchange);
+                     const std::function<void(const State &)> & exchange, const ParticleView & velocities = {});
 
         /** @brief The deposited sums (or their spread), per owned cell. */
         const State & result() const { return sums; }

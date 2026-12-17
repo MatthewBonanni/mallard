@@ -192,6 +192,7 @@ struct Solid {
     rtype gravity[N_DIM] = {};
     rtype gas_gravity[N_DIM] = {};  // of [source], in the fluid acceleration of the added mass
     bool pressure_gradient = false;
+    bool volume_filtered = false;  // the gas takes the pressure gradient's reaction through its gas fraction
     bool added_mass = false;
     bool lift = false;
     bool thermophoresis = false;
@@ -267,9 +268,11 @@ struct Solid {
      *        receives the opposite of the particle's change less gravity's: -m (dv/dt - g) and -m (de/dt - g . v),
      *        e = c_p T_p + |v|^2 / 2 (energy_state; without heat transfer only the kinetic part). In a rotating
      *        frame g includes the apparent acceleration of the particle at x (apparent()), whose Coriolis part
-     *        does no work.
+     *        does no work. Volume filtered, less the pressure gradient's force -V_p grad p (G the gas gradients)
+     *        and its work: the gas exerts it through its gas fraction (p grad alpha) instead.
      */
-    KOKKOS_INLINE_FUNCTION void exchange(const rtype * x, const rtype * y, const rtype * rate, rtype * out) const {
+    KOKKOS_INLINE_FUNCTION void exchange(const rtype * x, const rtype * y, const rtype * rate, rtype * out,
+                                         const rtype * G = nullptr) const {
         const rtype m = mass();
         rtype work = 0.0_r, gravity_work = 0.0_r, g[N_DIM];
         FOR_I_DIM g[i] = gravity[i];
@@ -285,6 +288,14 @@ struct Solid {
             gravity_work += y[i] * g[i];
         }
         out[N_DIM + 1] = -m * ((heated() ? rate[2 * N_DIM] : work) - gravity_work);
+        if (volume_filtered) {
+            const rtype V_p = m / density;
+            FOR_I_DIM {
+                const rtype dp = G[(N_DIM + 1) * N_DIM + i];
+                out[1 + i] -= V_p * dp;
+                out[N_DIM + 1] -= V_p * y[i] * dp;
+            }
+        }
     }
 
     /** @brief Whether the forces read the gradients of the gas state. */

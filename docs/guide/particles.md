@@ -735,12 +735,66 @@ CUDA graphs.
   dilute suspension. `mallard check` warns where particles are larger than a
   tenth of their cell (`W-PARTICLE-SIZE`) and where the particle volume
   fraction exceeds 1% (`W-PARTICLE-VOLUME-FRACTION`): collisions (four-way
-  coupling) and the volume the particles take from the gas are left out.
+  coupling) are left out, and so is the volume the particles take from the gas
+  unless `volume_filtered = true` ([Dense suspensions](#dense-suspensions)).
 - Two-way coupling needs solid particles; tracers are massless. Axisymmetric
   runs are refused.
 - A wide `deposition_width` costs spreading passes per stage, about
   `4 width^2 / h^2` in 2D and `6 width^2 / h^2` in 3D for cells of size `h`,
   each with a halo exchange on several ranks.
+
+## Dense suspensions
+
+```toml
+[particles]
+type = "solid"
+coupling = "two-way"
+volume_filtered = true
+deposition_width = 1e-3   # m, a few cells
+```
+
+Two-way coupling treats the particles as points: they exchange momentum and
+energy with the gas but take none of its volume. Above a volume fraction of a
+few percent that misses how they block the gas: a dense particle curtain
+reflects a stronger shock and transmits a weaker one than point particles do,
+and the gas accelerates through the gaps between them. With
+`volume_filtered = true` the gas fills only the fraction
+`alpha = 1 - PARTICLE_VOLUME_FRACTION` of each cell, the volume fraction
+deposited at every stage as the coupling sources are. Its mass, momentum and
+energy per unit of the cell's volume are `alpha` times those of the gas, their
+fluxes `alpha` times the gas's, and where `alpha` varies the gas pushes on the
+particles' volume with the force `p grad(alpha)`: a layer of particles is an
+area change of `alpha` for the gas, as in a nozzle
+([theory](../theory/particles.md#volume-filtered-gas)). The particles feel the
+gas's pressure gradient over their volume (`"pressure_gradient"` in `forces`
+is implied), and the gas exerts it on them through `alpha` rather than as a
+coupling source; as they move they push the gas aside, compressing it in the
+cells they enter, and do the work `p d(phi)/dt` on it.
+
+The cell fields (`RHO`, `U`, `P`, ...) are the gas's own, not averages over
+the cell: in a cell of particles at rest, `RHO` is the density between the
+particles. A gas at rest stays at rest to round-off however the particles are
+spread, and a shock through a fixed layer of particles gives the quasi-1D
+nozzle solution of its area change, converging as the mesh is refined at a
+fixed `deposition_width`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `volume_filtered` | `false` | `true`: the gas takes the volume the particles leave it (`coupling = "two-way"` solid particles with a `deposition_width`) |
+
+**Pitfalls.**
+
+- `deposition_width` must be positive, a few cells: the gas fraction is a
+  field of the mesh and must be smooth on it. The gas keeps its mass (the sum
+  of `alpha rho V`) to the time integrator's accuracy as the particles move,
+  enter and leave, not to round-off, so the run's conservation ledger does not
+  check the gas.
+- Collisions (four-way coupling) are not modeled: nothing stops particles
+  from packing beyond the random close packing of 64%. `mallard check` still
+  warns above 1% (`W-PARTICLE-VOLUME-FRACTION`).
+- Drag and heat transfer use the single-particle laws; their corrections for
+  the neighbors' blockage are not applied yet.
+- Droplets are not volume filtered yet.
 
 ## Evaporating droplets
 

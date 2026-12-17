@@ -382,11 +382,14 @@ void Solver::take_step() {
     }
     run_health.ledger.end_step(static_cast<double>(dt));
     if (particles) {
+        const bool filtered = particles->volume_filtered();
+        if (filtered) particles->hold_gas_fraction(state().particles, [this](const State & s) { halo.exchange(s); });
         particles->remove_evaporated(state(), [this](const State & s) { halo.exchange(s); });
         particles->relocate();
         particles->migrate();
         particles->inject(t + dt, state().flow, nccl_exchange);
         settle_injected_particles();
+        if (filtered) particles->keep_gas(state(), [this](const State & s) { halo.exchange(s); });
         if (particles->sort_due(step + 1)) particles->sort();
     }
     if (double_flux) {
