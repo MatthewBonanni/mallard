@@ -61,6 +61,28 @@ BDF2 conserves it to the accuracy of the scheme.
 A `[[boundaries]]` entry for `solid_interface` is optional; when given it must
 have `type = "wall_isothermal"`, and its `T` serves only until the first stage.
 
+### Curved interfaces
+
+A curved interface, such as the surface of a heated cylinder, is curved to
+both the flow and the solids, as any [curved boundary](meshes.md#curved-boundaries):
+give the interface's faces high-order nodes in the mesh file, as a boundary
+zone named `solid_interface` of second- or third-order lines (Gmsh `line3`,
+`line4`; in 3D the high-order surface elements), or name that zone with
+linear elements and project it with `[[mesh.curved]]`:
+
+```toml
+[[mesh.curved]]
+zone = "solid_interface"        # a zone of the mesh file, between core and flow
+type = "circle"
+center = [0.0, 0.0]
+radius = 2.5e-6
+```
+
+The cells on either side then get the curved face's geometry, so the flow and
+the solids meet on the same curve. The solids' own outer zones can be curved
+the same way. Without a `solid_interface` zone in the file, the interface is
+the polygon of its straight faces.
+
 Zones of the mesh file that bound both flow and solid cells, like the `bottom`
 of a domain whose lower part is solid, take both a `[[boundaries]]` entry (for
 the flow's faces) and a `[[solid_boundaries]]` entry (for the solids').

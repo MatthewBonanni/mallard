@@ -1,6 +1,6 @@
 # Conjugate heat transfer
 
-Status: implemented (#437), stages 1 to 3. Not yet: ledger terms, probes and
+Status: implemented (#437), stages 1 to 3, and curved interfaces (#1757). Not yet: ledger terms, probes and
 region snapshots in solids, sources over regions (they are per solid zone),
 and the Luikov, heated-cylinder and flame-quenching validations. Decisions are marked **Decision**, and the alternatives
 considered are kept with each, so a decision can still be revisited.
@@ -132,6 +132,37 @@ coupling is therefore conservative by construction, whatever the fluid's
 reconstruction. Continuity of the two-point part makes this a Robin-type
 coupling, and avoids the instability of Dirichlet-Neumann partitioning when
 $k_f/d_f \gtrsim k_s/d_s$.
+
+### Curved interfaces
+
+The interface faces are interior faces of the case's mesh, which carry no
+high-order data of their own, so a curved interface comes from a boundary
+zone of the file named `solid_interface` (its high-order elements, or a
+`[[mesh.curved]]` projection). `split_block` keeps that zone's faces, with
+their high-order nodes, in both blocks, where the meshes built from them put
+them in the interface zone they create anyway. The curved surfaces of each
+side are gathered from its block, which names every zone of the file, so a
+`[[mesh.curved]]` entry for a zone of one side alone is valid on both, and
+both meshes get `Mesh::apply_curved` with the same faces. The interface is
+then the same curve to both: the two sides' cells tile the domain exactly
+(in the annulus test, on 48 cells around, the solid ring's area to 1e-12
+where straight solid faces lose 2.9e-3 of it), and in 3D the curved faces'
+area vectors, exact for their edges, are the same on both sides. Pairing is
+by corner coordinates, which curving does not move. The two-point fluxes of
+both sides keep the flat face centroid and the area vector, as the flow's
+viscous fluxes do, which is second order on curved faces (1.91 between 24
+and 48 cells around in the annulus test).
+
+Two details keep distributed runs the serial run bit for bit. The solids'
+halo cells take their owners' centroids and volumes, as the flow's do,
+because a halo cell may lack the curved face that curves it. And a serial
+split numbers each side's nodes in the file's order, not in the order its
+cells reach them, because the curved geometry orients each curved edge by
+comparing its nodes' ids, and a distributed split keeps the file's ids.
+
+A face of the file's `solid_interface` zone that is not between flow and
+solid is reported by the pairing (a face between the flow and no solid) or,
+between two cells of one side, by the mesh.
 
 ## 3. Time coupling (decision 3)
 

@@ -31,15 +31,16 @@ MeshBlock side_of(const MeshBlock & block, const std::vector<uint8_t> & is_solid
 
     std::vector<int64_t> new_node;
     if (whole) {
+        // Numbered in the block's order, so that comparisons of node ids (which orient curved edges) come out as
+        // in a distributed split, which keeps the block's ids
         new_node.assign(block.n_nodes(), -1);
         for (const uint64_t c : kept) {
-            for (uint64_t k = block.cell_offsets[c]; k < block.cell_offsets[c + 1]; k++) {
-                int64_t & n = new_node[block.cell_nodes[k]];
-                if (n < 0) {
-                    n = static_cast<int64_t>(out.node_coords.size());
-                    out.node_coords.push_back(block.node_coords[block.cell_nodes[k]]);
-                }
-            }
+            for (uint64_t k = block.cell_offsets[c]; k < block.cell_offsets[c + 1]; k++) new_node[block.cell_nodes[k]] = 0;
+        }
+        for (uint64_t g = 0; g < block.n_nodes(); g++) {
+            if (new_node[g] < 0) continue;
+            new_node[g] = static_cast<int64_t>(out.node_coords.size());
+            out.node_coords.push_back(block.node_coords[g]);
         }
     } else {
         out.first_node = block.first_node;
@@ -83,12 +84,6 @@ MeshBlock side_of(const MeshBlock & block, const std::vector<uint8_t> & is_solid
 SplitBlocks split_block(const MeshBlock & block, const std::vector<uint8_t> & solid, const bool whole) {
     if (block.cell_zone.size() != block.n_cells()) {
         throw std::logic_error("split_block: the block has no cell zones");
-    }
-    for (const std::string & name : block.zone_names) {
-        if (name == SOLID_INTERFACE_ZONE) {
-            throw std::runtime_error("Mesh: the boundary zone " + SOLID_INTERFACE_ZONE +
-                                     " is reserved for the faces between the flow and the solids. Rename it.");
-        }
     }
     std::vector<uint8_t> is_solid(block.n_cells(), 0);
     for (uint64_t c = 0; c < block.n_cells(); c++) {

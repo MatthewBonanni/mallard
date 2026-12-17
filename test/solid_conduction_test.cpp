@@ -207,14 +207,6 @@ TEST(SolidConductionTest, SplitDistributedBlocksBuildTheSameMeshes) {
     }
 }
 
-TEST(SolidConductionTest, SplitRejectsAZoneNamedLikeTheInterface) {
-    const std::string path = write_temp_shared("mallard_solid_reserved.msh", two_zone_square(4, 0.0));
-    comm::SelfScope self;
-    MeshBlock block = read_file_block(path);
-    block.zone_names[0] = SOLID_INTERFACE_ZONE;
-    EXPECT_THROW(split_block(block, solid_zones(block, {"right_half"}), true), std::runtime_error);
-}
-
 TEST(SolidConductionTest, LinearFieldIsExactOnASkewedMixedMesh) {
     SKIP_IN_SINGLE_PRECISION("the pure Neumann problem's level drifts by more than the exactness checked");
     // The deferred non-orthogonal parts make the steady solution exact for a linear field
