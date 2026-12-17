@@ -13,7 +13,7 @@ an undershoot where shocks start from a corner remains:
 | Failure at order 4 | Issue | Fixed by |
 |---|---|---|
 | An outgoing acoustic wave amplified on a stretched O-grid (cylinder) | [#975](https://github.com/MatthewBonanni/mallard/issues/975) | [balanced reach](../numerics/teno_e.md#central-stencil) |
-| Growing acoustic modes on graded hexahedra (from 11% cell-to-cell grading; order 6 from 5%, still open) | [#1232](https://github.com/MatthewBonanni/mallard/issues/1232) | [balanced reach](../numerics/teno_e.md#3d-stability), at order 4 |
+| Growing acoustic modes on graded hexahedra (from 11% cell-to-cell grading; order 6 from 5%) | [#1232](https://github.com/MatthewBonanni/mallard/issues/1232) | [balanced reach](../numerics/teno_e.md#3d-stability) |
 
 ## Setup
 
@@ -239,9 +239,8 @@ cells, so it is not done.
 
 ## What would change the default
 
-[#975](https://github.com/MatthewBonanni/mallard/issues/975) and order 4's
-part of [#1232](https://github.com/MatthewBonanni/mallard/issues/1232) are
-fixed. When this page's cases pass at order 4, the
+[#975](https://github.com/MatthewBonanni/mallard/issues/975) and
+[#1232](https://github.com/MatthewBonanni/mallard/issues/1232) are fixed. When this page's cases pass at order 4, the
 [corner undershoot](#shocks-undershoots) included, `high_order` can move to
 order 4. Until then, order 4 is an explicit choice for smooth flow:
 `[numerics.face_reconstruction] order = 4` under `high_order`.

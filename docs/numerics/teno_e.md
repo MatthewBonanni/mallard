@@ -340,6 +340,23 @@ reach far enough and keep their stencils. A reach of 1.5 spacings also removes
 the Kuhn mode ($-2.7\times10^{-9}$), but makes graded hexahedra grow again at
 $\beta$ = 0.6 and 0.9 (4e-5).
 
+**Balanced reach at order 6** (#1232). In 3D, order 6 needs the same reach,
+$\eqref{eq:reach}$ with $r = 5$ (2.25 spacings), but reaches it another way.
+Its six layers along an axis are two on one side of the cell and three on the
+other unless the stencil reaches three on both; on a hexahedral lattice the
+third layer holds only the axial cell. Graded, physical distance takes that
+cell on the finer side only, and the linearized scheme grows
+([graded hexahedra](#3d-stability)). Ranking in the spacing metric does not
+remove it, and searching on to larger stencils in the same order does but
+costs up to 1.7 times the face-value error. So a stencil of degree 5 within
+the Lebesgue bound that falls short on one side takes, ahead of their turn,
+the nearest further candidates that reach farther on that side, until it
+reaches far enough (`BALANCE_DEGREE`). If it then exceeds the Lebesgue bound,
+or no candidate reaches farther, it keeps the stencil it had. This applies
+only to cells ranked by physical distance, away from curved walls and outside
+slabs; every regular tiling keeps its stencils bit for bit. In 2D order 6
+does not take the rule.
+
 **Pyramids at odd degrees.** At orders 4 and 6 ($r = 3$, 5), a pyramid
 starts from
 $n_0 = \max\left(\lceil f N_r\rceil, \lceil 2.5\,N_{r+1}\rceil\right)$
@@ -984,9 +1001,9 @@ periodic box of $16^3 \times 6$ Kuhn tetrahedra (2 threads of an Apple M4
 Pro, SSPRK3) a step takes 378 ms instead of 323 (+17%), and the setup
 0.60 s instead of 0.59. Other cells keep their stencils and their cost.
 
-**Graded hexahedra** (#1232). Order 6 grows on hexahedra graded along one
-axis from 5% cell-to-cell growth, and order 4, with its weighted fit, grew
-from 11% until the [balanced reach](#central-stencil); the default
+**Graded hexahedra** (#1232). Order 6 grew on hexahedra graded along one
+axis from 5% cell-to-cell growth, and order 4, with its weighted fit, from
+11%, until the [balanced reach](#central-stencil) of each; the default
 order 5 and order 3 do not.
 On a periodic box of 24 cells along x with `stretching = [β, 0, 0]` and cells
 of the mean spacing across, the fastest mode is a sound wave along the grading,
@@ -1001,10 +1018,42 @@ over the mean cell size), the column as the block of a Bloch analysis:
 | order 4 | < 1e-9 | 5.1e-2 | 3.8e-2 |
 | order 6 | 5.7e-2 | 4.7e-2 | 5.1e-5 |
 | order 4, with the balanced reach | < 1e-7 | < 1e-7 | < 1e-7 |
+| order 6, with the balanced reach | < 1e-7 | < 1e-7 | < 1e-7 |
 
-The [balanced reach](#central-stencil) (#975), which the other rows predate,
-keeps order 4's stencils balanced along the grading; at order 6 it lowers the
-rates at β = 0.6 and 0.9 only to 3.6e-2. The cause is the ranking by physical distance. On the uniform box every cell
+The [balanced reach](#central-stencil) (#975, #1232), which the other rows
+predate, keeps the stencils balanced along the grading. Ranking order 6 in the
+spacing metric, as order 4 does, lowers its rates at β = 0.6 and 0.9 only to
+3.6e-2. At order 6 the default stencils of the uniform box hold 122 entries,
+with 1, 21, 25, 28, 25, 21 and 1 cells at x offsets −3 to 3. Graded by
+β = 0.3 (2.5% cell-to-cell), physical distance drops one of the two axial cells
+three layers out, on the coarser side, and the rate is already 6.2e-2. The
+eigenvalues of the whole linearized operator of the 24 × 3 × 3 box with the
+balanced reach:
+
+| β | 0 | 0.3 to 0.9 | 1.2 | 1.5 | 1.8 |
+|---|---|---|---|---|---|
+| order 6, before | 4e-10 | 4.7e-2 to 6.2e-2 | 1.1e-2 | 5.1e-5 | 7.5e-3 |
+| order 6, balanced reach | 4e-10 | < 3e-10 | 1.2e-8 | 2.7e-7 | 1.3e-6 |
+
+on 24 × 6 × 6 the same (6e-10 at β = 0.9, 2.7e-7 at 1.5), and with
+`stencil_factor` 1.5 to 3. What remains from β = 1.2 is the longest sound wave
+of the box (24 cells), one e-folding in $4\times10^6\,h/c$ at β = 1.5; orders
+3 to 5 stay below 1e-9. Searching on to the first larger stencil that reaches
+far enough, in the ranking's order, also stabilizes β ≤ 1.5 but not 1.8, and
+costs up to 1.7 times the interior face-value error at β = 0.9. Taking only
+the missing candidates leaves the error where it was (`smooth_conservatives`
+on walled $n^3$ boxes, balanced over before):
+
+| Mesh | n | Max error | Mean error | Mean, interior |
+|---|---|---|---|---|
+| `stretching = [0.9, 0, 0]` | 8 / 16 | 1.00 / 1.00 | 1.00 / 0.98 | 1.00 / 0.98 |
+| `stretching = [1.5, 0, 0]` | 8 / 16 / 24 | 1.00 / 1.16 / 0.98 | 1.00 / 1.02 / 1.03 | 1.00 / 1.01 / 1.02 |
+| `stretching = [1, 1, 1]` | 8 / 16 | 1.00 / 0.96 | 1.00 / 1.01 | 1.00 / 1.01 |
+| tetrahedra, prisms, pyramids, mixed, graded | 6 | 1.00 | 1.00 | 1.00 |
+
+Uniform boxes of every tiling keep their stencils.
+
+The cause is the ranking by physical distance. At order 4, on the uniform box every cell
 takes the same 56 entries, symmetric along x (5, 13, 20, 13 and 5 cells at
 x offsets −2 to 2). Grading splits each equidistant shell of the lattice by
 the side and the direction of its members: at β = 1.5 neighbors take 39 to 79
@@ -1043,9 +1092,8 @@ shells it nearly restores. None of it is adopted:
 - Each key needs the spacing of every candidate, which a partition's
     outermost halo layer lacks.
 
-`TENO3DGradedLattice` records the rates of order 6 at β = 0.6 and 0.9, keeps
-orders 3 and 5 below 1e-7 at β = 1.5 and order 4 at every β;
-a fix gives order 6 that bound.
+`TENO3DGradedLattice` keeps every order below 1e-7: orders 3 and 5 at
+β = 1.5, orders 4 and 6 at β = 0.6, 0.9 and 1.5.
 
 **Ranking metric.** Physical distance on thin cells takes the whole
 wall-normal column first and resolves the other directions only through
@@ -1098,8 +1146,7 @@ changed by +10% (hexahedra, walls only), +22% (prisms), +11% (tetrahedra),
     an outgoing acoustic wave on a radially stretched O-grid (#975) and grew
     acoustic modes on graded hexahedra from 11% cell-to-cell grading
     (#1232); with the [balanced reach](#central-stencil) it passes both
-    checks, but order 6 still grows on graded hexahedra from 5%
-    ([graded hexahedra](#3d-stability)). Its undershoots
+    checks. Its undershoots
     ahead of plane shocks, once about 10 times order 5's (#977), are down to
     order 5's on quads ([troubled cells](#troubled-cells)); where shocks start
     from a corner it still undershoots. The odd-even wall
