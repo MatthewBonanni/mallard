@@ -4,10 +4,12 @@ Needs a build with -DMallard_ENABLE_PYTHON_BINDINGS=ON: the mallard executable o
 and the extension module next to its library; skipped without them. One session for the whole module: Kokkos
 starts once per process.
 """
+import gc
 import json
 import os
 import subprocess
 import sys
+import weakref
 
 import numpy as np
 import pytest
@@ -281,6 +283,17 @@ def test_progress_output_and_record_callbacks_and_the_log_sink(tmp_path, monkeyp
     assert all(o.files and o.files[0].bytes > 0 for o in outputs)
     assert messages and all(m.level == "info" and "\033" not in m.text for m in messages)
     assert any(m.text.startswith("== Run ") for m in messages)
+
+
+def test_a_log_sink_that_holds_its_solver_lets_it_be_freed(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    solver = mallard.Solver(mallard.Case.from_toml(case_text(2)))
+    solver.set_log(lambda message, s=solver: None)
+    solver.run()
+    freed = weakref.ref(solver)
+    del solver
+    gc.collect()
+    assert freed() is None
 
 
 def test_inputs_are_checked_as_the_executable_checks_them(tmp_path):

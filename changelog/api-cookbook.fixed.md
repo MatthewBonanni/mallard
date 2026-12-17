@@ -1,0 +1,1 @@
+- Python: a solver whose log sink (`Solver.set_log`) holds the solver, as a lambda of a script's globals does, is freed again; it stayed alive until exit, where nanobind reported it as leaked (#1598).

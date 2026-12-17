@@ -23,7 +23,9 @@ int main(int argc, char ** argv) {
 ```
 
 The [tutorial](#tutorial) goes from an install to a case built, run and read in
-code, on one process and on several. Every class, function and member:
+code, on one process and on several; the [API cookbook](api_cookbook.md) has
+recipes for sweeps, coupling, external data, notebooks and batch runs. Every
+class, function and member:
 [C++ API reference](cpp_api_reference.md). Every program of this page is in
 [`examples/api`](../../examples/api), which each build of Mallard compiles and
 CI runs. The design: [The C++ library API](../design/cpp_api.md).
@@ -570,8 +572,28 @@ process of it creates the session and runs the same cases.
 
 ## Compatibility
 
-`MALLARD_API_VERSION` in the header and `mallard::api_version()` give the
-version of the API. Until Mallard 1.0 it may change in any minor release (the
-[changelog](../../CHANGELOG.md) lists each change), so rebuild your program for
-each release: `find_package(Mallard)` accepts only an install of the minor
-version it was given, if one is given.
+Until Mallard 1.0, the API may change in any minor release, and the ABI is
+guaranteed only within a patch release: rebuild your program for each release.
+
+- **Versions.** `MALLARD_API_VERSION` in the header and `mallard::api_version()`
+  give the version of the API; Python's `mallard.__version__` is Mallard's.
+  `find_package(Mallard 0.12)` accepts only an install of that minor version.
+  Build against the same C++ standard library as the library.
+- **What may change.** Every class, function and member of `include/mallard/`
+  and every public name of the Python package (the
+  [C++](cpp_api_reference.md) and [Python](python_api.md) references list
+  them). `src/` is internal. The typed configs follow the key catalog: a key
+  renamed in the input is renamed in its setter.
+- **What carries over.** The input is the record of a run, and inputs of earlier
+  releases keep running: a renamed key is still read, with a warning, for at
+  least one minor release, and `mallard input upgrade` rewrites it
+  ([Inputs from older releases](input_files.md#inputs-from-older-releases)). A
+  case built in code writes that same TOML.
+- **How a change is announced.** The [changelog](../../CHANGELOG.md) lists every
+  change of the API under `changed`, `deprecated` or `removed`, in bold, with
+  what to write instead. Where practical, a renamed or removed name stays for
+  one minor release, marked deprecated in the changelog and in its reference
+  entry, before it goes.
+
+From 1.0, the API is stable within a major version, with deprecations announced
+one minor release ahead ([design](../design/cpp_api.md#abi-and-stability-policy)).

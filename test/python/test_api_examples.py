@@ -6,6 +6,7 @@ process of its own (Kokkos starts once per process), on 2 threads. With MALLARD_
 mpi4py), the tutorials also run on 2 ranks, and the programs that need MPI run. Skipped without a 2D build: the
 programs' cases are 2D.
 """
+import json
 import os
 import re
 import shutil
@@ -22,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ROOT / "examples" / "api"
 MPI = os.environ.get("MALLARD_TEST_MPI") == "1" and shutil.which("mpirun") is not None
 NEEDS_MPI = {"communicator"}
+MODULES = {"tube"}  # imported by the programs, not run
 
 
 def built_examples():
@@ -52,7 +54,7 @@ SETUP = {"first_run": sod}
 
 
 def run(command, d, ranks=1):
-    env = {**os.environ, "OMP_NUM_THREADS": "2", "KOKKOS_NUM_THREADS": "2"}
+    env = {**os.environ, "OMP_NUM_THREADS": "2", "KOKKOS_NUM_THREADS": "2", "MPLBACKEND": "Agg"}
     if ranks > 1:
         command = ["mpirun", "-n", str(ranks), "--oversubscribe"] + command
         env = {k: v for k, v in env.items() if not k.startswith(("OMPI_", "PMIX_", "PRTE_", "PMI_"))}
@@ -85,9 +87,21 @@ def test_cpp_program(name, tmp_path):
 
 
 @python
-@pytest.mark.parametrize("name", sorted(p.stem for p in SOURCES.glob("*.py") if p.stem not in NEEDS_MPI))
+@pytest.mark.parametrize("name", sorted(p.stem for p in SOURCES.glob("*.py") if p.stem not in NEEDS_MPI | MODULES))
 def test_python_program(name, tmp_path):
     run(python_command(name), prepared(tmp_path, name))
+
+
+@python
+def test_the_notebook_runs_cell_by_cell(tmp_path):
+    """The code cells, in order, as a kernel runs them; matplotlib draws without a display."""
+    pytest.importorskip("matplotlib")
+    notebook = json.loads((SOURCES / "notebook.ipynb").read_text())
+    cells = ["".join(c["source"]) for c in notebook["cells"] if c["cell_type"] == "code"]
+    d = prepared(tmp_path, "notebook")
+    (d / "notebook.py").write_text("\n\n".join(cells) + '\nplt.savefig("notebook.png")\n')
+    run([sys.executable, "notebook.py"], d)
+    assert (d / "notebook.png").stat().st_size > 0
 
 
 def results(out):
