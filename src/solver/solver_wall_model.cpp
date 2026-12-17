@@ -28,6 +28,17 @@ void Solver::init_wall_model(const std::vector<int32_t> & face_bc, const std::ve
     wall_model = make_wall_model_data(*mesh, face_bc, bcs, wall_model_specs,
                                       is_distributed() ? distribution.layer : std::vector<uint8_t>(), halo_layers,
                                       wall_model_points);
+    wall_model_forcing = std::any_of(wall_model_specs.begin(), wall_model_specs.end(), [](const WallModelSpec & spec) {
+        return spec.parameters.type == WallModelType::NON_EQUILIBRIUM;
+    });
+    if (wall_model_forcing && is_mixture()) {
+        throw InputError("boundaries.wall_model: model \"non_equilibrium\" is not available with gas mixtures yet; use "
+                         "\"equilibrium\" or \"gfm\".");
+    }
+    if (wall_model_forcing && frame.on) {
+        throw InputError("boundaries.wall_model: model \"non_equilibrium\" is not available in a rotating [frame] "
+                         "yet; use \"equilibrium\" or \"gfm\".");
+    }
     wall_model_work = Kokkos::View<double **, Kokkos::LayoutRight>();
     if (is_mixture() && !mixture.tabulated()) {
         wall_model_work = Kokkos::View<double **, Kokkos::LayoutRight>("wall_model_work", wall_model.faces.extent(0),
@@ -50,6 +61,13 @@ WallModelFunctor Solver::wall_model_functor() const {
         functor.values = transport_values;
         functor.mixture_gradients = transport_gradients;
         functor.work = wall_model_work;
+    }
+    if (wall_model_forcing) {
+        if (has_gravity) FOR_I_DIM functor.gravity[i] = static_cast<double>(gravity[i]);
+        if (hold_mass_flow) {
+            functor.mass_flow = mass_flow_totals;
+            FOR_I_DIM functor.mass_flow_direction[i] = static_cast<double>(mass_flow_direction[i]);
+        }
     }
     return functor;
 }

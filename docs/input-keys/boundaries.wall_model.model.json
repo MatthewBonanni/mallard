@@ -1,6 +1,6 @@
 {
  "default": "\"gfm\"",
- "description": "`gfm` (default): Griffin, Fu & Moin's (2023) inverse velocity transformation with the generalized Reynolds analogy, for isothermal and adiabatic walls; `equilibrium`: the equilibrium ODE model (thin-layer momentum and energy with a damped mixing length), for every wall type",
+ "description": "`gfm` (default): Griffin, Fu & Moin's (2023) inverse velocity transformation with the generalized Reynolds analogy, for isothermal and adiabatic walls; `equilibrium`: the equilibrium ODE model (thin-layer momentum and energy with a damped mixing length), for every wall type; `non_equilibrium`: the same with the pressure gradient, convection and body forces (gravity, the `mass_flow` force) of the exchange point across the layer, for every wall type of a single gas, not in a rotating `[frame]`; it over-predicts attached flows' wall stress by about `h / (9 delta)` ([LES guide](docs/guide/les.md#wall-models-wall_model))",
  "dims": [
   3
  ],

@@ -21,11 +21,12 @@
 #include "common.h"
 #include "physics.h"
 
-enum class WallModelType : uint8_t { NONE = 0, EQUILIBRIUM, GFM };
+enum class WallModelType : uint8_t { NONE = 0, EQUILIBRIUM, GFM, NON_EQUILIBRIUM };
 
 static const std::unordered_map<std::string, WallModelType> WALL_MODEL_TYPES = {
     {"equilibrium", WallModelType::EQUILIBRIUM},
     {"gfm", WallModelType::GFM},
+    {"non_equilibrium", WallModelType::NON_EQUILIBRIUM},
 };
 
 /** @brief Thermal condition of a modeled wall. */
@@ -57,6 +58,7 @@ struct Input {
     WallThermal thermal = WallThermal::ISOTHERMAL;
     double T_w = 0.0;  // ISOTHERMAL: wall temperature
     double q = 0.0;    // HEAT_FLUX: heat flux into the fluid (0: adiabatic)
+    double F = 0.0;    // NON_EQUILIBRIUM: d(total stress)/dy, the non-equilibrium terms along the flow
 };
 
 /** @brief Wall shear stress, heat flux into the fluid and wall temperature. */
@@ -155,6 +157,11 @@ double initial_stress(const WallModelParameters & P, const double rho_w, const d
  *        k dT/dy + tau_w u = -q_w. Given mu_t and the properties they are
  *        integrated by Simpson's rule on each interval of the grid; mu_t, the
  *        properties and tau_w are iterated to a fixed point.
+ *        The non-equilibrium model is the same with d/dy [(mu + mu_t) du/dy]
+ *        = F (in.F, constant across the layer): the stress is tau_w + F y,
+ *        mu_t takes its velocity scale from |tau_w + F y|, tau_w may take
+ *        either sign, and the energy flux k dT/dy + (tau_w + F y) u is
+ *        constant. F = 0 is the equilibrium model, bitwise.
  */
 KOKKOS_INLINE_FUNCTION
 Output equilibrium(const WallModelParameters & P, const Gas & gas, const Input & in) {
@@ -176,41 +183,51 @@ Output equilibrium(const WallModelParameters & P, const Gas & gas, const Input &
         T[j] = T_wall0 + (in.T - T_wall0) * y[j] / in.h;
     }
     Output out;
+    const double F = P.type == WallModelType::NON_EQUILIBRIUM ? in.F : 0.0;
     double tau = initial_stress(P, in.p / (R * T_wall0), gas.mu(T_wall0), in.U, in.h);
     double tau_prev = 0.0, g_prev = 0.0;
     for (int it = 1; it <= 200; it++) {
         for (int j = 0; j < 2 * N - 1; j++) {
             const double rho = in.p / (R * T[j]);
             const double mu = gas.mu(T[j]);
-            const double y_star = y[j] * Kokkos::sqrt(rho * tau) / mu;
-            const double mu_t = P.kappa * y[j] * Kokkos::sqrt(rho * tau) * damping(y_star, P.A_plus);
+            const double rho_u_tau = Kokkos::sqrt(rho * Kokkos::fabs(tau + F * y[j]));
+            const double y_star = y[j] * rho_u_tau / mu;
+            const double mu_t = P.kappa * y[j] * rho_u_tau * damping(y_star, P.A_plus);
             inv_c[j] = 1.0 / (mu + mu_t);
             inv_k[j] = 1.0 / (cp * (mu / Pr + mu_t / P.Pr_t));
         }
-        // Momentum: u = tau_w int dy / c
-        double sum_c = 0.0;
-        for (int j = 0; j < N - 1; j++) sum_c += (y[j + 1] - y[j]) / 6.0 * (inv_c[j] + 4.0 * inv_c[N + j] + inv_c[j + 1]);
-        const double tau_new = in.U / sum_c;
+        // Momentum: u = tau_w int dy / c + F int y dy / c
+        double sum_c = 0.0, sum_yc = 0.0;
+        for (int j = 0; j < N - 1; j++) {
+            const double w = (y[j + 1] - y[j]) / 6.0;
+            sum_c += w * (inv_c[j] + 4.0 * inv_c[N + j] + inv_c[j + 1]);
+            sum_yc += w * (y[j] * inv_c[j] + 4.0 * y[N + j] * inv_c[N + j] + y[j + 1] * inv_c[j + 1]);
+        }
+        const double tau_new = (in.U - F * sum_yc) / sum_c;
         u[0] = 0.0;
         for (int j = 0; j < N - 1; j++) {
             const double dy = y[j + 1] - y[j];
-            u[N + j] = u[j] + tau_new * 0.25 * dy * (inv_c[j] + inv_c[N + j]);
-            u[j + 1] = u[j] + tau_new * dy / 6.0 * (inv_c[j] + 4.0 * inv_c[N + j] + inv_c[j + 1]);
+            u[N + j] = u[j] + tau_new * 0.25 * dy * (inv_c[j] + inv_c[N + j]) +
+                       F * 0.25 * dy * (y[j] * inv_c[j] + y[N + j] * inv_c[N + j]);
+            u[j + 1] = u[j] + tau_new * dy / 6.0 * (inv_c[j] + 4.0 * inv_c[N + j] + inv_c[j + 1]) +
+                       F * dy / 6.0 * (y[j] * inv_c[j] + 4.0 * y[N + j] * inv_c[N + j] + y[j + 1] * inv_c[j + 1]);
         }
-        // Energy: T = T_w + C int dy / k - tau_w int u dy / k, C = -q_w
-        double sum_k = 0.0, sum_work = 0.0;
+        // Energy: T = T_w + C int dy / k - int (tau_w + F y) u dy / k, C = -q_w
+        double sum_k = 0.0, sum_work = 0.0, sum_ywork = 0.0;
         for (int j = 0; j < N - 1; j++) {
             const double w = (y[j + 1] - y[j]) / 6.0;
             sum_k += w * (inv_k[j] + 4.0 * inv_k[N + j] + inv_k[j + 1]);
             sum_work += w * (u[j] * inv_k[j] + 4.0 * u[N + j] * inv_k[N + j] + u[j + 1] * inv_k[j + 1]);
+            sum_ywork += w * (y[j] * u[j] * inv_k[j] + 4.0 * y[N + j] * u[N + j] * inv_k[N + j] +
+                              y[j + 1] * u[j + 1] * inv_k[j + 1]);
         }
         double C, T_w;
         if (isothermal) {
             T_w = in.T_w;
-            C = (in.T - T_w + tau_new * sum_work) / sum_k;
+            C = (in.T - T_w + tau_new * sum_work + F * sum_ywork) / sum_k;
         } else {
             C = -in.q;
-            T_w = in.T - C * sum_k + tau_new * sum_work;
+            T_w = in.T - C * sum_k + tau_new * sum_work + F * sum_ywork;
         }
         double dT_max = 0.0;
         auto set_T = [&](const int j, const double T_new) {
@@ -221,28 +238,37 @@ Output equilibrium(const WallModelParameters & P, const Gas & gas, const Input &
         set_T(0, T_w);
         for (int j = 0; j < N - 1; j++) {
             const double dy = y[j + 1] - y[j];
-            const double half = 0.25 * dy * (C * (inv_k[j] + inv_k[N + j]) - tau_new * (u[j] * inv_k[j] + u[N + j] * inv_k[N + j]));
+            const double half = 0.25 * dy * (C * (inv_k[j] + inv_k[N + j]) - tau_new * (u[j] * inv_k[j] + u[N + j] * inv_k[N + j]) -
+                                             F * (y[j] * u[j] * inv_k[j] + y[N + j] * u[N + j] * inv_k[N + j]));
             const double full = dy / 6.0 * (C * (inv_k[j] + 4.0 * inv_k[N + j] + inv_k[j + 1]) -
-                                            tau_new * (u[j] * inv_k[j] + 4.0 * u[N + j] * inv_k[N + j] + u[j + 1] * inv_k[j + 1]));
+                                            tau_new * (u[j] * inv_k[j] + 4.0 * u[N + j] * inv_k[N + j] + u[j + 1] * inv_k[j + 1]) -
+                                            F * (y[j] * u[j] * inv_k[j] + 4.0 * y[N + j] * u[N + j] * inv_k[N + j] +
+                                                 y[j + 1] * u[j + 1] * inv_k[j + 1]));
             set_T(N + j, T_a + half);
             T_a += full;
             set_T(j + 1, j == N - 2 ? in.T : T_a);
         }
         // Secant steps on the fixed point's residual tau_new - tau
+        // (with F != 0, tau_w may vanish or reverse: the stress scale is |tau_w| + |F| h)
         const double g = tau_new - tau;
-        const bool done = Kokkos::fabs(g) <= 1e-10 * tau_new && dT_max <= 1e-10;
+        const double tau_scale = Kokkos::fabs(tau_new) + Kokkos::fabs(F) * in.h;
+        const bool done = Kokkos::fabs(g) <= 1e-10 * tau_scale && dT_max <= 1e-10;
         out.tau_w = tau_new;
         out.q_w = -C;
         out.T_w = T_w;
         out.iterations = it;
-        if (done || !(tau_new > 0.0)) {
-            out.converged = done || !(tau_new > 0.0);
+        const bool reversed = F == 0.0 && !(tau_new > 0.0);
+        if (done || reversed) {
+            out.converged = done || reversed;
             break;
         }
         double tau_next = tau_new;
         if (it > 1 && g != g_prev) {
             const double secant = tau - g * (tau - tau_prev) / (g - g_prev);
-            if (secant > 0.5 * tau_new && secant < 2.0 * tau_new) tau_next = secant;
+            if (F == 0.0 ? secant > 0.5 * tau_new && secant < 2.0 * tau_new
+                         : Kokkos::fabs(secant - tau_new) < 0.5 * tau_scale) {
+                tau_next = secant;
+            }
         }
         tau_prev = tau;
         g_prev = g;
