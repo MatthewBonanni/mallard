@@ -351,6 +351,15 @@ class Particles {
          */
         bool volume_filtered() const { return filtered_gas; }
 
+        /** @brief Whether the drag or the heat transfer is for dense suspensions (particles::Solid::dense()). */
+        bool dense() const { return is_solid && !is_droplet && solid.dense(); }
+
+        /**
+         * @brief Whether the particles read the gas fraction that deposit_gas_fraction() deposits at each stage:
+         *        volume filtered or dense().
+         */
+        bool reads_gas_fraction() const { return filtered_gas || dense(); }
+
         /**
          * @brief The gas fraction alpha = 1 - phi of the particles at the stage positions x_stage, deposited as
          *        couple() deposits, into gas_fraction() (halo included).
@@ -777,8 +786,8 @@ class Particles {
         /** @brief Put the child parcels breakup marked in shedding into free slots (capturable). */
         void shed_children();
         particles::Deposition deposition;
-        particles::Deposition volume_deposit;  // volume_filtered: the particles' volume
-        State gas_fractions;           // volume_filtered: (cell, 0) the gas fraction alpha
+        particles::Deposition volume_deposit;  // reads_gas_fraction(): the particles' volume
+        State gas_fractions;           // reads_gas_fraction(): (cell, 0) the gas fraction alpha
         Kokkos::View<rtype *> held_fractions;  // volume_filtered: (owned cell) of hold_gas_fraction()
         particles::Quantities quantities;
         particles::ParticleProbes probes;

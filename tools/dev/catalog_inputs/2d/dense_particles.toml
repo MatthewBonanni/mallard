@@ -1,4 +1,5 @@
-# For the key catalog only (tools/dev/input_catalog.py): volume-filtered solid particles.
+# For the key catalog only (tools/dev/input_catalog.py): volume-filtered solid particles with the drag and
+# heat transfer of dense suspensions.
 
 [run]
 n_steps = 1
@@ -39,6 +40,9 @@ diameter = 0.01
 density = 1000.0
 coupling = "two-way"
 volume_filtered = true
+drag = "tenneti"
+specific_heat = 800.0
+nusselt = "gunn"
 deposition_width = 0.2
 weight = 100.0
 points = [[0.5, 0.5]]

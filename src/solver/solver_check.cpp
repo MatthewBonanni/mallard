@@ -1228,10 +1228,14 @@ void Solver::check_particles(CheckReport & r) {
                                        ? ""
                                        : "; the volume the particles take from the gas matters too: set volume_filtered "
                                          "= true in [particles]";
+        const std::string drag = particles->dense() ? ""
+                                                    : "; the neighbors raise the drag severalfold: choose a dense-suspension "
+                                                      "drag (drag = \"tenneti\", \"gidaspow\" or "
+                                                      "\"khalloufi_capecelatro\")";
         r.warning(diagnostic_code::PARTICLE_VOLUME_FRACTION,
                   logging::format("particle volume fraction up to %.3g, above %.3g: the suspension is not dilute, so "
                                   "collisions (four-way coupling), which the model leaves out, matter there",
-                                  largest, particles::VOLUME_FRACTION_LIMIT) + volume);
+                                  largest, particles::VOLUME_FRACTION_LIMIT) + volume + drag);
     }
 }
 

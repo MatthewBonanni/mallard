@@ -380,6 +380,20 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: the continuum drag of `drag = "singh"`, $C_D = (24/\delta_0^2)(1 + \delta_0/Re_p^{1/2})^2$ with $\delta_0 = 9.4$.
 - <a id="davies-1945"></a>C. N. Davies, Definitive equations for the fluid resistance of spheres, *Proc. Phys. Soc.* 57, 259–270 (1945). [doi:10.1088/0959-5309/57/4/301](https://doi.org/10.1088/0959-5309/57/4/301)
   Used in: the constants of the slip correction of `drag = "singh"` ($A_1 = 2.514$, $A_2 = 0.8$, $A_3 = 0.55$ for $Kn = \lambda/d$).
+- <a id="tenneti-garg-subramaniam-2011"></a>S. Tenneti, R. Garg and S. Subramaniam, Drag law for monodisperse gas–solid systems using particle-resolved direct numerical simulation of flow past fixed assemblies of spheres, *Int. J. Multiphase Flow* 37, 1072–1092 (2011). [doi:10.1016/j.ijmultiphaseflow.2011.05.010](https://doi.org/10.1016/j.ijmultiphaseflow.2011.05.010)
+  Used in: `drag = "tenneti"` of solid particles (`particles::tenneti_drag_factor`, Eq. 43), less its mean pressure gradient's part.
+- <a id="gidaspow-1994"></a>D. Gidaspow, *Multiphase Flow and Fluidization: Continuum and Kinetic Theory Descriptions*, Academic Press, Boston (1994).
+  Used in: `drag = "gidaspow"` of solid particles (`particles::gidaspow_drag_factor`): Ergun's drag below a gas fraction of 0.8, Wen and Yu's above.
+- <a id="ergun-1952"></a>S. Ergun, Fluid flow through packed columns, *Chem. Eng. Prog.* 48, 89–94 (1952).
+  Used in: the dense branch of `drag = "gidaspow"`.
+- <a id="wen-yu-1966"></a>C. Y. Wen and Y. H. Yu, Mechanics of fluidization, *Chem. Eng. Prog. Symp. Ser.* 62, 100–111 (1966).
+  Used in: the dilute branch of `drag = "gidaspow"`.
+- <a id="khalloufi-capecelatro-2023"></a>M. Khalloufi and J. Capecelatro, Drag force of compressible flows past random arrays of spheres, *Int. J. Multiphase Flow* 165, 104496 (2023). [doi:10.1016/j.ijmultiphaseflow.2023.104496](https://doi.org/10.1016/j.ijmultiphaseflow.2023.104496), [arXiv:2208.09965](https://arxiv.org/abs/2208.09965)
+  Used in: `drag = "khalloufi_capecelatro"` of solid particles (Eqs. 3.2–3.4): Singh et al.'s drag in a suspension, at an effective Mach number.
+- <a id="sangani-zhang-prosperetti-1991"></a>A. S. Sangani, D. Z. Zhang and A. Prosperetti, The added mass, Basset, and viscous drag coefficients in nondilute bubbly liquids undergoing small-amplitude oscillatory motion, *Phys. Fluids A* 3, 2955–2970 (1991). [doi:10.1063/1.857838](https://doi.org/10.1063/1.857838)
+  Used in: the volume-fraction factor $(1 + 2\phi)/(1 - \phi)^2$ of `drag = "khalloufi_capecelatro"`.
+- <a id="gunn-1978"></a>D. J. Gunn, Transfer of heat or mass to particles in fixed and fluidised beds, *Int. J. Heat Mass Transfer* 21, 467–476 (1978). [doi:10.1016/0017-9310(78)90080-7](https://doi.org/10.1016/0017-9310(78)90080-7)
+  Used in: `nusselt = "gunn"` of heated solid particles (`particles::gunn_nusselt`).
 - <a id="maxey-riley-1983"></a>M. R. Maxey and J. J. Riley, Equation of motion for a small rigid sphere in a nonuniform flow, *Phys. Fluids* 26, 883–889 (1983). [doi:10.1063/1.864230](https://doi.org/10.1063/1.864230)
   Used in: the equation of motion of solid particles, and its `"pressure_gradient"` and `"added_mass"` forces.
 - <a id="auton-1988"></a>T. R. Auton, J. C. R. Hunt and M. Prud'homme, The force exerted on a body in inviscid unsteady non-uniform rotational flow, *J. Fluid Mech.* 197, 241–257 (1988). [doi:10.1017/S0022112088003246](https://doi.org/10.1017/S0022112088003246)

@@ -640,10 +640,34 @@ conserve momentum (the gas feels `-alpha grad p`), so the option turns it on,
 and `Solid::exchange` leaves its reaction and work out of the coupling
 sources: the gas exerts that force through alpha.
 
-**Not yet.** Drag and heat-transfer corrections for the volume fraction
-(#1461), collisions (#1463), droplets (their volume changes as they
+**Not yet.** Collisions (#1463), droplets (their volume changes as they
 evaporate), mixtures (solid particles need a single gas) and axisymmetric
 runs (two-way coupling is refused there).
+
+## Drag and heat transfer among neighbors (#1461)
+
+`drag = "tenneti"`, `"gidaspow"`, `"khalloufi_capecelatro"` and `nusselt =
+"gunn"` read the particles' volume fraction around each one. Choices:
+
+- **Which phi.** The gas fraction deposit of the volume-filtered gas,
+  `Particles::deposit_gas_fraction`, read at the particle's cell: one
+  deposit, already exchanged across ranks and graph-capturable, shared with
+  `volume_filtered` when both are on (`Particles::reads_gas_fraction`). The
+  laws do not need the filtered gas, so either works without the other.
+- **Per particle, as the diameter.** `Solid::solid_fraction` is set on the
+  kernel's copy of the `Solid`, as `diameter` is, so `response()` and
+  `motion()` keep their signatures and the off path is untouched.
+- **One basis.** Each correlation is converted to `f`, the drag over Stokes
+  drag at the intrinsic slip, without the mean pressure gradient's force
+  (the `"pressure_gradient"` force carries that): Tenneti et al.'s total
+  force on a superficial basis becomes `(1 - phi)^2 F`, Khalloufi and
+  Capecelatro's superficial factor `(1 + 2 phi) / (1 - phi)`, Gidaspow's
+  exchange coefficient `beta d^2 / (18 mu phi)`.
+- **Exact dilute limits.** Each reduces to its isolated law at phi = 0 bit for
+  bit, so a particle leaving the suspension does not see its drag jump.
+- **Capped phi.** Nothing keeps particles apart (#1463), and a cell can
+  deposit more than it holds; the laws read at most random close packing,
+  0.64, where they would otherwise grow without bound.
 
 ## Evaporating droplets (#760)
 

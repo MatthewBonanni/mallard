@@ -3,8 +3,9 @@
  * @author Matthew Bonanni (mbonanni001@gmail.com)
  * @brief Forces on and heat transfer to solid particles: drag correlations,
  *        gravity and buoyancy, the pressure-gradient, added-mass, Saffman
- *        lift, Basset history and thermophoretic forces, Ranz-Marshall heat transfer, and the exponential
- *        integration of the relaxations stiffer than the step. Design:
+ *        lift, Basset history and thermophoretic forces, Ranz-Marshall and Gunn heat transfer, the
+ *        corrections of both for the neighbors in dense suspensions, and the exponential integration of the
+ *        relaxations stiffer than the step. Design:
  *        docs/design/particles.md.
  * @version 0.1
  * @date 2026-11-20
@@ -28,8 +29,21 @@
 
 namespace particles {
 
-/** @brief Drag correlation of a sphere: f = C_D Re / 24, the drag over Stokes drag. */
-enum class Drag : uint8_t { STOKES, SCHILLER_NAUMANN, SINGH };
+/**
+ * @brief Drag correlation of a sphere: f = C_D Re / 24, the drag over Stokes drag at the slip u - v. Those from
+ *        TENNETI on read the particles' volume fraction phi around the sphere (Solid::dense()).
+ */
+enum class Drag : uint8_t { STOKES, SCHILLER_NAUMANN, SINGH, TENNETI, GIDASPOW, KHALLOUFI_CAPECELATRO };
+
+/** @brief Nusselt number correlation of a heated sphere: isolated (Ranz-Marshall) or among neighbors (Gunn). */
+enum class Nusselt : uint8_t { RANZ_MARSHALL, GUNN };
+
+/**
+ * @brief The volume fraction the dense-suspension laws read at most: random close packing. A deposit can exceed
+ *        it (nothing keeps particles apart), where the laws, which grow without bound as phi -> 1, would stiffen
+ *        the particles without limit.
+ */
+inline constexpr rtype MAX_SOLID_FRACTION = 0.64_r;
 
 /**
  * @brief C_D Re / 24 of Singh et al. (AIAA J. 60(2), 2022, Appendix C), from
@@ -101,6 +115,58 @@ KOKKOS_INLINE_FUNCTION rtype drag_factor(const Drag drag, const rtype Re) {
 }
 
 /**
+ * @brief f of Tenneti, Garg & Subramaniam (2011, Eq. 43) in a random array of spheres at volume fraction phi, at
+ *        the slip Reynolds number Re: their normalized force F(phi, Re_m), Re_m = (1 - phi) Re, is the force with
+ *        the mean pressure gradient's over the Stokes drag at the superficial slip (1 - phi)(u - v). The drag
+ *        alone, without the mean pressure gradient's force on the sphere's volume (the "pressure_gradient" force),
+ *        is (1 - phi) of it, so f = (1 - phi)^2 F, Schiller-Naumann's at phi = 0.
+ */
+KOKKOS_INLINE_FUNCTION rtype tenneti_drag_factor(const rtype Re, const rtype phi) {
+    const rtype a = 1.0_r - phi, Re_m = a * Re, phi3 = phi * phi * phi;
+    const rtype F_phi = 5.81_r * phi / (a * a * a) + 0.48_r * Kokkos::cbrt(phi) / (a * a * a * a);
+    const rtype F_Re = phi3 * Re_m * (0.95_r + 0.61_r * phi3 / (a * a));
+    return drag_factor(Drag::SCHILLER_NAUMANN, Re_m) / a + a * a * (F_phi + F_Re);
+}
+
+/**
+ * @brief f of Gidaspow (1994): Ergun (1952) below a gas fraction of 0.8, Wen & Yu (1966) above, at volume
+ *        fraction phi and slip Reynolds number Re. Their exchange coefficient beta acts on the slip of the volume
+ *        phi, so f = beta d^2 / (18 mu phi): Ergun's 150 phi / (18 (1 - phi)) + 1.75 Re / 18, and Wen and Yu's
+ *        Schiller-Naumann factor at the superficial Re_m = (1 - phi) Re times (1 - phi)^-2.65.
+ */
+KOKKOS_INLINE_FUNCTION rtype gidaspow_drag_factor(const rtype Re, const rtype phi) {
+    const rtype a = 1.0_r - phi;
+    if (a < 0.8_r) return 150.0_r / 18.0_r * phi / a + 1.75_r / 18.0_r * Re;
+    return drag_factor(Drag::SCHILLER_NAUMANN, a * Re) * Kokkos::pow(a, -2.65_r);
+}
+
+/**
+ * @brief The factor on Singh et al.'s drag of Khalloufi & Capecelatro (2023, Eq. 3.2) in a suspension at volume
+ *        fraction phi: Sangani, Zhang & Prosperetti's (1991) (1 + 2 phi) / (1 - phi)^2 on the drag over the Stokes
+ *        drag at the superficial slip (1 - phi)(u - v), so (1 + 2 phi) / (1 - phi) on that at the slip.
+ */
+KOKKOS_INLINE_FUNCTION rtype suspension_factor(const rtype phi) { return (1.0_r + 2.0_r * phi) / (1.0_r - phi); }
+
+/**
+ * @brief The effective Mach number M* = M (1 + 0.33 (1 - e^{-34 phi})) of Khalloufi & Capecelatro (2023, Eq. 3.4),
+ *        at which a suspension at volume fraction phi reaches the critical Mach number earlier than one sphere.
+ */
+KOKKOS_INLINE_FUNCTION rtype effective_mach(const rtype M, const rtype phi) {
+    return M * (1.0_r + 0.33_r * (1.0_r - Kokkos::exp(-34.0_r * phi)));
+}
+
+/**
+ * @brief The Nusselt number of Gunn (1978) at gas fraction 1 - phi, for the slip Reynolds number Re and the gas's
+ *        Prandtl number Pr: Re enters at the superficial slip, Re_m = (1 - phi) Re. At phi = 0 it is Gunn's own
+ *        single sphere, 2 + 1.4 Re^0.2 Pr^1/3 + 0.13 Re^0.7 Pr^1/3.
+ */
+KOKKOS_INLINE_FUNCTION rtype gunn_nusselt(const rtype Re, const rtype Pr, const rtype phi) {
+    const rtype e = 1.0_r - phi, Re_m = e * Re, Pr3 = Kokkos::cbrt(Pr);
+    return (7.0_r - 10.0_r * e + 5.0_r * e * e) * (1.0_r + 0.7_r * Kokkos::pow(Re_m, 0.2_r) * Pr3) +
+           (1.33_r - 2.4_r * e + 1.2_r * e * e) * Kokkos::pow(Re_m, 0.7_r) * Pr3;
+}
+
+/**
  * @brief Exponential integration over a step of y' = (y_eq(t) - y) / tau, with
  *        h = dt / tau frozen at the step's start. A Runge-Kutta scheme with
  *        sum b_i = 1 and sum b_i c_i = 1/2 (every integrator of order 2 or
@@ -167,7 +233,7 @@ inline constexpr rtype EXPONENTIAL_ABOVE = 1.0_r;
  * (18 mu f), C_A = 1/2 with added mass and 0 without, and the other forces
  * give an acceleration a: dv/dt = (u - v) / tau + a. The temperature relaxes to
  * the gas temperature T in tau_T = rho_p c_p d^2 / (6 k Nu), with the Nusselt
- * number of Ranz and Marshall. A relaxation whose dt / tau is at most
+ * number of Ranz and Marshall, or of Gunn (nusselt). A relaxation whose dt / tau is at most
  * EXPONENTIAL_ABOVE is integrated at the integrator's order; above, it is
  * integrated exponentially (Exponential) toward its equilibrium u + tau a
  * (respectively T), so that the flow's step never depends on tau.
@@ -189,6 +255,8 @@ struct Solid {
     rtype diameter = 0.0;
     rtype density = 0.0;
     Drag drag = Drag::STOKES;
+    Nusselt nusselt = Nusselt::RANZ_MARSHALL;
+    rtype solid_fraction = 0.0;  // dense(): the particles' volume fraction phi around this one (set_gas_fraction())
     rtype gravity[N_DIM] = {};
     rtype gas_gravity[N_DIM] = {};  // of [source], in the fluid acceleration of the added mass
     bool pressure_gradient = false;
@@ -237,6 +305,14 @@ struct Solid {
                             T = 3 * N_DIM + 3, TAU_T = 3 * N_DIM + 4 };
 
     KOKKOS_INLINE_FUNCTION bool heated() const { return specific_heat > 0.0_r; }
+
+    /** @brief Whether the drag or the heat transfer reads the particles' volume fraction (solid_fraction). */
+    KOKKOS_INLINE_FUNCTION bool dense() const { return drag >= Drag::TENNETI || nusselt == Nusselt::GUNN; }
+
+    /** @brief Set solid_fraction from the gas fraction alpha around the particle: 1 - alpha, within [0, MAX_SOLID_FRACTION]. */
+    KOKKOS_INLINE_FUNCTION void set_gas_fraction(const rtype alpha) {
+        solid_fraction = Kokkos::fmin(Kokkos::fmax(1.0_r - alpha, 0.0_r), MAX_SOLID_FRACTION);
+    }
 
     /**
      * @brief The temperature of a heated particle whose block values from its velocity on are y: y[N_DIM]
@@ -358,7 +434,8 @@ struct Solid {
         r.tau_T = 0.0_r;
         if (heated()) {
             const rtype Re = reynolds(W, v, mu, diameter);
-            const rtype Nu = 2.0_r + 0.6_r * Kokkos::sqrt(Re) * Kokkos::cbrt(gas.Pr);
+            const rtype Nu = nusselt == Nusselt::GUNN ? gunn_nusselt(Re, gas.Pr, solid_fraction)
+                                                      : 2.0_r + 0.6_r * Kokkos::sqrt(Re) * Kokkos::cbrt(gas.Pr);
             r.tau_T = density * specific_heat * diameter * diameter / (6.0_r * gas.conductivity(mu) * Nu);
         }
         return r;
@@ -397,6 +474,13 @@ struct Solid {
         rtype f;
         if (drag == Drag::SINGH) {
             f = singh_drag_factor(Re, speed / c, Kn, Tp / T_gas, gamma);
+        } else if (drag == Drag::TENNETI) {
+            f = tenneti_drag_factor(Re, solid_fraction);
+        } else if (drag == Drag::GIDASPOW) {
+            f = gidaspow_drag_factor(Re, solid_fraction);
+        } else if (drag == Drag::KHALLOUFI_CAPECELATRO) {
+            f = suspension_factor(solid_fraction) *
+                singh_drag_factor(Re, effective_mach(speed / c, solid_fraction), Kn, Tp / T_gas, gamma);
         } else {
             f = drag_factor(drag, Re);
         }
