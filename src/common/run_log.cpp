@@ -43,10 +43,8 @@ void write_report() {
     try {
         run_page::write(report_file, page->html());
     } catch (const std::exception & e) {
-        // Not through logging::warning, whose record would come back here
-        std::cerr << logging::diagnostic(false, diagnostic_code::RUN_REPORT,
-                                         std::string("no run report from now on: ") + e.what(), logging::color_stderr())
-                  << std::endl;
+        // Without a record, which would come back here
+        logging::unrecorded_warning(diagnostic_code::RUN_REPORT, std::string("no run report from now on: ") + e.what());
         page.reset();
     }
 }

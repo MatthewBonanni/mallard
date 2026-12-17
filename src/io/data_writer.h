@@ -558,11 +558,12 @@ class DataWriter {
         /** @brief The particle snapshots as the setup banner lists them. */
         OutputSummary particle_summary() const;
         /**
-         * @brief The output records of the hashed snapshots, in order, every rank's
-         *        files gathered: those hashed on every rank, or all if wait
-         *        (collective on a distributed mesh).
+         * @brief The output records of the snapshots, in order, every rank's files
+         *        gathered, once hashed: all, or those before the last one written,
+         *        so that which records a write gives does not depend on the hashing's
+         *        timing (collective on a distributed mesh).
          */
-        void record_hashed(bool wait);
+        void record_hashed(bool all);
         /** @brief The files of a hashed snapshot, every rank's (collective), each with its hash. */
         void gather_hashes(InFlight & w, bool collective) const;
         /**

@@ -1,0 +1,2 @@
+- The warning that the run report cannot be written (`W-RUN-REPORT`) goes to the log sink of the C++ and Python APIs (`Solver::set_log`), as every other warning does, instead of always to stderr (#1616).
+- The `output` records of a `[[write_data]]` writer, and so `Solver::on_output`, come in one order, whatever the timing of the hashing in the background: a snapshot is recorded when its writer writes the snapshot after next, or at the end. Graphed and ungraphed runs of a case give the same records in the same order.

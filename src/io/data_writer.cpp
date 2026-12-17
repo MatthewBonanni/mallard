@@ -721,7 +721,7 @@ void DataWriter::queue_hashing(std::unique_ptr<InFlight> w) {
         // A shared file is complete, and has its name, once every rank is here
         const bool shared = std::ranges::any_of(w->hash, &ToHash::shared);
         if (shared) comm::barrier();
-        // The record waits for its hashes, and only a full queue holds up the run
+        // The record waits for its hashes, in the background until the writer's next snapshot but one
         const auto start = std::chrono::steady_clock::now();
         w->hashed = HashQueue::instance().submit([p = w.get(), rank = uint64_t(comm::rank()),
                                                   ranks = uint64_t(comm::size())]() {
@@ -743,14 +743,11 @@ void DataWriter::queue_hashing(std::unique_ptr<InFlight> w) {
     recording.push_back(std::move(w));
 }
 
-void DataWriter::record_hashed(bool wait) {
+void DataWriter::record_hashed(bool all) {
     const bool collective = mesh->n_global_cells > 0 && comm::size() > 1;
     while (!recording.empty()) {
         InFlight & w = *recording.front();
-        int32_t done = wait || !w.hashed.valid() ||
-                       w.hashed.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
-        if (collective) done = comm::allreduce(done, comm::Op::MIN);
-        if (!done) return;
+        if (!all && w.step == step_last) return;
         if (w.hashed.valid()) w.hashed.get();
         t_hashing += w.seconds;
         gather_hashes(w, collective);
