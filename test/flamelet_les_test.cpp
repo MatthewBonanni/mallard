@@ -100,6 +100,7 @@ TEST(FlameletLESTest, FpiTableGivesTheThickenedFlameItsLaminarFlame) {
         ADD_FAILURE() << "delta_L and s_L were not required without the table's flame";
     } catch (const InputError & e) {
         EXPECT_NE(std::string(e.what()).find("les.combustion.delta_L"), std::string::npos) << e.what();
+        EXPECT_NE(std::string(e.what()).find("or use an fpi table"), std::string::npos) << e.what();
     }
 }
 
