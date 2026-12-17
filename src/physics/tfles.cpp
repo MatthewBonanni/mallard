@@ -110,6 +110,13 @@ ThickenedFlame ThickenedFlame::from_input(const Input & table, const bool flamel
             tf.delta_L = delta_L.value_or((*table_flame)[1]);
             tf.s_L = s_L.value_or((*table_flame)[0]);
         } else {
+            for (const char * key : {"delta_L", "s_L"}) {
+                if (!table.contains(key)) {
+                    throw missing_key(table, std::string("les.combustion.") + key,
+                                      "Only an fpi table gives the laminar flame (its DELTA_L and SL); this table has "
+                                      "none, as an fpv table has none. Set delta_L and s_L, or use an fpi table");
+                }
+            }
             tf.delta_L = find_double(table, "delta_L", dim::length);
             tf.s_L = find_double(table, "s_L", dim::velocity);
         }
