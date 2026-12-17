@@ -22,6 +22,7 @@
 #include <Kokkos_Core.hpp>
 
 #include "common.h"
+#include "exact_sums.h"
 #include "particle_cloud.h"
 #include "region.h"
 
@@ -50,7 +51,10 @@ struct Surface {
  *        direction (+1 out of the surface's region, -1 into it, 0 leaving the
  *        domain) and where it crossed. The entries of tallied
  *        ([[particles.fluxes]]) count their events in tally(entry, 0 out or
- *        leaving, 1 in) instead: integers, the same on any rank count.
+ *        leaving, 1 in) instead, and for weighed clouds add the parcel's
+ *        particles and mass to exact sums: integers, the same on any rank
+ *        count and order. Those of fielded also append the event, whose
+ *        fields evaluate_crossings() adds to their sums.
  */
 struct CrossingEvents {
     Kokkos::View<uint32_t> count;
@@ -60,13 +64,33 @@ struct CrossingEvents {
     Kokkos::View<int8_t *> direction;
     Kokkos::View<double *[3], Kokkos::LayoutLeft> x;  // LayoutLeft on every backend, as on CUDA
     Kokkos::View<uint64_t *[2], Kokkos::LayoutRight> tally;  // LayoutRight: the host reads it as (entry, direction) pairs
-    uint32_t tallied = 0;
+    // EXACT_SUMS_WIDTH integers for each sum k of each entry, at (entry * n_sums + k): FLUX_PARTICLES and
+    // FLUX_MASS (+ 1 in), then the values and their squares of each field column
+    Kokkos::View<int64_t *> sums;
+    Kokkos::View<const rtype **, Kokkos::LayoutRight> props;  // weighed: (slot, 0 diameter, 1 particles per parcel)
+    Kokkos::View<const rtype *> block;                        // weighed: the slots' values, width each
+    uint32_t tallied = 0, fielded = 0, n_sums = 0, width = 0;
+    uint32_t mass_at = 0;  // droplets: a particle's mass in its block; else NO_MASS, a sphere of density
+    rtype density = 0;
+    bool weighed = false;
+
+    static constexpr uint32_t FLUX_PARTICLES = 0, FLUX_MASS = 2, FLUX_FIELDS = 4, NO_MASS = UINT32_MAX;
 
     KOKKOS_INLINE_FUNCTION void add(const uint64_t particle, const uint32_t s, const uint32_t e, const double a,
                                     const int8_t d, const double p[3]) const {
         if ((tallied >> e) & 1u) {
-            Kokkos::atomic_add(&tally(e, d < 0 ? 1 : 0), uint64_t(1));
-            return;
+            const uint32_t in = d < 0 ? 1 : 0;
+            Kokkos::atomic_add(&tally(e, in), uint64_t(1));
+            if (weighed) {
+                const rtype dp = props(s, 0);
+                const rtype m = mass_at != NO_MASS ? block(size_t(width) * s + mass_at)
+                                                   : density * Kokkos::numbers::pi_v<rtype> / 6.0_r * dp * dp * dp;
+                const double w = static_cast<double>(props(s, 1));
+                int64_t * acc = sums.data() + (size_t(e) * n_sums + in) * EXACT_SUMS_WIDTH;
+                exact_sums_atomic_add(acc + FLUX_PARTICLES * EXACT_SUMS_WIDTH, w);
+                exact_sums_atomic_add(acc + FLUX_MASS * EXACT_SUMS_WIDTH, w * static_cast<double>(m));
+            }
+            if (!((fielded >> e) & 1u)) return;
         }
         const uint32_t k = Kokkos::atomic_fetch_add(&count(), 1u);
         if (k >= slot.extent(0)) return;
@@ -114,6 +138,9 @@ struct Crossing {
     bool exits = false;     // a boundary zone: the particles leave; else a surface they cross
     uint64_t interval = 0;  // [[particles.fluxes]]: steps between rows; 0 for a row per crossing
     double t_start = 0.0;   // [[particles.fluxes]]: the start of the interval of the next row
+    uint64_t counted[2] = {};     // [[particles.fluxes]]: tally at the previous row, on this rank
+    std::vector<int64_t> summed;  // [[particles.fluxes]]: likewise its sums
+    bool resumed = false;         // [[particles.fluxes]]: the restart file carried its open interval
     std::vector<ParticleField> fields;
     std::vector<uint32_t> columns;  // particle variables of the fields, in order
     bool started = false;           // the run's provenance line is written

@@ -94,4 +94,5 @@ time_interval = 0.01
 name = "deposition"
 region = "left"
 interval = 10
+fields = ["D_P"]
 file = "deposition.csv"

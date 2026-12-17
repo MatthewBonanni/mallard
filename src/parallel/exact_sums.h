@@ -71,6 +71,19 @@ KOKKOS_INLINE_FUNCTION void exact_sums_add(int64_t * acc, const double term) {
     for (uint32_t x = 0; x < 3; x++) acc[j + x] += parts[x];
 }
 
+/** @brief Adds term exactly to the sum acc that other threads add to as well. */
+KOKKOS_INLINE_FUNCTION void exact_sums_atomic_add(int64_t * acc, const double term) {
+    uint32_t j = 0;
+    int64_t parts[3];
+    if (!exact_sums_split(term, j, parts)) {
+        Kokkos::atomic_add(&acc[EXACT_SUMS_LIMBS], int64_t(1));
+        return;
+    }
+    for (uint32_t x = 0; x < 3; x++) {
+        if (parts[x] != 0) Kokkos::atomic_add(&acc[j + x], parts[x]);
+    }
+}
+
 /** @brief Limbs a column's rows add to in registers, from one below its largest term's lowest limb up. */
 constexpr uint32_t EXACT_SUMS_WINDOW = 4;
 

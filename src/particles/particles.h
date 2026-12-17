@@ -499,7 +499,7 @@ class Particles {
          */
         void write_fluxes(uint64_t step, double t);
 
-        /** @brief A restart at t: the next rows of [[particles.fluxes]] count the crossings from t. */
+        /** @brief A restart at t: the next rows of [[particles.fluxes]] count from t those the file has no interval of. */
         void resume_fluxes(double t);
 
         /** @brief The files of [[particles.fluxes]]. */
@@ -617,8 +617,8 @@ class Particles {
          *        PARTICLE_V (solid particles and droplets, likewise), PARTICLE_T (with heat
          *        transfer and droplets), PARTICLE_E (energies of two-way coupled solid particles and of
          *        droplets), PARTICLE_P and PARTICLE_M (momenta and masses of droplets), PARTICLE_Q_<name> (per
-         *        quantity), PARTICLE_HISTORY (with the Basset force, Solid::History per particle) and
-         *        PARTICLE_REMOVED (left the domain, lost, stuck, evaporated).
+         *        quantity), PARTICLE_HISTORY (with the Basset force, Solid::History per particle),
+         *        PARTICLE_REMOVED (left the domain, lost, stuck, evaporated), and flux_arrays().
          */
         RestartArrays restart_arrays() const;
 
@@ -794,8 +794,20 @@ class Particles {
         /** @brief Whether some entry of [[particles.crossings]] writes a row per crossing. */
         bool records_crossings() const;
 
-        /** @brief The header of the files of [[particles.fluxes]]. */
-        std::string flux_header() const;
+        /** @brief The header of the file of [[particles.fluxes]] entry c. */
+        std::string flux_header(const particles::Crossing & c) const;
+
+        /**
+         * @brief This rank's counts (out, in) and exact sums, carried, of flux entry e since its previous row, from
+         *        a copy of events.tally and events.sums.
+         */
+        std::vector<int64_t> open_flux(size_t e, const uint64_t * tally, const int64_t * sums) const;
+
+        /** @brief PARTICLE_FLUXES_<name>: t_start, then the open counts and sums of each flux entry (collective). */
+        RestartArrays flux_arrays() const;
+
+        /** @brief The sums of flux entries of width_max field columns at most, continued from restart if it has them. */
+        void init_flux_sums(uint32_t width_max, const RestartArrays * restart);
 
         /** @brief A [[particles.crossings]] or [[particles.fluxes]] entry as read without the mesh. */
         struct CrossingEntry {
@@ -808,11 +820,11 @@ class Particles {
         std::vector<CrossingEntry> crossing_entries(const Input & table, region::Regions & regions) const;
 
         /** @brief Read [[particles.crossings]] and [[particles.fluxes]] and set up their files and device events. */
-        void init_crossings(const Input & input, const Input & table, region::Regions & regions);
+        void init_crossings(const Input & input, const Input & table, region::Regions & regions,
+                            const RestartArrays * restart);
 
         // [[particles.crossings]], then [[particles.fluxes]]
         std::vector<particles::Crossing> crossings;
-        bool uniform_parcels = false;  // every parcel has the seeds' weight and diameter: fluxes write particles and mass
         particles::CrossingEvents events;
         std::vector<particles::Surface> surfaces;
         Kokkos::View<uint32_t *> exit_mask;         // (face): bit e for entry e on its zone, empty without exits
@@ -821,6 +833,8 @@ class Particles {
         Kokkos::View<uint32_t **> crossing_columns; // (entry, j): particle variable of field column j
         Kokkos::View<uint32_t *> crossing_width;    // (entry): its columns
         Kokkos::View<double **, Kokkos::LayoutRight> crossing_values;  // (event, column)
+        Kokkos::View<uint64_t *[2], Kokkos::LayoutRight>::host_mirror_type h_flux_tally;  // staged for restarts
+        Kokkos::View<int64_t *>::host_mirror_type h_flux_sums;
 
         // [[particles.trajectories]]
         std::vector<particles::Trajectory> trajectories;

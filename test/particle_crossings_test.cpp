@@ -16,6 +16,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <map>
 #include <numbers>
 #include <sstream>
@@ -23,6 +24,7 @@
 #include <vector>
 
 #include "comm.h"
+#include "exact_sums.h"
 #include "particles.h"
 #include "scratch.h"
 #include "solver.h"
@@ -124,6 +126,24 @@ std::string with_lattice(std::string input, int n) {
 const std::string CHANNEL = "[[boundaries]]\nname = \"left\"\ntype = \"inlet_state\"\nu = " + numbers(2.0, 0.0, 0.0) +
                             "\np = 1.0\nT = 1.0\n[[boundaries]]\nname = \"right\"\ntype = \"outlet_extrapolation\"\n";
 const double CHANNEL_U[3] = {2.0, 0.0, 0.0};
+
+/**
+ * @brief CHANNEL with solid particles at the gas velocity: box()'s 16 seeds of 3 particles of diameter 0.01 per
+ *        parcel, and 20 parcels of 5 of diameter 0.02 injected at random in x in [0.1, 0.5].
+ */
+std::string weighted_channel(uint64_t n_steps, const std::string & extra, const std::string & init = "") {
+    const std::string region = N_DIM == 3 ? "{type = \"box\", center = [0.3, 0.5, 0.25], size = [0.4, 0.8, 0.4]}"
+                                          : "{type = \"rectangle\", center = [0.3, 0.5], size = [0.4, 0.8]}";
+    std::string input = box(CHANNEL_U, "y", CHANNEL, n_steps, 0.1, 0.9,
+                            extra + "[[particles.injectors]]\nname = \"heavy\"\nregion = " + region +
+                                "\ncount = 20\nweight = 5.0\ndiameter = 0.02\nvelocity = " + numbers(2.0, 0.0, 0.0) + "\n",
+                            init);
+    const std::string solid = "type = \"solid\"\ndiameter = 0.01\ndensity = 50.0\nweight = 3.0\nvelocity = " +
+                              numbers(2.0, 0.0, 0.0) + "\n";
+    input.replace(input.find("type = \"tracer\"\n"), 16, solid);
+    input.replace(input.find("type = \"euler\"\n"), 15, "type = \"navier_stokes\"\nmu = 1e-4\n");
+    return input;
+}
 
 } // namespace
 
@@ -403,6 +423,11 @@ TEST(ParticleFluxesTest, ParcelsParticlesAndMassLeavingThroughAZoneByInterval) {
         EXPECT_EQ(c["PARCELS_IN"][k], 0.0);
         EXPECT_EQ(c["PARTICLES_OUT"][k], weight * expected[k]);
         EXPECT_NEAR(c["MASS_OUT"][k], mass * expected[k], roundoff(1e-14));
+        // Parcels of one weight and diameter: weight times one particle's mass (rounded as the solver does), times n
+        const rtype d = static_cast<rtype>(diameter);
+        const double one = weight * static_cast<double>(static_cast<rtype>(density) * std::numbers::pi_v<rtype> / 6.0_r * d * d * d);
+        EXPECT_EQ(c["MASS_OUT"][k], one * expected[k]);
+        EXPECT_EQ(c["MASS_RATE"][k], one * expected[k] / (c["t"][k] - c["t_start"][k]));
         EXPECT_NEAR(c["MASS_RATE"][k], mass * expected[k] / (c["t"][k] - c["t_start"][k]), roundoff(1e-10));
     }
 }
@@ -435,4 +460,132 @@ TEST(ParticleFluxesTest, RowsAreBitwiseTheSameOnAnyRankCount) {
     for (const auto & r : rows((dir / "distributed.csv").string())) crossings += r[3] + r[4];
     EXPECT_GE(crossings, 40.0);
     EXPECT_EQ(a, lines((dir / "serial.csv").string()));
+}
+
+TEST(ParticleFluxesTest, ParticlesMassAndFieldsOfParcelsOfEachWeight) {
+    // Parcels of two weights and diameters leave through the outlet: per interval, the particles and mass are
+    // the sums over the parcels that left, the mean and spread of D_P those of their records, bit for bit
+    const std::filesystem::path dir = scratch_dir() / "mallard_particle_fluxes_weighted";
+    const std::string fluxes = (dir / "fluxes.csv").string(), records = (dir / "records.csv").string();
+    Solver solver;
+    solver.init(parse_toml(weighted_channel(
+        50, "[[particles.fluxes]]\nname = \"outlet\"\nregion = \"right\"\ninterval = 10\nfields = [\"D_P\", \"V\"]\n"
+            "file = \"" + fluxes + "\"\n[[particles.crossings]]\nname = \"exits\"\nregion = \"right\"\n"
+            "fields = [\"D_P\"]\nfile = \"" + records + "\"\n")));
+    solver.run();
+    comm::barrier();
+    auto c = columns(fluxes);
+    auto r = columns(records);
+    ASSERT_EQ(c["step"].size(), 5u);
+    ASSERT_EQ(r["step"].size(), 36u);
+    for (const char * name : {"MEAN_V_X", "STD_V_X", "MEAN_V_Y", "STD_V_Y"}) ASSERT_EQ(c[name].size(), 5u) << name;
+    double mixed = 0.0;
+    for (size_t k = 0; k < c["step"].size(); k++) {
+        std::vector<double> d, d2, w, m;
+        for (size_t i = 0; i < r["step"].size(); i++) {
+            if (r["step"][i] <= c["step"][k] - 10.0 || r["step"][i] > c["step"][k]) continue;
+            const double dp = r["D_P"][i];
+            d.push_back(dp);
+            d2.push_back(dp * dp);
+            w.push_back(dp < 0.015 ? 3.0 : 5.0);
+            m.push_back(w.back() * 50.0 * std::numbers::pi / 6.0 * dp * dp * dp);
+        }
+        const double n = static_cast<double>(d.size());
+        EXPECT_EQ(c["PARCELS_OUT"][k], n);
+        EXPECT_EQ(c["PARTICLES_OUT"][k], exact_column_sum(w.data(), w.size())) << "step " << c["step"][k];
+        EXPECT_EQ(c["PARTICLES_NET"][k], c["PARTICLES_OUT"][k]);
+        const double mass = exact_column_sum(m.data(), m.size());
+        EXPECT_NEAR(c["MASS_OUT"][k], mass, roundoff(1e-13) * mass) << "step " << c["step"][k];
+        if (d.empty()) {
+            EXPECT_TRUE(std::isnan(c["MEAN_D_P"][k]));
+            continue;
+        }
+        const double mean = exact_column_sum(d.data(), d.size()) / n;
+        const double var = exact_column_sum(d2.data(), d2.size()) / n - mean * mean;
+        EXPECT_EQ(c["MEAN_D_P"][k], mean) << "step " << c["step"][k];
+        EXPECT_EQ(c["STD_D_P"][k], std::sqrt(std::max(var, 0.0))) << "step " << c["step"][k];
+        EXPECT_NEAR(c["MEAN_V_X"][k], 2.0, roundoff(1e-12));
+        EXPECT_NEAR(c["STD_V_X"][k], 0.0, roundoff(1e-6));
+        mixed += c["STD_D_P"][k] > 1e-3 ? 1.0 : 0.0;
+    }
+    EXPECT_GE(mixed, 1.0) << "some interval holds parcels of both weights";
+}
+
+TEST(ParticleFluxesTest, WeightedRowsAndFieldsAreBitwiseTheSameOnAnyRankCountAndWithoutGraphs) {
+    // Parcels of two weights drifting across the partitions in and out of a circle
+    const std::filesystem::path dir = scratch_dir() / "mallard_particle_fluxes_weighted_ranks";
+    const double u[3] = {0.7, -0.45, 0.2};
+    auto input = [&](const std::string & name, const bool graphs) {
+        std::string s = box(u, "xy", "", 120, 0.07, 0.93,
+                            "[[particles.fluxes]]\nname = \"circle\"\nregion = {type = \"boundary\", of = " +
+                                std::string(N_DIM == 3 ? "{type = \"sphere\", center = [0.5, 0.5, 0.25], radius = 0.3}"
+                                                       : "{type = \"disk\", center = [0.5, 0.5], radius = 0.3}") +
+                                "}\ninterval = 12\nfields = [\"D_P\", \"V\"]\nfile = \"" + (dir / name).string() +
+                                "\"\n[[particles.injectors]]\nname = \"heavy\"\nregion = \"domain\"\ncount = 40\n"
+                                "weight = \"2 + 7 * x\"\ndiameter = \"0.01 * (1 + y)\"\nvelocity = " +
+                                numbers(u[0], u[1], u[2]) + "\n");
+        s.replace(s.find("type = \"tracer\"\n"), 16,
+                  "type = \"solid\"\ndiameter = 0.01\ndensity = 50.0\nweight = 3.0\nvelocity = " +
+                      numbers(u[0], u[1], u[2]) + "\n");
+        s.replace(s.find("type = \"euler\"\n"), 15, "type = \"navier_stokes\"\nmu = 1e-4\n");
+        if (!graphs) s.replace(s.find("[run]\n"), 6, "[run]\ncuda_graphs = false\n");
+        return s;
+    };
+    for (const bool graphs : {true, false}) {
+        Solver solver;
+        solver.init(parse_toml(input(graphs ? "graphs.csv" : "plain.csv", graphs)));
+        solver.run();
+    }
+    comm::barrier();
+    if (!comm::is_root()) return;
+    const auto a = lines((dir / "graphs.csv").string());
+    ASSERT_EQ(a.size(), 10u);
+    double crossings = 0.0;
+    for (const auto & r : rows((dir / "graphs.csv").string())) crossings += r[3] + r[4];
+    EXPECT_GE(crossings, 40.0);
+    EXPECT_EQ(lines((dir / "plain.csv").string()), a);
+    if (comm::size() == 1) return;
+    Solver serial;
+    serial.set_distributed(false);
+    serial.init(parse_toml(input("serial.csv", true)));
+    serial.run();
+    EXPECT_EQ(lines((dir / "serial.csv").string()), a);
+}
+
+TEST(ParticleFluxesTest, ARestartContinuesTheOpenIntervals) {
+    // Restarts mid-interval (step 6) and at a row (step 30) write the rows of the run they continue
+    const std::filesystem::path dir = scratch_dir() / "mallard_particle_fluxes_restart";
+    auto input = [&](const std::string & name, uint64_t n_steps, const std::string & init) {
+        return weighted_channel(n_steps,
+                                "[[particles.fluxes]]\nname = \"outlet\"\nregion = \"right\"\ninterval = 10\n"
+                                "fields = [\"D_P\", \"V\"]\nfile = \"" + (dir / name).string() + ".csv\"\n"
+                                "[[write_data]]\nprefix = \"" + (dir / name).string() +
+                                    "\"\nformat = \"restart\"\ninterval = 6\n",
+                                init);
+    };
+    auto from = [&](uint64_t step) {
+        std::ostringstream file;
+        file << (dir / "continued_").string() << std::setw(6) << std::setfill('0') << step << ".restart";
+        return "type = \"restart\"\nfile = \"" + file.str() + "\"\n";
+    };
+    Solver straight;
+    straight.init(parse_toml(input("straight", 50, "")));
+    straight.run();
+    comm::barrier();
+    Solver first;
+    first.init(parse_toml(input("continued", 6, "")));
+    first.run();
+    comm::barrier();
+    Solver second;
+    second.init(parse_toml(input("continued", 30, from(6))));
+    second.run();
+    comm::barrier();
+    Solver third;
+    third.init(parse_toml(input("continued", 50, from(30))));
+    third.run();
+    comm::barrier();
+    const auto a = lines((dir / "straight.csv").string());
+    ASSERT_EQ(a.size(), 5u);
+    EXPECT_NE(rows((dir / "straight.csv").string())[0][3], 0.0) << "the first interval spans the first restart";
+    EXPECT_EQ(lines((dir / "continued.csv").string()), a);
 }

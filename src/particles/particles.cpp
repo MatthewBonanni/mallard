@@ -1102,13 +1102,7 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
     Kokkos::deep_copy(aux, h_aux);
     Kokkos::deep_copy(props, h_props);
     Kokkos::deep_copy(n_removed, h_removed);
-    // Fluxes weigh parcels by one weight and mass, which injectors, droplets and restarts of them vary
-    uniform_parcels = is_solid && !is_droplet && !injects();
-    for (uint64_t k = 0; uniform_parcels && k < n_local; k++) {
-        uniform_parcels = h_props(k, 0) == solid.diameter && h_props(k, 1) == weight;
-    }
-    if (distributed) uniform_parcels = comm::allreduce(uniform_parcels ? 1 : 0, comm::Op::MIN) == 1;
-    init_crossings(input, table, regions);
+    init_crossings(input, table, regions, restart);
     init_trajectories(input, table, regions, points);
     if (sort_interval > 0 && capacity > 0) {
         const size_t bytes = std::max({size_t(width) * sizeof(rtype), aux.extent(1) * sizeof(rtype),
@@ -2217,6 +2211,10 @@ void Particles::stage_output() {
     if (props.span() > 0) copy_to_pinned(mirrors, h_props, props);
     copy_to_pinned(mirrors, h_removed, n_removed);
     if (dispersion_column > 0) copy_to_pinned(mirrors, h_dispersion_draws, dispersion_draws);
+    if (events.tallied != 0) {
+        copy_to_pinned(mirrors, h_flux_tally, events.tally);
+        copy_to_pinned(mirrors, h_flux_sums, events.sums);
+    }
     injectors.stage_output(mirrors);
 }
 
@@ -2318,6 +2316,7 @@ RestartArrays Particles::restart_arrays() const {
     }
     if (n_history > 0) arrays.emplace_back("PARTICLE_HISTORY", std::move(histories));
     for (auto && a : injectors.restart_arrays()) arrays.push_back(std::move(a));
+    for (auto && a : flux_arrays()) arrays.push_back(std::move(a));
     return arrays;
 }
 

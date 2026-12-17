@@ -1,5 +1,5 @@
 {
- "description": "The particles crossing a surface or leaving through a boundary zone, counted per interval ([Particle fluxes](docs/guide/particles.md#particle-fluxes)): per row `step`, `t`, `t_start` (the start of the interval), `PARCELS_OUT`, `PARCELS_IN`, `PARCELS_NET`, and for solid particles of one weight and diameter (seeded, not droplets) `PARTICLES_OUT`, `PARTICLES_IN`, `PARTICLES_NET`, `MASS_OUT`, `MASS_IN`, `MASS_NET`, `MASS_RATE`. At most 8 entries.",
+ "description": "The particles crossing a surface or leaving through a boundary zone, counted per interval ([Particle fluxes](docs/guide/particles.md#particle-fluxes)): per row `step`, `t`, `t_start` (the start of the interval), `PARCELS_OUT`, `PARCELS_IN`, `PARCELS_NET`, for solid particles and droplets (each parcel weighed by its own weight and mass) `PARTICLES_OUT`, `PARTICLES_IN`, `PARTICLES_NET`, `MASS_OUT`, `MASS_IN`, `MASS_NET`, `MASS_RATE`, then `MEAN_<f>` and `STD_<f>` of each column of `fields`. A restart file carries each entry's open interval. At most 8 entries.",
  "dims": [
   2,
   3
