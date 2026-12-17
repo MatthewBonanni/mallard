@@ -147,6 +147,7 @@ struct MixtureGradientFunctor {
     void operator()(const uint32_t c) const {
         const LSQGradientFunctor & f = stencil.faces;
         const uint32_t n_vars = N_DIM + 1 + n_species;
+        const LSQVertexGradientFunctor::Fit fit = stencil.cell_fit(c);
         for (uint32_t v0 = 0; v0 < n_vars; v0 += CHUNK) {
             const uint32_t n = n_vars - v0 < CHUNK ? n_vars - v0 : CHUNK;
             rtype q_c[CHUNK], g[CHUNK][N_DIM] = {};
@@ -158,7 +159,7 @@ struct MixtureGradientFunctor {
             for (uint32_t k = stencil.offsets_cells_of_cell(c); k < stencil.offsets_cells_of_cell(c + 1); k++) {
                 const uint32_t j = stencil.cells_of_cell(k);
                 rtype w[N_DIM];
-                FOR_I_DIM w[i] = stencil.weights.cells(k, i);
+                stencil.cell_weight(c, fit, k, w);
                 rtype u_j[N_DIM] = {};
                 if (rotated) {
                     FOR_I_DIM u_j[i] = values(j, i);

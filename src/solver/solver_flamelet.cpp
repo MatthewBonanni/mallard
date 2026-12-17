@@ -69,9 +69,12 @@ struct AlgebraicVarianceFunctor {
     void operator()(const uint32_t c) const {
         const double Z_c = Z(c);
         double g[N_DIM] = {};
+        const LSQVertexGradientFunctor::Fit fit = stencil.cell_fit(c);
         for (uint32_t k = stencil.offsets_cells_of_cell(c); k < stencil.offsets_cells_of_cell(c + 1); k++) {
             const double dZ = Z(stencil.cells_of_cell(k)) - Z_c;
-            FOR_I_DIM g[i] += static_cast<double>(stencil.weights.cells(k, i)) * dZ;
+            rtype w[N_DIM];
+            stencil.cell_weight(c, fit, k, w);
+            FOR_I_DIM g[i] += static_cast<double>(w[i]) * dZ;
         }
         stencil.for_each_image(c, [&](const uint32_t j, const uint32_t k) {
             const double dZ = Z(j) - Z_c;

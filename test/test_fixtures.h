@@ -13,6 +13,7 @@
 #define TEST_FIXTURES_H
 
 #include <cmath>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -22,6 +23,7 @@
 
 #include "mesh.h"
 #include "boundary.h"
+#include "gradient.h"
 #include "test_utils.h"
 
 /**
@@ -141,6 +143,44 @@ inline BoundaryData make_uniform_boundaries(const Mesh & mesh, BoundaryType type
     bc.type = type;
     bc.options = options;
     return make_boundary_data(mesh, face_bc, {bc}, gamma);
+}
+
+/**
+ * @brief The vertex fit's gradients of W, and its weights of the cells' vertex neighbors, are bitwise the
+ *        same whether it stores the weights or recomputes them from each cell's fit, for the quadratic and
+ *        the linear fit.
+ */
+inline void expect_cell_fits_reproduce_stored_weights(const Mesh & mesh, const BoundaryData & bd,
+                                                      const Kokkos::View<rtype *[N_CONSERVATIVE]> & W) {
+    using Gradients = Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]>;
+    auto same = [](const rtype a, const rtype b) { return std::memcmp(&a, &b, sizeof(rtype)) == 0; };
+    for (const bool quadratic : {true, false}) {
+        LSQGradientFunctor faces = make_gradient(mesh, bd, W, Gradients("g_point", mesh.n_cells));
+        const LSQVertexGradientFunctor point =
+            make_vertex_gradient(faces, mesh, quadratic, mesh.n_cells, VertexWeights::PER_POINT);
+        faces.gradients = Gradients("g_cell", mesh.n_cells);
+        const LSQVertexGradientFunctor cell =
+            make_vertex_gradient(faces, mesh, quadratic, mesh.n_cells, VertexWeights::PER_CELL);
+        ASSERT_EQ(point.weights.fits.span(), 0u);
+        ASSERT_EQ(cell.weights.cells.span(), 0u);
+        Kokkos::parallel_for(mesh.n_cells, point);
+        Kokkos::parallel_for(mesh.n_cells, cell);
+        const auto w_point = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), point.weights.cells);
+        const auto w_cell = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), vertex_cell_weights(cell));
+        ASSERT_EQ(w_point.extent(0), w_cell.extent(0));
+        for (size_t k = 0; k < w_point.extent(0); k++) {
+            FOR_I_DIM ASSERT_TRUE(same(w_point(k, i), w_cell(k, i))) << "quadratic " << quadratic << ", point " << k;
+        }
+        const auto g_point = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), point.faces.gradients);
+        const auto g_cell = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), cell.faces.gradients);
+        for (uint32_t c = 0; c < mesh.n_cells; c++) {
+            FOR_I_CONSERVATIVE {
+                for (uint8_t d = 0; d < N_DIM; d++) {
+                    ASSERT_TRUE(same(g_point(c, i, d), g_cell(c, i, d))) << "quadratic " << quadratic << ", cell " << c;
+                }
+            }
+        }
+    }
 }
 
 /**
