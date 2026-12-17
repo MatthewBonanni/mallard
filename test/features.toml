@@ -25,6 +25,13 @@
 [chemistry_reactor_test]
 "ChemistryReactorTest.RodasIsFourthOrderWithThirdOrderEmbeddedSolution" = ["chemistry"]
 
+[conjugate_test]
+"ConjugateTest.CompositeWallReachesTheExactSteadyState" = ["solids", "navier_stokes", "muscl", "hllc", "ssprk3"]
+"ConjugateTest.LagIsBelowTheSpatialError" = ["solids", "navier_stokes", "muscl", "hllc", "ssprk3"]
+"ConjugateTest.EnergyLeavesTheGasIntoTheSolidExactly" = ["solids", "navier_stokes", "muscl", "hllc", "ssprk3"]
+"ConjugateTest.RestartedRunIsTheUninterruptedRun" = ["solids", "navier_stokes", "muscl", "hllc", "ssprk3", "restart"]
+"ConjugateTest.DistributedRunIsTheSerialRun" = ["solids", "navier_stokes", "muscl", "hllc", "ssprk3"]
+
 [curved_test]
 "CurvedGeometry.StraightWallsAreSecondOrderAndHighOrderLinesConverge" = ["curved"]
 "CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder" = [["curved", "teno3"], ["curved", "teno4"], ["curved", "teno5"], ["curved", "teno6"]]

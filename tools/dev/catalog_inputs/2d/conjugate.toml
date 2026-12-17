@@ -1,0 +1,77 @@
+# For the key catalog only (tools/dev/input_catalog.py): a gas beside a solid
+# wall, with every kind of condition on the solid's outer faces and the
+# solid's time stepping.
+
+[run]
+n_steps = 2
+cfl = 0.5
+
+[mesh]
+type = "file"
+filename = "../../../../test/data/meshes/gas_wall_strip.msh"
+
+[initialize]
+type = "analytical"
+rho = 1.0
+u = [0.0, 0.0]
+p = 1.0
+
+[physics]
+type = "navier_stokes"
+gamma = 1.4
+p_ref = 1.0
+T_ref = 1.0
+rho_ref = 1.0
+mu = 0.05
+Pr = 0.7
+
+[[boundaries]]
+name = "left"
+type = "wall_isothermal"
+T = 1.5
+
+[[boundaries]]
+name = "bottom"
+type = "symmetry"
+
+[[boundaries]]
+name = "top"
+type = "symmetry"
+
+[[boundaries]]
+name = "solid_interface"
+type = "wall_isothermal"
+T = 1.0
+
+[[materials]]
+name = "slab"
+density = 1.0
+specific_heat = 1.0
+conductivity = 0.5
+
+[[solids]]
+zone = "wall"
+material = "slab"
+initial_temperature = 1.0
+
+[[solid_boundaries]]
+name = "right"
+type = "fixed_temperature"
+temperature = 1.0
+
+[[solid_boundaries]]
+name = "bottom"
+type = "convective"
+heat_transfer_coefficient = 2.0
+ambient_temperature = 1.2
+
+[[solid_boundaries]]
+name = "top"
+type = "heat_flux"
+heat_flux = 0.1
+
+[solid]
+time_order = 1
+tolerance = 1e-12
+max_iterations = 100
+iterations = 0

@@ -1,0 +1,12 @@
+{
+ "description": "The solid materials `[[solids]]` name: density, specific heat and conductivity, in SI units.",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#materials",
+ "form": "array",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/conjugate.toml"
+ ],
+ "type": "array"
+}

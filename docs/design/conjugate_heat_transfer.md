@@ -1,7 +1,7 @@
 # Conjugate heat transfer
 
-Status: in progress (#437). Stage 1 (solid conduction) is implemented; stages
-2 and 3 follow. Decisions are marked **Decision**, and the alternatives
+Status: in progress (#437). Stages 1 (solid conduction) and 2 (coupling) are
+implemented; stage 3 follows. Decisions are marked **Decision**, and the alternatives
 considered are kept with each, so a decision can still be revisited.
 
 Conjugate heat transfer (CHT) solves heat conduction in solid regions and
@@ -146,7 +146,12 @@ exactly what the fluid lost, so the coupling is conservative to round-off,
 with one linear solve per step. The solid's interface temperature lags by
 less than one step, which makes the coupling first order in time. Because the
 explicit fluid step is tiny compared with any solid time scale, this error is
-negligible in practice. The convergence study in section 8 measures it.
+negligible in practice. The convergence study in section 8 measures it. In the
+composite-wall case of `test/conjugate_test.cpp` (gas and solid halves of a
+strip, 8 cells across, halfway to steady state) the heat that entered the solid
+changes by $3.2\times10^{-5}$ of $0.0586$ with a time step four times smaller,
+and by $2.5\times10^{-4}$ with a mesh twice as fine: the lag is about an
+eighth of the spatial error.
 
 **(b) Once per stage.** The solid is advanced to each stage time, so the
 fluid always sees a current $T_s$. This makes the coupling high order in
