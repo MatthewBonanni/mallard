@@ -430,8 +430,9 @@ solver.finish()
   record. Classes, element indices and nesting are those of
   [C++](cpp_api.md#typed-configs); a table keyword also takes a dict of its
   keys, a key with a physical dimension a number in SI units, a string with its
-  unit or `(value, unit)`, and `config.Inline({...})` writes an inline table
-  as given. Every region is a `config.Region` (`config.Regions("jet", ...)`
+  unit or `(value, unit)`, a key that takes an [expression](expressions.md) a
+  `config.Expression("x < 0.5 ? 1e5 : 1e4")` (or the string itself), and
+  `config.Inline({...})` writes an inline table as given. Every region is a `config.Region` (`config.Regions("jet", ...)`
   in `[regions]`); a list of regions mixes them with names:
   `region=config.Region(type="union", regions=["jet", config.Region(type="sphere", center=[0.5, 0.5], radius=0.1)])`.
 

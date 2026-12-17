@@ -150,6 +150,12 @@ const mallard::Case c = mallard::Case::from_toml_file("input.toml")
   ([units](input_files.md#units)). Keys without one type (expressions,
   arrays, a region's name or inline table) take a `mallard::Value`; a species
   table (`X`, `Y`) takes each species and its value (`.X("O2", 0.21)`).
+- **Expressions.** A key that takes an [expression](expressions.md) (the key
+  catalog marks it) also takes a `config::Expression`, in SI units:
+  `config::Initialize().p(config::Expression("x < 0.5 ? 1e5 : 1e4"))`, and an
+  array of them, one per component. Its constructor is explicit, so a plain
+  string is still no `Quantity`, and a key that takes no expression has no such
+  setter: both are compile errors.
 - **Coverage.** The catalog has the keys some input of the repository sets up
   (its examples, tutorials, and inputs written for the catalog), and so the
   setters: a key without one can still be set with `Value::toml("{...}")` on

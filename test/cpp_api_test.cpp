@@ -736,6 +736,29 @@ TEST(CppApiTest, ACaseSetInCodeEmitsTheTomlThatReproducesTheRun) {
     }
 }
 
+namespace {
+template <typename Table, typename Arg>
+concept SetsP = requires(Table t, Arg a) { t.p(a); };
+template <typename Table, typename Arg>
+concept SetsTStop = requires(Table t, Arg a) { t.t_stop(a); };
+} // namespace
+
+TEST(CppApiTest, TypedSettersTakeAnExpressionWhereTheKeyTakesOne) {
+    namespace config = mallard::config;
+    // initialize.p takes an expression, run.t_stop none; a plain string is no Quantity either way
+    static_assert(SetsP<config::Initialize, config::Expression>);
+    static_assert(!SetsP<config::Initialize, const char *>);
+    static_assert(!SetsTStop<config::Run, config::Expression>);
+    const std::string text =
+        mallard::Case::from_toml("")
+            .set(config::Initialize()
+                     .p(config::Expression("x < 0.5 ? 1e5 : 1e4"))
+                     .u({config::Expression("0.1 * y"), config::Expression("0"), config::Expression("0")}))
+            .toml();
+    EXPECT_NE(text.find("p = \"x < 0.5 ? 1e5 : 1e4\"\n"), std::string::npos) << text;
+    EXPECT_NE(text.find("u = [\"0.1 * y\", \"0\", \"0\"]\n"), std::string::npos) << text;
+}
+
 TEST(CppApiTest, ATypedConfigEmitsTheTomlThatReproducesTheRun) {
     namespace config = mallard::config;
 #if Mallard_DIM == 2

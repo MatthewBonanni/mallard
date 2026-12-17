@@ -180,6 +180,12 @@ def test_a_case_set_from_python_emits_the_toml_mallard_runs_bit_for_bit(tmp_path
     assert start["provenance"]["input"]["text"] == text
 
 
+def test_an_expression_is_written_as_its_text():
+    from mallard import config
+    table = config.Initialize(p=config.Expression("x < 0.5 ? 1e5 : 1e4"), u=[config.Expression("0.1 * y"), 0.0])
+    assert table.entries() == [("p", "x < 0.5 ? 1e5 : 1e4"), ("u", ["0.1 * y", 0.0])]
+
+
 def test_a_typed_config_emits_the_toml_mallard_runs_bit_for_bit(tmp_path, monkeypatch):
     from mallard import config
     base = mallard.Case.from_toml(case_text(4))

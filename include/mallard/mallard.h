@@ -182,6 +182,22 @@ class Table {
         std::string path_;
         std::vector<std::pair<std::string, Value>> entries_;
 };
+/**
+ * @brief An expression, for the typed setter of a key that takes one (the key catalog marks them): text in the
+ *        variables the key documents (x, y, z; t, ... for some keys), in SI units, as the input writes it:
+ *        `config::Initialize().p(config::Expression("x < 0.5 ? 1e5 : 1e4"))`. Explicit, so that a plain string is
+ *        still no Quantity: a key that takes no expression has no setter that takes one.
+ */
+class Expression {
+    public:
+        /** @brief The expression's text, checked by setup as the input's. */
+        explicit Expression(std::string text) : text_(std::move(text)) {}
+        /** @brief The text. */
+        const std::string & text() const { return text_; }
+
+    private:
+        std::string text_;
+};
 } // namespace config
 
 /**
