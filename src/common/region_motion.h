@@ -137,6 +137,18 @@ class LevelCut {
          *        whose clipped polygons outgrow cut::MAX_POLYGON makes total() exceed it).
          */
         void select() const;
+        /**
+         * @brief After select, of each of the first count() crossed cells: the sum of its points' weights in their
+         *        order, piece by piece, as the host sums those of a cell sampled once, and how many points it has.
+         */
+        void cell_weights(const Kokkos::View<double *> & weights, const Kokkos::View<uint32_t *> & points) const;
+        /**
+         * @brief After select, of each of the first count() crossed cells: the sums of its points' weights w and of
+         *        w times each column of values (a row per point), each exact and rounded once (exact_sums.h), so in
+         *        any order of its points, and how many points it has.
+         */
+        void cell_sums(const Kokkos::View<const rtype **, Kokkos::LayoutRight> & values, const Kokkos::View<double *> & weights,
+                       const Kokkos::View<double **, Kokkos::LayoutRight> & sums, const Kokkos::View<uint32_t *> & points) const;
 
         const Kokkos::View<uint32_t *> & cells() const { return m_cells; }
         const Kokkos::View<double *[3]> & points() const { return m_points; }

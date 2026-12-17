@@ -338,7 +338,10 @@ class Probes {
         bool reads_intervals(size_t k) const;
         /** @brief Probe k's samples are selected anew at each write: it samples a moving region or an isosurface. */
         bool moves(size_t k) const;
-        /** @brief Whether stage can reduce probe k on the device: not of an isosurface, whose samples the host extracts. */
+        /**
+         * @brief Whether stage can reduce probe k on the device: not of an isosurface the device does not cut itself
+         *        (cuts_on_device), whose samples only the host extracts.
+         */
         bool reduces_staged(size_t k) const;
         /** @brief Probe k's region follows the solution: its selection reads ProbeFields::W. */
         bool follows_solution(size_t k) const;
@@ -631,6 +634,7 @@ class Probes {
                 Kokkos::View<ProbeOutput *> outputs;
                 Kokkos::View<double *> weights;                     // of the reduced samples; empty: 1
                 Kokkos::View<const uint32_t> count;                 // moving regions: the first count() are reduced
+                Kokkos::View<uint32_t *> points;                    // isosurfaces per cell: points of each row's cell
                 Kokkos::View<double *[3]> positions;                // moments: of the reduced samples, from the center
                 Kokkos::View<double **, Kokkos::LayoutRight> values;  // (sample, term)
                 ExactSums sums;
@@ -638,16 +642,21 @@ class Probes {
                 Kokkos::View<int64_t *> point;                      // one-point probes: its values' bits
                 // Averaging probes: the means of the local nodes and quadrature points, the host's as of resume_staged
                 Kokkos::View<double **, Kokkos::LayoutRight> mean_nodes, mean_quadrature;
-                // Averaging moving regions (cell_means), per owned cell: mean_quadrature the means of f V q, with
-                // the means of f V and whether the averages hold the cell (the host's mean_cells); and each one's
-                // covered sample (-1: none), and the cells held (the first held_count()) with their weights and
-                // mean values, reduced
+                // Averaging moving regions and isosurfaces (cell_means), per owned cell: mean_quadrature the means
+                // of w q (moving regions: w = f V), with the means of w and whether the averages hold the cell (the
+                // host's mean_cells); and each one's covered sample (-1: none), and the cells held (the first
+                // held_count()) with their weights and mean values, reduced
                 Kokkos::View<double *> mean_weights;
                 Kokkos::View<uint32_t *> held;
                 Kokkos::View<int32_t *> sample_of;
                 Kokkos::View<uint32_t *> held_cells;
                 Kokkos::View<uint32_t> held_count;
                 Kokkos::View<double **, Kokkos::LayoutRight> held_values;
+                // Averaging isosurfaces, of each crossed cell: its sums of w and of w q over its points (cell_sums),
+                // and how many it has
+                Kokkos::View<double *> crossed_weights;
+                Kokkos::View<double **, Kokkos::LayoutRight> crossed_sums;
+                Kokkos::View<uint32_t *> crossed_points;
                 bool means_current = false;
                 bool summed = false;                                // some value is of the sums
                 bool use_nccl = false;
@@ -728,8 +737,9 @@ class Probes {
                 Kokkos::View<uint32_t *, Kokkos::SharedHostPinnedSpace> staged_count;
                 uint32_t capacity = 0;
                 std::vector<double> gathered;
-                // Staged, and cut on the device (else per_cell, cuts_on_device): its quadrature points, cut and sampled on
-                // the device in the crossed cells, and the number of each record slot
+                // Staged, and cut on the device (not per_cell, cuts_on_device): its quadrature points, cut and sampled on
+                // the device in the crossed cells, and the number of each record slot; per_cell and reduced on the
+                // device, the cut gives only its cells' weights
                 std::shared_ptr<region::LevelCut> cut;
                 Samples points;
                 Kokkos::View<uint32_t *, Kokkos::SharedHostPinnedSpace> staged_points;
@@ -817,7 +827,7 @@ class Probes {
             void mean_fields(std::vector<double> & quad);
             /**
              * @brief Rank 0 of time averages kept per cell: the cells its latest samples cover (sorted), with
-             *        their sums of w q and of w.
+             *        their sums of w q and of w (isosurfaces: over each cell's points, exact and rounded once).
              */
             void cell_sums(const std::vector<double> & quad, std::vector<uint64_t> & cells, std::vector<double> & sums,
                            std::vector<double> & weights) const;
