@@ -512,7 +512,7 @@ void ScalarReconstruction::launch_point_gradients(ScalarView scalars, const Face
     gated::parallel_for("mixture_point_gradients", HeavyRange<>(0, mesh->n_reconstructed()),
                          MixturePointGradientsFunctor<DEG>{
                              make_teno_scalar_values<DEG>(*teno, *mesh, boundaries, scalars, theta, n_species),
-                             point_gradients, thermo, mesh->face_normals});
+                             point_gradients, thermo, mesh->face_normals, teno->wall_fits});
 }
 
 void ScalarReconstruction::point_gradients(ScalarView scalars, const FacePointGradients & point_gradients) const {

@@ -358,7 +358,12 @@ struct BlockStencils {
  *        and wall_sum, the sum of its columns of the wall points) serves the
  *        velocity, as V = rho (u - u_w), which vanishes there, and isothermal
  *        walls' energy, as rho (E - e_w); the fit without them (free_pinv),
- *        the density and adiabatic walls' energy.
+ *        the density and adiabatic walls' energy. Gas mixtures fit
+ *        [rho, u, rho T] in place of the conservative variables, rho T =
+ *        p / R of each cell's composition, with u - u_w and isothermal
+ *        walls' rho (T - T_w) vanishing at the wall points; adiabatic walls
+ *        fit T, and the mass fractions, with their normal derivatives
+ *        vanishing there (neumann_pinv: no heat or species cross).
  */
 struct WallFits {
     Kokkos::View<uint32_t *> cells;     // (fit): the cell
@@ -371,6 +376,9 @@ struct WallFits {
     Kokkos::View<rtype ***> free_pinv;  // (fit, l, s)
     Kokkos::View<rtype ***> wall_pinv;  // (fit, l, s)
     Kokkos::View<rtype **> wall_sum;    // (fit, l)
+    // Gas mixtures, else empty
+    Kokkos::View<rtype ***> neumann_pinv;  // (fit, l, s)
+    Kokkos::View<int32_t *> of_cell;       // (cell): its fit, or -1
 
     uint32_t n_fits() const { return static_cast<uint32_t>(cells.extent(0)); }
 };

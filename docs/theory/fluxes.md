@@ -804,7 +804,20 @@ $$
 with $\mathbf{d}$ between the cell centers
 ([Nishikawa 2010](../references.md#nishikawa-2010)); wall faces of fitted cells
 take the jump to the wall value over $2\lvert\mathbf{d}\cdot\mathbf{n}\rvert$ to the
-center. On smooth data the jump is $O(h^{p})$ for polynomials of degree $p - 1$,
+center. Gas mixtures fit $[\rho, \mathbf{u}, \rho T]$, with
+$(\rho T)_j = p_j \overline{W}_j/R_u$ for each stencil cell $j$ at its own
+composition: the isothermal wall condition is then $\rho T - T_w \rho = 0$,
+linear in the fitted values as $\rho (E - e_w)$ is for a single gas, and
+$\rho T$ is a cell average wherever $p$ and the composition are smooth, where
+$p_j/(\rho_j R_j)$ is not the average of $T$ to $O(h^2)$ on irregular cells.
+Adiabatic walls fit $T_j = p_j \overline{W}_j/(\rho_j R_u)$ with
+$\partial T/\partial n = 0$ at the wall points instead, the exact condition
+there, which a free fit of $\rho T$ divided by a free fit of $\rho$ misses
+by the density fit's lower degree on hexahedra. Their mass fractions are
+fitted by least squares with $\partial Y_k/\partial n = 0$ at the wall
+points, the non-catalytic wall's condition, in place of the central polynomials, whose mirror images reflect
+the mass fractions evenly. That even reflection is smooth only where the
+third normal derivatives also vanish. On smooth data the jump is $O(h^{p})$ for polynomials of degree $p - 1$,
 so the term keeps the gradients' order $p - 1$ in general. For even degrees
 (TENO5) on triangles and tetrahedra, however, the jump over the distance is the
 leading error and its sign changes from face to face, so the residual's
@@ -884,4 +897,7 @@ so $\sum_k j_{k,f} = 0$ to round-off, and the energy flux carries
 $\sum_k h_k(T_f)\,j_{k,f}$ besides the work of the stress and the
 conduction. In LES, $c_k$ gains $\mu_t W_k/(Sc_t\overline{W})$. Walls and
 symmetry planes carry no heat or species flux (adiabatic, non-catalytic
-walls).
+walls). The wall faces of fitted cells take $\mu$ and $\lambda$ of the
+temperature and composition at each quadrature point, as the single gas takes
+$\mu(T_f)$; averaging them from the cell instead would leave an $O(h)$ error
+in the wall flux.

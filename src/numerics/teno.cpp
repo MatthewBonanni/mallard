@@ -44,6 +44,7 @@
 #include "input.h"
 #include "launch_bounds.h"
 #include "log.h"
+#include "mechanism.h"
 #include "periodic.h"
 #include "scratch_arena.h"
 #include "teno_sharing.h"
@@ -2602,13 +2603,24 @@ struct TENOFunctor {
     template <typename A>
     KOKKOS_INLINE_FUNCTION
     void store_point_gradient(const uint32_t i_cell, const uint32_t f, const uint8_t q, const uint8_t side,
-                              const rtype * p, const rtype * W_q, A && a, const rtype (&factor)[DEG + 1]) const {
+                              const rtype * p, const rtype * W_q, A && a, const rtype (&factor)[DEG + 1],
+                              const bool rho_T = false) const {
         rtype r[N_DIM], dU[N_CONSERVATIVE][N_DIM];
         FOR_I_DIM r[i] = p[i] - cell_coords(i_cell, i);
         FacePointGradients::conservative_gradient<DEG>(
             r, [&](const uint32_t l, const uint8_t d, const uint8_t k) { return a(l, k) * factor[d]; }, dU);
         if constexpr (PRIM) {
-            // Gas mixtures reconstruct W; MixturePointGradientsFunctor adds the composition
+            // Gas mixtures reconstruct W, and their wall fits [rho, u, rho T] (rho_T) or [rho, u, T], stored as T;
+            // MixturePointGradientsFunctor adds the composition
+            if (rho_T) {
+                constexpr uint8_t E = N_DIM + 1;
+                rtype W_T[N_CONSERVATIVE];
+                FOR_I_CONSERVATIVE W_T[i] = W_q[i];
+                W_T[E] = W_q[E] / W_q[0];
+                FOR_I_DIM dU[E][i] = (dU[E][i] - W_T[E] * dU[0][i]) / W_q[0];
+                point_gradients.store_primitive(f, q, side, W_T, dU);
+                return;
+            }
             point_gradients.store_primitive(f, q, side, W_q, dU);
         } else {
             rtype v[FacePointGradients::NQ], g[FacePointGradients::NQ][N_DIM];
@@ -2653,7 +2665,8 @@ struct TENOFunctor {
     /**
      * @brief The coefficients a(l, i) of wall fit k (TENO::wall_fits) of the conservative variables about its
      *        cell's U0: V = [rho, rho (u - u_w), rho (E - e_w)] fitted with the wall points' rows asking for
-     *        V = 0, then turned back.
+     *        V = 0, then turned back. PRIM: of [rho, u, T] about the cell's, with u - u_w and isothermal walls'
+     *        T - T_w asked to vanish.
      */
     KOKKOS_INLINE_FUNCTION
     void wall_fit_coefficients(const uint32_t k, rtype (&U0)[N_CONSERVATIVE], rtype (&a)[NK][N_CONSERVATIVE]) const {
@@ -2663,6 +2676,43 @@ struct TENOFunctor {
         rtype u_w[N_DIM];
         FOR_I_DIM u_w[i] = bc.data[1 + i];
         const bool isothermal = bc.type == BoundaryType::WALL_ISOTHERMAL;
+        if constexpr (PRIM) {
+            const bool adiabatic = !fits_rho_T(k);
+            const rtype T_w = isothermal ? bc.data[0] : 0.0_r;
+            // rho T = p M / R_u, M = R_u / R of each cell's composition, with V = [rho, u - u_w, rho (T - T_w)];
+            // adiabatic walls fit T, whose normal derivative vanishes there
+            auto state = [&](const uint32_t c, rtype * x) {
+                conservatives(c, x);
+                x[E] = x[E] * cell_molar_mass(c) / static_cast<rtype>(chemistry::GAS_CONSTANT);
+                if (adiabatic) x[E] /= x[0];
+            };
+            state(i_cell, U0);
+            rtype V0[N_CONSERVATIVE];
+            FOR_I_CONSERVATIVE V0[i] = U0[i];
+            FOR_I_DIM V0[1 + i] -= u_w[i];
+            V0[E] -= T_w * V0[0];
+            for (uint8_t l = 0; l < NK; l++) FOR_I_CONSERVATIVE a[l][i] = 0.0_r;
+            for (uint16_t s = 0; s < wall_fits.size(k); s++) {
+                rtype dV[N_CONSERVATIVE];
+                state(wall_fits.entries(k, s), dV);
+                if (wall_fits.turns.extent(0) > 0 && wall_fits.turns(k, s) >= 0) turn(wall_fits.turns(k, s), dV);
+                FOR_I_CONSERVATIVE dV[i] -= U0[i];
+                dV[E] -= T_w * dV[0];
+                for (uint8_t l = 0; l < NK; l++) {
+                    const rtype P_free = wall_fits.free_pinv(k, l, s), P_wall = wall_fits.wall_pinv(k, l, s);
+                    a[l][0] = fmadd(P_free, dV[0], a[l][0]);
+                    FOR_I_DIM a[l][1 + i] = fmadd(P_wall, dV[1 + i], a[l][1 + i]);
+                    a[l][E] = fmadd(isothermal ? P_wall : adiabatic ? wall_fits.neumann_pinv(k, l, s) : P_free, dV[E],
+                                    a[l][E]);
+                }
+            }
+            for (uint8_t l = 0; l < NK; l++) {
+                const rtype sum = wall_fits.wall_sum(k, l);
+                FOR_I_DIM a[l][1 + i] = fmadd(-sum, V0[1 + i], a[l][1 + i]);
+                if (isothermal) a[l][E] = fmadd(T_w, a[l][0], a[l][E] - sum * V0[E]);
+            }
+            return;
+        }
         const rtype e_w =
             isothermal ? point_gradients.R / (gamma - 1.0_r) * bc.data[0] + 0.5_r * dot<N_DIM>(u_w, u_w) : 0.0_r;
         // V = [rho, rho (u - u_w), rho (E - e_w)]: the wall points' rows ask for V = 0
@@ -2695,6 +2745,12 @@ struct TENOFunctor {
         }
     }
 
+    /** @brief Whether gas mixtures' wall fit k fits rho T (else T: adiabatic walls). */
+    KOKKOS_INLINE_FUNCTION
+    bool fits_rho_T(const uint32_t k) const {
+        return boundaries.bcs(wall_fits.bc(k)).type != BoundaryType::WALL_ADIABATIC;
+    }
+
     /**
      * @brief Wall fit k (TENO::wall_fits) of a cell found smooth: its values and gradients at the cell's face
      *        points replace those of its central polynomial, unless a face point is inadmissible, which marks
@@ -2702,55 +2758,54 @@ struct TENOFunctor {
      */
     KOKKOS_INLINE_FUNCTION
     void operator()(WallFitPass, const uint32_t k) const {
-        if constexpr (!PRIM) {
-            constexpr uint8_t E = N_DIM + 1;
-            const uint32_t i_cell = wall_fits.cells(k);
-            const uint32_t f_begin = offsets_faces_of_cell(i_cell);
-            const uint8_t n_faces = static_cast<uint8_t>(offsets_faces_of_cell(i_cell + 1) - f_begin);
-            const uint32_t f0 = faces_of_cell(f_begin);
-            if (!point_gradients.usable(f0, side_of(f0, i_cell))) return;
-            rtype U0[N_CONSERVATIVE], a[NK][N_CONSERVATIVE];
-            wall_fit_coefficients(k, U0, a);
-            const rtype h = wall_fits.scale(k);
-            rtype factor[DEG + 1];
-            factor[0] = 1.0_r;
-            for (uint8_t d = 1; d <= DEG; d++) factor[d] = factor[d - 1] / h;
-            const uint8_t n_quad = this->n_quad();
-            auto point_state = [&](const rtype * p, rtype * Wq) {
-                rtype xi[N_DIM], psi[NK], U_f[N_CONSERVATIVE];
-                FOR_I_DIM xi[i] = (p[i] - cell_coords(i_cell, i)) / h;
-                teno::monomials(DEG, xi, psi);
-                FOR_I_CONSERVATIVE U_f[i] = U0[i];
-                for (uint8_t l = 0; l < NK; l++) {
-                    const rtype psi_l = psi[l] - wall_fits.mean(k, l);
-                    FOR_I_CONSERVATIVE U_f[i] = fmadd(a[l][i], psi_l, U_f[i]);
-                }
-                to_primitives(U_f, Wq);
-                return Wq[0] > 0.0_r && Wq[E] > 0.0_r && Kokkos::isfinite(Wq[E]);
-            };
-            for (uint8_t j = 0; j < n_faces; j++) {
-                const uint32_t f = faces_of_cell(f_begin + j);
-                const PlanarFace nodes = planar_nodes(f);
-                for (uint8_t q = 0; q < n_quad; q++) {
-                    rtype p[N_DIM], Wq[N_CONSERVATIVE];
-                    if (!face_point(f, q, i_cell, nodes, p)) continue;
-                    if (!point_state(p, Wq)) {
-                        mark_point_gradients(i_cell);
-                        return;
-                    }
+        constexpr uint8_t E = N_DIM + 1;
+        const uint32_t i_cell = wall_fits.cells(k);
+        const uint32_t f_begin = offsets_faces_of_cell(i_cell);
+        const uint8_t n_faces = static_cast<uint8_t>(offsets_faces_of_cell(i_cell + 1) - f_begin);
+        const uint32_t f0 = faces_of_cell(f_begin);
+        if (!point_gradients.usable(f0, side_of(f0, i_cell))) return;
+        rtype U0[N_CONSERVATIVE], a[NK][N_CONSERVATIVE];
+        wall_fit_coefficients(k, U0, a);
+        const rtype h = wall_fits.scale(k);
+        rtype factor[DEG + 1];
+        factor[0] = 1.0_r;
+        for (uint8_t d = 1; d <= DEG; d++) factor[d] = factor[d - 1] / h;
+        const uint8_t n_quad = this->n_quad();
+        auto point_state = [&](const rtype * p, rtype * Wq) {
+            rtype xi[N_DIM], psi[NK], U_f[N_CONSERVATIVE];
+            FOR_I_DIM xi[i] = (p[i] - cell_coords(i_cell, i)) / h;
+            teno::monomials(DEG, xi, psi);
+            FOR_I_CONSERVATIVE U_f[i] = U0[i];
+            for (uint8_t l = 0; l < NK; l++) {
+                const rtype psi_l = psi[l] - wall_fits.mean(k, l);
+                FOR_I_CONSERVATIVE U_f[i] = fmadd(a[l][i], psi_l, U_f[i]);
+            }
+            to_primitives(U_f, Wq);
+            return Wq[0] > 0.0_r && Wq[E] > 0.0_r && Kokkos::isfinite(Wq[E]);
+        };
+        for (uint8_t j = 0; j < n_faces; j++) {
+            const uint32_t f = faces_of_cell(f_begin + j);
+            const PlanarFace nodes = planar_nodes(f);
+            for (uint8_t q = 0; q < n_quad; q++) {
+                rtype p[N_DIM], Wq[N_CONSERVATIVE];
+                if (!face_point(f, q, i_cell, nodes, p)) continue;
+                if (!point_state(p, Wq)) {
+                    mark_point_gradients(i_cell);
+                    return;
                 }
             }
-            for (uint8_t j = 0; j < n_faces; j++) {
-                const uint32_t f = faces_of_cell(f_begin + j);
-                const uint8_t side = side_of(f, i_cell);
-                const PlanarFace nodes = planar_nodes(f);
-                for (uint8_t q = 0; q < n_quad; q++) {
-                    rtype p[N_DIM], Wq[N_CONSERVATIVE];
-                    if (!face_point(f, q, i_cell, nodes, p)) continue;
-                    point_state(p, Wq);
-                    store_point_gradient(i_cell, f, q, side, p, Wq,
-                                         [&](const uint32_t l, const uint8_t i) { return a[l][i]; }, factor);
-                }
+        }
+        for (uint8_t j = 0; j < n_faces; j++) {
+            const uint32_t f = faces_of_cell(f_begin + j);
+            const uint8_t side = side_of(f, i_cell);
+            const PlanarFace nodes = planar_nodes(f);
+            for (uint8_t q = 0; q < n_quad; q++) {
+                rtype p[N_DIM], Wq[N_CONSERVATIVE];
+                if (!face_point(f, q, i_cell, nodes, p)) continue;
+                point_state(p, Wq);
+                store_point_gradient(i_cell, f, q, side, p, Wq,
+                                     [&](const uint32_t l, const uint8_t i) { return a[l][i]; }, factor,
+                                     PRIM && fits_rho_T(k));
             }
         }
     }
@@ -4757,12 +4812,13 @@ void TENO::launch_reconstruction(const Kokkos::DefaultExecutionSpace & exec,
         }
     }
     gated::fill(exec, n_troubled, 0u);
-    if constexpr (!PRIM) {
-        if (face_point_gradients.on() && wall_fits.n_fits() > 0) {
-            functor.wall_fits = wall_fits;
-            gated::parallel_for("teno_wall_fits",
-                                Kokkos::RangePolicy<Space, typename Functor::WallFitPass, HeavyBounds>(exec, 0, wall_fits.n_fits()),
-                                functor);
+    if (face_point_gradients.on() && wall_fits.n_fits() > 0) {
+        functor.wall_fits = wall_fits;
+        gated::parallel_for("teno_wall_fits",
+                            Kokkos::RangePolicy<Space, typename Functor::WallFitPass, HeavyBounds>(exec, 0, wall_fits.n_fits()),
+                            functor);
+        // Gas mixtures' fits are of T, not of the cells' W
+        if constexpr (!PRIM) {
             if (smooth_gradients.is_allocated()) {
                 functor.n_gradient_cells = static_cast<uint32_t>(smooth_gradients.extent(0));
                 gated::parallel_for("teno_wall_fit_gradients",
@@ -5778,7 +5834,7 @@ struct TetrahedronRule {
 void TENO::init_wall_fits() {
     wall_fits = {};
     fitted_walls = {};
-    if (!face_point_gradients.on() || primitive) return;
+    if (!face_point_gradients.on()) return;
     const Mesh & m = *mesh;
     const uint8_t nk = n_dof_large;
     const auto h_face_bc = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), boundaries.face_bc);
@@ -5787,9 +5843,10 @@ void TENO::init_wall_fits() {
     if (boundaries.face_state_index.is_allocated()) {
         h_state_index = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), boundaries.face_state_index);
     }
+    // Gas mixtures fit no modeled walls, whose outer flow has no wall state
     auto is_wall = [&](const int32_t f) {
         const int32_t b = h_face_bc(static_cast<size_t>(f));
-        return b >= 0 && h_bcs(static_cast<size_t>(b)).is_wall();
+        return b >= 0 && h_bcs(static_cast<size_t>(b)).is_wall() && !(primitive && h_bcs(static_cast<size_t>(b)).modeled);
     };
     const auto h_boundary_faces = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), boundary_faces);
     const auto h_scale = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), scale);
@@ -5967,7 +6024,7 @@ void TENO::init_wall_fits() {
     std::vector<int8_t> turns;
     std::vector<int32_t> bcs;
     std::vector<uint16_t> sizes;
-    std::vector<rtype> scales, means, free_pinv, wall_pinv, wall_sum;
+    std::vector<rtype> scales, means, free_pinv, wall_pinv, wall_sum, neumann_pinv;
     std::vector<uint8_t> fitted(m.n_state_faces(), 0);
     uint16_t max_size = 0;
     for_each_stencil([&](const uint32_t c, const CellStencils & st) {
@@ -6022,7 +6079,24 @@ void TENO::init_wall_fits() {
             for (int l = 0; l < nk; l++) rows[size_t(s) * nk + size_t(l)] = mj[l] - mean0[l];
         }
         int n_points = 0;
+        // Gas mixtures: the own rows, then the derivatives along the wall's normal at its points
+        std::vector<double> neumann_rows;
+        if (primitive) neumann_rows = rows;
         for (const auto & [f, row] : walls) {
+            double normal[N_DIM];
+            if (primitive) {
+                double raw[N_DIM], origin[N_DIM] = {}, xt[N_DIM], o[N_DIM];
+                FOR_I_DIM raw[i] = double(m.h_face_normals(static_cast<size_t>(f), i));
+                // Turned as a direction: the difference of the turned point and the turned origin
+                turned(raw, row, xt);
+                turned(origin, row, o);
+                double norm = 0.0;
+                FOR_I_DIM {
+                    normal[i] = xt[i] - o[i];
+                    norm += normal[i] * normal[i];
+                }
+                FOR_I_DIM normal[i] /= std::sqrt(norm);
+            }
             for (uint8_t q = 0; q < n_quad; q++) {
                 double raw[N_DIM], xt[N_DIM], x[N_DIM], xi[N_DIM], phi[teno::MAX_NK];
                 if (!boundary_point(static_cast<uint32_t>(f), q, raw)) continue;
@@ -6032,6 +6106,20 @@ void TENO::init_wall_fits() {
                 teno::monomials(degree, xi, phi);
                 for (int l = 0; l < nk; l++) rows.push_back(phi[l] - mean0[l]);
                 n_points++;
+                if (!primitive) continue;
+                for (int l = 0; l < nk; l++) {
+                    const auto e = face_point_gradients::monomial<teno::MAX_DEGREE>(static_cast<uint32_t>(l));
+                    double d_n = 0.0;
+                    for (uint8_t d = 0; d < N_DIM; d++) {
+                        if (e.e[d] == 0) continue;
+                        double term = double(e.e[d]) * normal[d];
+                        for (uint8_t b = 0; b < N_DIM; b++) {
+                            for (uint8_t j = 0; j < e.e[b] - (b == d ? 1 : 0); j++) term *= xi[b];
+                        }
+                        d_n += term;
+                    }
+                    neumann_rows.push_back(d_n);
+                }
             }
         }
         // The first n_rows rows over the monomials of degree <= d, dropping degrees while the rows do not
@@ -6039,13 +6127,13 @@ void TENO::init_wall_fits() {
         // hexahedra sees one level of cells too few to fit the density to the full degree normal to the wall.
         // The velocity's and isothermal walls' temperature gradients take its gradient times their differences
         // from the wall's values, small there; adiabatic walls' temperature gradient loses the degree
-        auto fit = [&](const int n_rows, std::vector<double> & X) {
+        auto fit = [&](const std::vector<double> & M, const int n_rows, std::vector<double> & X) {
             for (uint8_t d = degree; d >= 1; d--) {
                 const int n_cols = teno::n_dof(d);
                 if (n_rows < n_cols) continue;
                 std::vector<double> A(size_t(n_rows) * size_t(n_cols)), Xd;
                 for (int r = 0; r < n_rows; r++) {
-                    for (int l = 0; l < n_cols; l++) A[size_t(r) * size_t(n_cols) + size_t(l)] = rows[size_t(r) * nk + size_t(l)];
+                    for (int l = 0; l < n_cols; l++) A[size_t(r) * size_t(n_cols) + size_t(l)] = M[size_t(r) * nk + size_t(l)];
                 }
                 if (!teno_setup::least_squares_inverse(A, n_rows, n_cols, double(max_condition), Xd)) continue;
                 X.assign(size_t(n_rows) * nk, 0.0);
@@ -6056,9 +6144,10 @@ void TENO::init_wall_fits() {
             }
             return uint8_t(0);
         };
-        std::vector<double> X_free, X_wall;
-        const uint8_t d_free = fit(n_own, X_free), d_wall = fit(n_own + n_points, X_wall);
+        std::vector<double> X_free, X_wall, X_neumann;
+        const uint8_t d_free = fit(rows, n_own, X_free), d_wall = fit(rows, n_own + n_points, X_wall);
         if (d_free < 1 || d_wall < 2) return;
+        if (primitive && fit(neumann_rows, n_own + n_points, X_neumann) < 1) return;
         cells.push_back(c);
         bcs.push_back(bc);
         scales.push_back(rtype(h));
@@ -6076,6 +6165,7 @@ void TENO::init_wall_fits() {
             for (int l = 0; l < nk; l++) {
                 free_pinv.push_back(rtype(X_free[size_t(s) * nk + size_t(l)]));
                 wall_pinv.push_back(rtype(X_wall[size_t(s) * nk + size_t(l)]));
+                if (primitive) neumann_pinv.push_back(rtype(X_neumann[size_t(s) * nk + size_t(l)]));
             }
         }
         for (uint32_t k = 0; k < m.h_n_faces_of_cell(c); k++) {
@@ -6136,6 +6226,23 @@ void TENO::init_wall_fits() {
         Kokkos::deep_copy(wall_fits.free_pinv, h_free);
         Kokkos::deep_copy(wall_fits.wall_pinv, h_wall);
         Kokkos::deep_copy(wall_fits.wall_sum, h_sum);
+        if (primitive) {
+            wall_fits.neumann_pinv = Kokkos::View<rtype ***>("wall_fit_neumann_pinv", n, nk, max_size);
+            wall_fits.of_cell = Kokkos::View<int32_t *>("wall_fit_of_cell", m.n_cells);
+            auto h_neumann = Kokkos::create_mirror_view(wall_fits.neumann_pinv);
+            auto h_of_cell = Kokkos::create_mirror_view(wall_fits.of_cell);
+            Kokkos::deep_copy(h_of_cell, -1);
+            size_t e_k = 0;
+            for (size_t k = 0; k < n; k++) {
+                h_of_cell(cells[k]) = static_cast<int32_t>(k);
+                for (uint16_t s = 0; s < sizes[k]; s++) {
+                    for (uint8_t l = 0; l < nk; l++) h_neumann(k, l, s) = neumann_pinv[(e_k + s) * nk + l];
+                }
+                e_k += sizes[k];
+            }
+            Kokkos::deep_copy(wall_fits.neumann_pinv, h_neumann);
+            Kokkos::deep_copy(wall_fits.of_cell, h_of_cell);
+        }
     }
     fitted_walls = Kokkos::View<uint8_t *>("fitted_walls", fitted.size());
     Kokkos::deep_copy(fitted_walls, Kokkos::View<const uint8_t *, Kokkos::HostSpace>(fitted.data(), fitted.size()));

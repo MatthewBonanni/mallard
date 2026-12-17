@@ -613,6 +613,7 @@ void Solver::calc_rhs_mixture(State state, State rhs_state, rtype t_stage, rtype
             functor.wall_model = wall_model.out;
             if (polynomial_viscous) {
                 functor.point_gradients = dynamic_cast<const TENO &>(*face_reconstruction).face_point_gradients;
+                functor.fitted_walls = dynamic_cast<const TENO &>(*face_reconstruction).fitted_walls;
                 functor.quad_weights = face_reconstruction->quadrature_face.weights;
                 functor.face_weights = flux_weights;
                 if (axisymmetric) functor.planar_area = mesh->face_area;
