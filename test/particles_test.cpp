@@ -215,11 +215,13 @@ std::string on_mesh(std::string input, const std::string & mesh_type) {
 }
 
 double vortex_error(uint32_t n, double dt, double t, const std::string & recon, const std::string & integrator,
-                    const std::string & mesh_type = "cartesian") {
+                    const std::string & mesh_type = "cartesian", const std::string & riemann = "HLLC") {
+    std::string input = on_mesh(vortex(n, dt, static_cast<uint32_t>(std::lround(t / dt)), recon, integrator), mesh_type);
+    const std::string hllc = "riemann_solver = \"HLLC\"";
+    input.replace(input.find(hllc), hllc.size(), "riemann_solver = \"" + riemann + "\"");
     Solver solver;
     solver.set_distributed(false);
-    solver.init(parse_toml(on_mesh(vortex(n, dt, static_cast<uint32_t>(std::lround(t / dt)), recon, integrator),
-                                   mesh_type)));
+    solver.init(parse_toml(input));
     solver.run();
     return pathline_error(*solver.get_particles(), n, t);
 }
@@ -1495,10 +1497,13 @@ TEST_P(ParticleSpaceOrder, TracerPathlinesInACompactVortex) {
     // the flow: first-order fluxes diffuse the vortex at first order, whatever the particles read
     SKIP_IN_SINGLE_PRECISION("the errors of the finest level are near single-precision round-off");
     const auto [mesh_type, scheme] = GetParam();
-    if (N_DIM == 3 && mesh_type != "cartesian") {
-        GTEST_SKIP() << "on tetrahedra the vortex flow, not the particles, sets the pathlines' error at affordable "
-                        "resolutions; GasVelocityAtTheParticles covers the particles there";
+    const bool tets = N_DIM == 3 && mesh_type != "cartesian";
+    if (tets && scheme != "FO" && scheme != "MUSCL") {
+        GTEST_SKIP() << "on tetrahedra TENO's pathlines need finer meshes than affordable to reach their design order; "
+                        "GasVelocityAtTheParticles covers the particles there";
     }
+    // On tetrahedra the linear reconstruction's truncation error is first order, and HLLC damps it at the face-normal
+    // speed, which vanishes on the vortex's axis: HLL damps it at the sound speed, and the flow converges at second order
     const std::string recon = particle_scheme(scheme).first;
     const double p = scheme == "FO" ? 1.0 : particle_scheme(scheme).second;
     const std::array<uint32_t, 3> n = N_DIM == 2 ? std::array<uint32_t, 3>{16, 32, 64} : std::array<uint32_t, 3>{12, 24, 48};
@@ -1506,7 +1511,7 @@ TEST_P(ParticleSpaceOrder, TracerPathlinesInACompactVortex) {
     for (size_t k = 0; k < 3; k++) {
         const double dt = 0.005 * std::pow(16.0 / n[k], std::max(1.0, p / 4.0));
         const double t = 0.5;
-        e[k] = vortex_error(n[k], t / std::ceil(t / dt), t, recon, "RK4", mesh_type);
+        e[k] = vortex_error(n[k], t / std::ceil(t / dt), t, recon, "RK4", mesh_type, tets ? "HLL" : "HLLC");
     }
     verification::expect_order({"particles", scheme, verification::cells_of(mesh_type),
                                 "max pathline error, tracers in a compact vortex",

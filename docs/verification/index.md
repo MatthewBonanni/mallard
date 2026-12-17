@@ -9,7 +9,7 @@ described in the [theory manual](../theory/index.md); stability limits and
 other measurements are in [Numerical studies](../numerics/overview.md).
 
 <!-- BEGIN GENERATED summary -->
-260 convergence studies from commit `53dbe1d8ce` (2026-12-07): all within their tests' bounds.
+262 convergence studies from commit `53dbe1d8ce` (2026-12-07): all within their tests' bounds.
 <!-- END GENERATED summary -->
 
 ## How the tables are made
@@ -484,16 +484,20 @@ converge faster than designed at these resolutions.
 
 A pathline is no more accurate than the flow: with first-order fluxes the
 vortex itself diffuses at first order, and so do its pathlines, although the
-particles read a second-order fit. In 3D the pathlines run on hexahedra only:
-on tetrahedra at affordable resolutions (12 to 48 cells across) the vortex
-flow's own error sets theirs (MUSCL with HLLC fluxes converges at about 1.2),
-and the interpolation study above covers the particles there.
+particles read a second-order fit. On tetrahedra the linear reconstruction's
+truncation error is first order, and only the fluxes' dissipation brings the
+flow to second order. HLLC and Roe damp it at the face-normal speed, which
+vanishes on the vortex's axis, so with them MUSCL's pathlines converge at about
+1.2; first order and MUSCL run there with HLL, which damps it at the sound
+speed (as Rusanov does; TENO3 converges at design order with HLLC). TENO's
+pathlines on tetrahedra need finer meshes than affordable, and the
+interpolation study above covers the particles there.
 
 <!-- BEGIN GENERATED matrix-particles-pathlines -->
 | | Quadrilaterals | Triangles | Hexahedra | Tetrahedra |
 |---|---|---|---|---|
-| FO (design 1) | 0.94 | 0.94 | 0.92 | – |
-| MUSCL (design 2) | 2.32 | 2.28 | 3.19 | – |
+| FO (design 1) | 0.94 | 0.94 | 0.92 | 0.85 |
+| MUSCL (design 2) | 2.32 | 2.28 | 3.19 | 2.36 |
 | TENO3 (design 3) | 2.94 | 3.20 | 2.99 | – |
 | TENO4 (design 4) | 3.94 | 4.48 | 3.81 | – |
 | TENO5 (design 5) | 4.84 | 5.09 | 4.85 | – |
@@ -540,6 +544,8 @@ and the interpolation study above covers the particles there.
 | TENO3 | hexahedra | max pathline error, tracers in a compact vortex | 12 → 24 → 48 | 1.55e-02 → 2.33e-03 → 2.93e-04 | 3 | 2.99 | > 2.5 | pass |
 | TENO4 | hexahedra | max pathline error, tracers in a compact vortex | 12 → 24 → 48 | 7.04e-03 → 3.47e-04 → 2.47e-05 | 4 | 3.81 | > 3.5 | pass |
 | TENO5 | hexahedra | max pathline error, tracers in a compact vortex | 12 → 24 → 48 | 6.66e-03 → 3.36e-04 → 1.16e-05 | 5 | 4.85 | > 4.5 | pass |
+| FO | tetrahedra | max pathline error, tracers in a compact vortex | 12 → 24 → 48 | 3.82e-02 → 2.38e-02 → 1.32e-02 | 1 | 0.85 | > 0.5 | pass |
+| MUSCL | tetrahedra | max pathline error, tracers in a compact vortex | 12 → 24 → 48 | 1.20e-02 → 2.54e-03 → 4.93e-04 | 2 | 2.36 | > 1.5 | pass |
 | CK45 | – | max pathline error, tracers in a turning flow | 40 → 80 → 160 | 5.69e-07 → 3.69e-08 → 2.34e-09 | 4 | 3.98 | > 3.85 | pass |
 | FE | – | max pathline error, tracers in a turning flow | 80 → 160 → 320 | 1.28e-02 → 6.15e-03 → 3.01e-03 | 1 | 1.03 | > 0.85 | pass |
 | RDPK3Sp35 | – | max pathline error, tracers in a turning flow | 40 → 80 → 160 | 1.10e-05 → 1.41e-06 → 1.78e-07 | 3 | 2.98 | > 2.85 | pass |
