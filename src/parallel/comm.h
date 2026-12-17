@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -141,6 +142,20 @@ std::vector<std::string> allgather(const std::string & value);
  *        throws and none waits in a later collective.
  */
 std::string first_error(const std::string & error);
+
+/** @brief An error and the rank it came from: the lowest rank with one, or -1 if none has. */
+struct RankError {
+    int rank = -1;
+    std::string message;
+};
+
+/**
+ * @brief first_error for errors that may leave the other ranks waiting in a collective this rank never reaches: the
+ *        first error once every rank has called this, or nothing if this rank has an error and the others have not
+ *        all called it within `patience` seconds; then end the job with abort(). A rank without an error waits for
+ *        the others.
+ */
+std::optional<RankError> agree_on_errors(const std::string & error, double patience);
 
 /**
  * @brief Concatenation of every rank's local vector, in rank order.

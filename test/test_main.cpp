@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <iostream>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -56,9 +57,17 @@ class OtherRankFailures : public ::testing::EmptyTestEventListener {
     public:
         void OnTestEnd(const ::testing::TestInfo & test) override {
             const bool here = test.result()->Failed();
-            if (comm::allreduce(int32_t(here), comm::Op::MAX) != 0 && !here) {
-                names.push_back(std::string(test.test_suite_name()) + "." + test.name());
+            const std::string name = std::string(test.test_suite_name()) + "." + test.name();
+            // A test that failed here may have left early, with the other ranks waiting in one of its collectives
+            const std::optional<comm::RankError> first = comm::agree_on_errors(here ? name : "", PATIENCE);
+            if (!first) {
+                std::cout.flush();
+                std::cerr << "[rank " << comm::rank() << "] " << name << " failed here and the other ranks have not "
+                          << "finished it after " << PATIENCE << " s, as if waiting in a collective it left: aborting"
+                          << std::endl;
+                comm::abort(1);
             }
+            if (first->rank >= 0 && !here) names.push_back(name);
         }
 
         void report() const {
@@ -70,6 +79,7 @@ class OtherRankFailures : public ::testing::EmptyTestEventListener {
         }
 
     private:
+        static constexpr double PATIENCE = 10.0;
         std::vector<std::string> names;
 };
 

@@ -16,10 +16,12 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdlib>
 #include <stdexcept>
 #include <string>
+#include <thread>
 
 namespace comm {
 
@@ -73,11 +75,10 @@ std::vector<uint64_t> prefix_sum(const std::vector<uint64_t> & counts) {
 }
 
 /** @brief Broadcasts a string whose length every rank already knows, in messages of at most mpi_max_count chars. */
-void broadcast_chars(std::string & out, const int root) {
+void broadcast_chars(std::string & out, const int root, const MPI_Comm c = communicator()) {
     const uint64_t n = out.size();
     for (uint64_t at = 0; at < n; at += detail::mpi_max_count) {
-        check(MPI_Bcast(out.data() + at, static_cast<int>(std::min(detail::mpi_max_count, n - at)), MPI_CHAR, root,
-                        communicator()),
+        check(MPI_Bcast(out.data() + at, static_cast<int>(std::min(detail::mpi_max_count, n - at)), MPI_CHAR, root, c),
               "MPI_Bcast");
     }
 }
@@ -91,6 +92,11 @@ MPI_Comm messages() {
     if (messages_comm == MPI_COMM_NULL) check(MPI_Comm_dup(MPI_COMM_WORLD, &messages_comm), "MPI_Comm_dup");
     return messages_comm;
 }
+
+// A copy of the world communicator for agree_on_errors, made at the start: a rank with an error cannot know which
+// collective the others wait in, so it must not post one that could match theirs
+MPI_Comm errors_comm = MPI_COMM_NULL;
+int sessions = 0;
 
 /** @brief Whether MPI is initialized and not finalized: the front end reports errors before it starts. */
 bool started() {
@@ -109,6 +115,7 @@ Session::Session(int & argc, char **& argv) {
         check(MPI_Init(&argc, &argv), "MPI_Init");
         owns_mpi = true;
     }
+    if (sessions++ == 0) check(MPI_Comm_dup(MPI_COMM_WORLD, &errors_comm), "MPI_Comm_dup");
 }
 
 Session::~Session() {
@@ -118,6 +125,7 @@ Session::~Session() {
     int finalized = 0;
     MPI_Finalized(&finalized);
     if (!finalized && messages_comm != MPI_COMM_NULL) MPI_Comm_free(&messages_comm);
+    if (--sessions == 0 && !finalized && errors_comm != MPI_COMM_NULL) MPI_Comm_free(&errors_comm);
     if (owns_mpi && !finalized) MPI_Finalize();
 }
 
@@ -155,6 +163,35 @@ std::string first_error(const std::string & error) {
     std::string out = rank() == from ? error : std::string(n, '\0');
     broadcast_chars(out, from);
     return out;
+}
+
+std::optional<RankError> agree_on_errors(const std::string & error, const double patience) {
+    const MPI_Comm c = self_scopes > 0 ? MPI_COMM_SELF : errors_comm;
+    if (c == MPI_COMM_NULL) return std::nullopt;
+    int n_ranks = 1;
+    MPI_Comm_size(c, &n_ranks);
+    int me = 0;
+    MPI_Comm_rank(c, &me);
+    // Left to the request when the others never come: the job then ends
+    int * from = new int(error.empty() ? n_ranks : me);
+    MPI_Request request;
+    check(MPI_Iallreduce(MPI_IN_PLACE, from, 1, MPI_INT, MPI_MIN, c, &request), "MPI_Iallreduce");
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(patience);
+    for (int done = 0; !done;) {
+        check(MPI_Test(&request, &done, MPI_STATUS_IGNORE), "MPI_Test");
+        if (done) break;
+        if (!error.empty() && std::chrono::steady_clock::now() > deadline) return std::nullopt;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    RankError first;
+    first.rank = *from == n_ranks ? -1 : *from;
+    delete from;
+    if (first.rank < 0) return first;
+    uint64_t n = error.size();
+    check(MPI_Bcast(&n, 1, MPI_UINT64_T, first.rank, c), "MPI_Bcast");
+    first.message = me == first.rank ? error : std::string(n, '\0');
+    broadcast_chars(first.message, first.rank, c);
+    return first;
 }
 
 std::vector<std::string> allgather(const std::string & value) {
@@ -300,6 +337,11 @@ int size() { return 1; }
 void barrier() {}
 std::string broadcast(const std::string & value) { return value; }
 std::string first_error(const std::string & error) { return error; }
+
+std::optional<RankError> agree_on_errors(const std::string & error, double) {
+    if (error.empty()) return RankError{};
+    return RankError{0, error};
+}
 std::vector<std::string> allgather(const std::string & value) { return {value}; }
 
 void abort(int code) { std::exit(code); }

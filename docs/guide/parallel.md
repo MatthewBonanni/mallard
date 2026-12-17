@@ -134,6 +134,10 @@ A volume region's VTU (`region = ...`) likewise holds each rank's own cells of i
 
 Restart files have the same layout whatever the number of ranks, cells in global order, and each rank reads only its cells by global id. A run can therefore restart on a different number of ranks, or serially from a parallel run and vice versa: a run written at step 50 on 3 ranks and continued to step 100 on 2 ranks ends with a restart file identical to that of an uninterrupted serial run.
 
+### Errors
+
+An error on every rank, such as a mistake in the input, is printed once, by rank 0, and the ranks end normally with exit status 1. An error on some ranks only, such as a piece of a snapshot one rank cannot write, would leave the others waiting in a collective that rank never reaches: it prints its error, prefixed with its rank, gives the others 3 seconds to reach an error of their own, and then ends the whole job with `MPI_Abort` (exit status 1; the launcher adds a note of its own). Snapshots and restart files are written under a `.partial` name and renamed once complete, so a job ended this way leaves no incomplete file under a final name.
+
 ### Particles
 
 The particles a run starts with weigh the partition: those of a restart file, of a remap's file, or else the seeds (`points` and `[particles.lattice]`). Each counts as `particle_weight` cells (default 0.1, the cost measured on CPUs) in the cell that holds it (for seeds and a remap's particles, the cell whose vertex average is nearest, found before the mesh is distributed), so a dense spray is spread over several ranks instead of crowding the rank whose piece holds the nozzle. Every partitioner takes the weights (`graph` as dKaMinPar's node weights). A cell weighs at most 1/32 of the average rank's weight, which keeps every piece nonempty. Results are bitwise those of an unweighted or serial run, so a restart is a rebalance that changes no bit: checkpoint a spray once it has developed and restart it ([Restarts](#restarts)).

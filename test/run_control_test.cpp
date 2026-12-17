@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cmath>
 #include <csignal>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -692,5 +693,106 @@ TEST(RunControlProcessTest, CtlControlsAnMpiRun) {
 #else
     if (comm::size() > 1) GTEST_SKIP() << "starts its own run";
     ctl_set_checkpoint_and_stop("process_mpi_ctl", 2);
+#endif
+}
+
+#if defined(MALLARD_EXECUTABLE) && defined(MALLARD_MPIEXEC)
+namespace {
+
+/** @brief The launcher with these parts of an MPMD job, each its process count and command. */
+std::vector<std::string> mpiexec(const std::vector<std::vector<std::string>> & parts) {
+    std::vector<std::string> args = {MALLARD_MPIEXEC};
+#ifdef MALLARD_MPIEXEC_OPEN_MPI
+    args.push_back("--oversubscribe");
+#endif
+    for (size_t i = 0; i < parts.size(); i++) {
+        if (i > 0) args.push_back(":");
+        args.insert(args.end(), parts[i].begin(), parts[i].end());
+    }
+    return args;
+}
+
+std::vector<std::string> solver_on(int ranks, const std::string & input) {
+    return {"-n", std::to_string(ranks), mallard_executable(), "-i", input, "--kokkos-num-threads=1"};
+}
+
+/** @brief A short run writing a VTU snapshot every 2 steps, one piece per rank. */
+std::string snapshot_case(const std::string & run = "") {
+    return case_input(".", "n_steps = 6\ncfl = 0.25\n" + run, 1000000) +
+           "[[write_data]]\nprefix = \"flow\"\nformat = \"vtu\"\ninterval = 2\nfields = [\"RHO\"]\n";
+}
+
+size_t occurrences(const std::string & text, const std::string & part) {
+    size_t n = 0;
+    for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + 1)) n++;
+    return n;
+}
+
+} // namespace
+#endif
+
+TEST(MPITest, AnErrorOnOneRankEndsTheRunWithItsMessage) {
+#if !defined(MALLARD_EXECUTABLE) || !defined(MALLARD_MPIEXEC)
+    GTEST_SKIP() << "no MPI launcher";
+#else
+    if (comm::size() > 1) GTEST_SKIP() << "starts its own run";
+    const std::string dir = fresh_dir("error_one_rank");
+    std::ofstream(dir + "/good.toml") << snapshot_case();
+    std::ofstream(dir + "/bad.toml") << snapshot_case("unknown = 1\n");
+    // In the setup: only rank 1's input has an unused key, so rank 0 goes on into the setup's collectives
+    int status = wait_exit(spawn(mpiexec({solver_on(1, "good.toml"), solver_on(1, "bad.toml")}), dir), 60.0);
+    std::string log = read_text(dir + "/run.log");
+    EXPECT_GT(status, 0) << log;
+    EXPECT_NE(log.find("[rank 1] error E-KEY-UNUSED: bad.toml"), std::string::npos) << log;
+    // During the run: rank 1 cannot write its piece of the snapshot of step 2
+    fs::create_directory(dir + "/flow_000002_p0001.vtu.partial");
+    status = wait_exit(spawn(mpiexec({solver_on(2, "good.toml")}), dir), 60.0);
+    log = read_text(dir + "/run.log");
+    EXPECT_GT(status, 0) << log;
+    EXPECT_NE(log.find("[rank 1] error E-RUN: cannot write the snapshot flow_000002_p0001.vtu.partial"),
+              std::string::npos)
+        << log;
+#endif
+}
+
+TEST(MPITest, AnErrorOnEveryRankIsReportedOnceAndEndsTheRunWithoutAnAbort) {
+#if !defined(MALLARD_EXECUTABLE) || !defined(MALLARD_MPIEXEC)
+    GTEST_SKIP() << "no MPI launcher";
+#else
+    if (comm::size() > 1) GTEST_SKIP() << "starts its own run";
+    const std::string dir = fresh_dir("error_every_rank");
+    std::ofstream(dir + "/bad.toml") << snapshot_case("unknown = 1\n");
+    const int status = wait_exit(spawn(mpiexec({solver_on(3, "bad.toml")}), dir), 60.0);
+    const std::string log = read_text(dir + "/run.log");
+    EXPECT_EQ(status, 1) << log;
+    EXPECT_EQ(occurrences(log, "error E-KEY-UNUSED"), 1u) << log;
+    EXPECT_NE(log.find("[rank 0] error E-KEY-UNUSED: bad.toml"), std::string::npos) << log;
+#ifdef MALLARD_MPIEXEC_OPEN_MPI
+    EXPECT_EQ(log.find("MPI_ABORT"), std::string::npos) << log;
+#endif
+#endif
+}
+
+TEST(MPITest, ThrowsOnRankOneAlone) {
+    if (!std::getenv("MALLARD_TEST_THROW_ON_RANK_1")) GTEST_SKIP() << "run by MPITest.ATestThatThrowsOnOneRankEndsTheTestRun";
+    if (comm::rank() == 1) throw std::runtime_error("thrown on rank 1 alone");
+    comm::barrier();
+}
+
+TEST(MPITest, ATestThatThrowsOnOneRankEndsTheTestRun) {
+#if !defined(MALLARD_EXECUTABLE) || !defined(MALLARD_MPIEXEC)
+    GTEST_SKIP() << "no MPI launcher";
+#else
+    if (comm::size() > 1) GTEST_SKIP() << "starts its own test run";
+    const std::string dir = fresh_dir("test_throws_on_one_rank");
+    ::setenv("MALLARD_TEST_THROW_ON_RANK_1", "1", 1);
+    const pid_t pid = spawn(mpiexec({{"-n", "2", ::testing::internal::GetArgvs()[0],
+                                      "--gtest_filter=MPITest.ThrowsOnRankOneAlone"}}),
+                            dir);
+    ::unsetenv("MALLARD_TEST_THROW_ON_RANK_1");
+    const int status = wait_exit(pid, 60.0);
+    const std::string log = read_text(dir + "/run.log");
+    EXPECT_GT(status, 0) << log;
+    EXPECT_NE(log.find("thrown on rank 1 alone"), std::string::npos) << log;
 #endif
 }

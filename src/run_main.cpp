@@ -6,13 +6,12 @@
  */
 
 #include <cstdlib>
-#include <chrono>
 #include <exception>
 #include <iostream>
 #include <new>
+#include <optional>
 #include <sstream>
 #include <string>
-#include <thread>
 #include <type_traits>
 #include <vector>
 
@@ -51,14 +50,17 @@ std::string error_text(const std::exception & e) {
 }
 
 /**
- * @brief Reports a fatal error and ends all ranks of a parallel run.
+ * @brief Reports a fatal error once: from the lowest rank that has it if every rank has an error (with its own
+ *        message from each rank whose differs), and the ranks end normally; else, once the other ranks have had a
+ *        few seconds to reach their own errors, from this rank, which ends them all.
  */
-[[noreturn]] void abort_parallel(const std::string & code, const std::string & message) {
-    // Most errors (bad input) hit every rank; rank 0 reports and aborts first,
-    // so the other ranks wait briefly rather than print the same message again
-    if (!comm::is_root()) std::this_thread::sleep_for(std::chrono::seconds(2));
-    logging::error(code, message);
-    comm::abort(1);
+void report_error(const std::string & code, const std::string & message) {
+    const std::optional<comm::RankError> first = comm::agree_on_errors(message, 3.0);
+    if (!first) {
+        logging::error(code, message);
+        comm::abort(1);
+    }
+    if (first->rank == comm::rank() || first->message != message) logging::error(code, message);
 }
 
 /** @brief The settings of --set, through mallard ctl set's path and checks; refused ones are an input error. */
@@ -197,8 +199,7 @@ int solve(const cli::Args & args, const std::string & input_file, const CheckOpt
         }
         if (!error.empty()) {
             if (comm::is_root()) run_endpoint::end("error");
-            if (comm::size() > 1) abort_parallel(code, error);
-            logging::error(code, error);
+            report_error(code, error);
             status = 1;
         }
     }
