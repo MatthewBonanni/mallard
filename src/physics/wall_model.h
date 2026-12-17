@@ -105,10 +105,16 @@ double grid_scale(const double h) {
     return h / (rN - 1.0);
 }
 
-/** @brief Van Driest damping [1 - exp(-y / A+)]^2. */
+/**
+ * @brief Van Driest damping [1 - exp(-y / A+)]^2. Beyond y / A+ = 38 the
+ *        exponential is below half an ulp of 1, so the damping is 1 exactly
+ *        and the exponential is skipped.
+ */
 KOKKOS_INLINE_FUNCTION
 double damping(const double y_plus, const double A_plus) {
-    const double d = 1.0 - Kokkos::exp(-y_plus / A_plus);
+    const double x = y_plus / A_plus;
+    if (x > 38.0) return 1.0;
+    const double d = 1.0 - Kokkos::exp(-x);
     return d * d;
 }
 
@@ -255,11 +261,13 @@ struct ReynoldsAnalogy {
 
 /**
  * @brief Velocity at the exchange height of the inverse-transformation
- *        profile for the wall stress tau (see gfm).
+ *        profile for the wall stress tau (see gfm), and in slope an estimate
+ *        of d log U / d log tau there: that of the incompressible law,
+ *        (1 + y* S_t+ / U+) / 2 at the exchange height.
  */
 KOKKOS_INLINE_FUNCTION
 double gfm_velocity(const WallModelParameters & P, const Gas & gas, const Input & in, const ReynoldsAnalogy & T_of_U,
-                    const double rho_w, const double mu_w, const double tau) {
+                    const double rho_w, const double mu_w, const double tau, double & slope) {
     const double pR = in.p / gas.R();
     const double u_tau = Kokkos::sqrt(tau / rho_w);
     const double plus = rho_w * u_tau / mu_w;  // y+ per unit length
@@ -291,6 +299,7 @@ double gfm_velocity(const WallModelParameters & P, const Gas & gas, const Input 
         U = U_next;
         y_prev = y;
     }
+    slope = 0.5 * (1.0 + y_star_prev * S_prev * u_tau / U);
     return U;
 }
 
@@ -300,8 +309,11 @@ double gfm_velocity(const WallModelParameters & P, const Gas & gas, const Input 
  *        S_t+ = 1 / (1 + kappa y* [1 - exp(-y* / A+)]^2), with the temperature
  *        of the generalized Reynolds analogy (ReynoldsAnalogy, recovery factor
  *        Pr^(1/3)) through the wall and the exchange point. tau_w by shooting
- *        (secant method on log tau_w, which U(h) increases with);
- *        q_w = s tau_w cp (T_w - T_r) / U_e. Adiabatic walls (HEAT_FLUX with
+ *        on log tau_w, which U(h) increases with: a Newton step with the
+ *        incompressible law's slope from the initial estimate, then secant
+ *        steps until the secant error estimate |dx_k dx_(k-1)| (the error of
+ *        step k + 1 is about f'' / (2 f') times it, |f'' / (2 f')| < 1 here)
+ *        is below 1e-10 with |dx_k| <= 1e-4; q_w = s tau_w cp (T_w - T_r) / U_e. Adiabatic walls (HEAT_FLUX with
  *        q = 0) take T_w = T_r; other heat fluxes are not supported (the
  *        caller rejects them).
  */
@@ -322,20 +334,26 @@ Output gfm(const WallModelParameters & P, const Gas & gas, const Input & in) {
     }
     const ReynoldsAnalogy T_of_U{T_w, in.T, in.U, U_e, P.s * Pr * (T_r - T_w)};
     // Residual in log U, which is close to linear in log tau_w
+    double slope = 0.5;
     auto residual = [&](const double log_tau) {
-        return Kokkos::log(gfm_velocity(P, gas, in, T_of_U, rho_w, mu_w, Kokkos::exp(log_tau)) / in.U);
+        return Kokkos::log(gfm_velocity(P, gas, in, T_of_U, rho_w, mu_w, Kokkos::exp(log_tau), slope) / in.U);
     };
     double x0 = Kokkos::log(initial_stress(P, rho_w, mu_w, in.U, in.h));
     double f0 = residual(x0);
-    double x1 = x0 - 2.0 * f0, f1 = residual(x1);  // dlog U / dlog tau is 1/2 to 1
+    double x1 = x0 - Kokkos::fmin(Kokkos::fmax(f0 / slope, -2.0), 2.0), f1 = residual(x1);
     out.iterations = 2;
     for (int i = 0; i < 50; i++) {
-        if (f1 == f0 || Kokkos::fabs(x1 - x0) <= 1e-9) {
+        if (f1 == f0 || Kokkos::fabs(x1 - x0) <= 1e-12) {
             out.converged = Kokkos::fabs(f1) <= 1e-9;
             break;
         }
         double x2 = x1 - f1 * (x1 - x0) / (f1 - f0);
         x2 = Kokkos::fmin(Kokkos::fmax(x2, x1 - 2.0), x1 + 2.0);
+        if (Kokkos::fabs(x2 - x1) <= 1e-4 && Kokkos::fabs(x2 - x1) * Kokkos::fabs(x1 - x0) <= 1e-10) {
+            x1 = x2;
+            out.converged = true;
+            break;
+        }
         x0 = x1;
         f0 = f1;
         x1 = x2;
