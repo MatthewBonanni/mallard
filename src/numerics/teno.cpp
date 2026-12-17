@@ -5792,6 +5792,7 @@ void TENO::init_wall_fits() {
         h_face_rule = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_rule);
     }
     const uint8_t n_quad = n_face_quadrature_points();
+    const curved::Geometry * geometry = m.curved_geometry.get();
 
     // The image of x nearest to ref across the periodic translations
     std::vector<std::array<double, N_DIM>> images(1, std::array<double, N_DIM>{});
@@ -5851,6 +5852,52 @@ void TENO::init_wall_fits() {
     auto cell_center = [&](const uint32_t c, double * x) { FOR_I_DIM x[i] = double(m.h_cell_coords(c, i)); };
     auto node = [&](const uint32_t n, double * x) { FOR_I_DIM x[i] = double(m.h_node_coords(n, i)); };
 
+    // Curved cells: the means of xi^a eta^b zeta^c (a + b + c <= degree) over the cell, xi = (x - x_j) / scale, by
+    // its cell rule, once per cell
+    struct CurvedMoments {
+        double scale = 1.0;
+        int n = 0;
+        std::vector<double> means;
+        double at(const int a, const int b, const int c) const { return means[size_t((a * n + b) * n + c)]; }
+    };
+    std::unordered_map<uint32_t, CurvedMoments> moments_of;
+    auto curved_moments = [&](const uint32_t j) -> const CurvedMoments & {
+        auto it = moments_of.find(j);
+        if (it != moments_of.end()) return it->second;
+        std::vector<curved::Vec3> x;
+        std::vector<double> w;
+        geometry->cell_rule(j, degree, x, w);
+        CurvedMoments cm;
+        cm.n = degree + 1;
+        cm.means.assign(size_t(cm.n * cm.n * cm.n), 0.0);
+        double volume = 0.0;
+        for (const double wq : w) volume += wq;
+        cm.scale = std::pow(std::abs(volume), 1.0 / N_DIM);
+        double xc[N_DIM];
+        cell_center(j, xc);
+        for (size_t q = 0; q < w.size(); q++) {
+            double p[3][teno::MAX_DEGREE + 1];
+            for (size_t i = 0; i < 3; i++) {
+                const double xi = i < N_DIM ? (x[q][i] - xc[i]) / cm.scale : 0.0;
+                p[i][0] = 1.0;
+                for (int k = 1; k <= degree; k++) p[i][k] = p[i][k - 1] * xi;
+            }
+            for (int a = 0; a <= degree; a++) {
+                for (int b = 0; a + b <= degree; b++) {
+                    for (int c = 0; a + b + c <= degree; c++) {
+                        cm.means[size_t((a * cm.n + b) * cm.n + c)] += w[q] * p[0][a] * p[1][b] * p[2][c];
+                    }
+                }
+            }
+        }
+        for (double & v : cm.means) v /= volume;
+        return moments_of.emplace(j, std::move(cm)).first->second;
+    };
+    auto binomial = [](const int n, const int k) {
+        double c = 1.0;
+        for (int i = 1; i <= k; i++) c = c * double(n - k + i) / double(i);
+        return c;
+    };
     // Means of the monomials of (x - x0) / h over cell j, placed nearest to x0, over its simplices (r-weighted in
     // axisymmetric runs, as TENO's cell averages)
     const int n_rule = degree / 2 + 3;
@@ -5871,6 +5918,50 @@ void TENO::init_wall_fits() {
             teno::monomials(degree, xi, phi);
             for (int l = 0; l < nk; l++) means[l] += w * phi[l];
         };
+        if (geometry && geometry->cell_is_curved(j)) {
+            if (row < 0 && !m.axisymmetric) {
+                // From the cell's own moments, binomially moved to x0 and h
+                const CurvedMoments & cm = curved_moments(j);
+                const double a = cm.scale / h;
+                double d[3] = {0.0, 0.0, 0.0};
+                FOR_I_DIM d[i] = (xj[i] - x0[i]) / h;
+                for (int l = 0; l < nk; l++) {
+                    uint8_t e[3] = {0, 0, 0};
+                    if constexpr (N_DIM == 2) {
+                        teno::exponents(static_cast<uint8_t>(l), e[0], e[1]);
+                    } else {
+                        teno::exponents(static_cast<uint8_t>(l), e[0], e[1], e[2]);
+                    }
+                    double sum = 0.0;
+                    for (int b0 = 0; b0 <= e[0]; b0++) {
+                        for (int b1 = 0; b1 <= e[1]; b1++) {
+                            for (int b2 = 0; b2 <= e[2]; b2++) {
+                                const int b[3] = {b0, b1, b2};
+                                double c = cm.at(b0, b1, b2);
+                                for (size_t i = 0; i < 3; i++) {
+                                    c *= binomial(e[i], b[i]) * std::pow(a, b[i]) * std::pow(d[i], e[i] - b[i]);
+                                }
+                                sum += c;
+                            }
+                        }
+                    }
+                    means[l] = sum;
+                }
+                return;
+            }
+            // Turned or r-weighted: the curved cell's own rule, moved as its center
+            std::vector<curved::Vec3> x;
+            std::vector<double> w;
+            geometry->cell_rule(j, degree + 1, x, w);
+            for (size_t q = 0; q < w.size(); q++) {
+                double p[N_DIM];
+                turned(x[q].data(), row, p);
+                FOR_I_DIM p[i] += xj[i] - xt[i];
+                add(p, w[q]);
+            }
+            for (int l = 0; l < nk; l++) means[l] /= volume;
+            return;
+        }
         for (uint32_t k = 0; k < m.h_n_faces_of_cell(j); k++) {
             const uint32_t f = m.h_face_of_cell(j, k);
             const uint32_t n_nodes = m.h_n_nodes_of_face(f);
@@ -5924,6 +6015,22 @@ void TENO::init_wall_fits() {
     };
     // Quadrature point q of boundary face f (in its cell's frame); false for padding points
     auto boundary_point = [&](const uint32_t f, const uint8_t q, double * x) {
+        if (geometry && geometry->face_is_curved(f)) {
+            // The point the device reads from face_quad_points, also on faces past the state faces
+            double ref[2] = {0.0, 0.0};
+            if constexpr (N_DIM == 2) {
+                ref[0] = double(quadrature_face.h_points(q, 0));
+            } else {
+                const bool triangle = m.h_n_nodes_of_face(f) == 3;
+                if (q >= (triangle ? n_rule_triangle : n_rule_quadrilateral)) return false;
+                ref[0] = double(h_face_rule(q, triangle ? 2 : 0));
+                ref[1] = double(h_face_rule(q, triangle ? 3 : 1));
+            }
+            curved::Vec3 p, dx[2];
+            geometry->eval(f, ref, p, dx);
+            FOR_I_DIM x[i] = double(rtype(p[i]));
+            return true;
+        }
         if constexpr (N_DIM == 2) {
             const uint32_t a = m.h_node_of_face(f, 0), b = m.h_node_of_face(f, 1);
             const double s_q = 0.5 * double(quadrature_face.h_points(q, 0));
@@ -5983,6 +6090,20 @@ void TENO::init_wall_fits() {
                 own.push_back(static_cast<uint32_t>(j));
                 own_turns.push_back(-1);
             }
+        }
+        if (geometry) {
+            // No stencil reaches across curved walls without mirror images: the curved walls of the stencil's cells
+            auto add_walls_of = [&](const uint32_t j, const int8_t row) {
+                for (uint32_t k = 0; k < m.h_n_faces_of_cell(j); k++) {
+                    const uint32_t f = m.h_face_of_cell(j, k);
+                    if (m.h_cells_of_face(f, 1) >= 0 || !is_wall(static_cast<int32_t>(f))) continue;
+                    if (teno_setup::one_sided_face(m, h_bcs(static_cast<size_t>(h_face_bc(f))), f, curved_mirrors)) {
+                        add_wall(static_cast<int32_t>(f), row);
+                    }
+                }
+            };
+            add_walls_of(c, -1);
+            for (size_t s = 0; s < own.size(); s++) add_walls_of(own[s], own_turns[s]);
         }
         if (walls.empty()) return;
         const int32_t bc = h_face_bc(static_cast<size_t>(walls[0].first));

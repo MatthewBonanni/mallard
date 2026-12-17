@@ -22,7 +22,9 @@
 #include <utility>
 #include <vector>
 
+#include "curved.h"
 #include "data_paths.h"
+#include "gmsh_fixtures.h"
 #include "mpi_compare.h"
 #include "solver.h"
 #include "test_fixtures.h"
@@ -362,6 +364,137 @@ double wall_residual_error(const WallCase & w, const std::string & mesh, uint32_
 }
 
 /**
+ * @brief A state between curved isothermal walls at rest (T = 1) on the circles (2D) or spheres (3D) |x| = 1
+ *        and |x| = R: u and T - 1 carry the factor s = (|x|^2 - 1) (R^2 - |x|^2), which vanishes on both.
+ */
+constexpr double R_CURVED = N_DIM == 2 ? 1.384 : 1.5;
+void exact_curved(const double * x, Dual * u, Dual & T) {
+    Dual X[3];
+    coordinates(x, X);
+    const Dual r2 = X[0] * X[0] + X[1] * X[1] + X[2] * X[2];
+    const Dual s = ((-1.0) + r2) * (R_CURVED * R_CURVED + (-1.0) * r2);
+    const Dual uu[3] = {s * (0.3 + 0.1 * sin(2.0 * X[1] + X[2])), 0.2 * s * cos(2.0 * X[0]),
+                        0.2 * s * sin(2.0 * X[0] + X[1])};
+    for (size_t i = 0; i < N_DIM; i++) u[i] = uu[i];
+    T = 1.0 + 0.3 * s * (1.0 + 0.2 * sin(2.0 * X[0]));
+}
+
+/** @brief int F . n over face f, n out of cell c: by the curved geometry's own map on its curved faces. */
+std::array<double, N_CONSERVATIVE> curved_face_integral(const Mesh & m, uint32_t f, uint32_t c) {
+    const double sign = m.h_cells_of_face(f, 0) == int32_t(c) ? 1.0 : -1.0;
+    std::array<double, N_CONSERVATIVE> sum{};
+    if (!m.curved_geometry->face_is_curved(f)) return face_integral(m, f, c, exact_curved);
+    std::vector<std::array<double, 2>> ref;
+    std::vector<double> ref_w;
+    if constexpr (N_DIM == 2) {
+        for (size_t q = 0; q < 6; q++) {
+            ref.push_back({GX[q], 0.0});
+            ref_w.push_back(GW[q]);
+        }
+    } else if (m.h_n_nodes_of_face(f) == 4) {
+        for (size_t i = 0; i < 6; i++) {
+            for (size_t j = 0; j < 6; j++) {
+                ref.push_back({GX[i], GX[j]});
+                ref_w.push_back(GW[i] * GW[j]);
+            }
+        }
+    } else {
+        // Collapsed onto the triangle u, v >= 0, u + v <= 1
+        for (size_t i = 0; i < 6; i++) {
+            for (size_t j = 0; j < 6; j++) {
+                const double a = 0.5 * (GX[i] + 1.0), b = 0.5 * (GX[j] + 1.0);
+                ref.push_back({a * (1.0 - b), a * b});
+                ref_w.push_back(0.25 * GW[i] * GW[j] * a);
+            }
+        }
+    }
+    std::vector<curved::Vec3> x, n;
+    std::vector<double> w;
+    m.curved_geometry->face_rule(f, ref, ref_w, x, n, w);
+    for (size_t q = 0; q < w.size(); q++) {
+        double nq[N_DIM];
+        for (size_t i = 0; i < N_DIM; i++) nq[i] = sign * n[q][i];
+        const auto F = exact_flux(x[q].data(), nq, exact_curved);
+        for (size_t v = 0; v < N_CONSERVATIVE; v++) sum[v] += w[q] * F[v];
+    }
+    return sum;
+}
+
+/** @brief Mesh file and [[mesh.curved]] shapes of the annulus (2D) or spherical shell (3D) between the walls. */
+std::string curved_walls_input(const std::string & cells, uint32_t n, uint32_t order, double mu,
+                               const std::string & gradients) {
+    std::string file, shape;
+#if N_DIM == 2
+    file = write_temp("viscous_annulus_" + cells + std::to_string(n) + ".msh",
+                      annulus_gmsh(n, 12 * n, 1, cells == "triangles"));
+    shape = "type = \"circle\"\ncenter = [0.0, 0.0]\n";
+#else
+    file = write_temp("viscous_shell_" + cells + std::to_string(n) + ".msh", shell_gmsh(2 * int(n), int(n), cells == "prisms", false));
+    shape = "type = \"sphere\"\nfilled = false\ncenter = [0.0, 0.0, 0.0]\n";
+#endif
+    const std::string r2 = N_DIM == 2 ? "(x^2 + y^2)" : "(x^2 + y^2 + z^2)";
+    std::ostringstream R;
+    R.precision(17);
+    R << R_CURVED;
+    const std::string s = "(" + r2 + " - 1) * (" + R.str() + "^2 - " + r2 + ")";
+    const std::string rho = "(1 + 0.05 * sin(2 * x) * cos(y))", T = "(1 + 0.3 * " + s + " * (1 + 0.2 * sin(2 * x)))";
+    std::ostringstream out;
+    out.precision(17);
+    out << "[run]\nn_steps = 1\ncfl = 0.5\n[mesh]\ntype = \"file\"\nfilename = \"" << file << "\"\n"
+        << "[[mesh.curved]]\nzone = \"inner\"\n" << shape << "radius = 1.0\n"
+        << "[[mesh.curved]]\nzone = \"outer\"\n" << shape << "radius = " << R.str() << "\n"
+        << "[[boundaries]]\nname = \"inner\"\ntype = \"wall_isothermal\"\nT = 1.0\n"
+        << "[[boundaries]]\nname = \"outer\"\ntype = \"wall_isothermal\"\nT = 1.0\n"
+        << "[initialize]\ntype = \"analytical\"\nn_subdivisions = " << (N_DIM == 2 ? 8 : 2) << "\nrho = \"" << rho << "\"\nu = [\"" << s
+        << " * (0.3 + 0.1 * sin(2 * y + " << Z << "))\", \"0.2 * " << s << " * cos(2 * x)\""
+        << (N_DIM == 3 ? ", \"0.2 * " + s + " * sin(2 * x + y)\"" : "") << "]\np = \"" << rho << " * " << T
+        << "\"\n[physics]\ntype = \"navier_stokes\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\nmu = " << mu
+        << "\nPr = " << PR << "\n[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"SSPRK3\"\n"
+        << "viscous_gradients = \"" << gradients << "\"\n"
+        << "[numerics.face_reconstruction]\ntype = \"TENO\"\norder = " << order << "\n"
+        << "[output]\ncheck_interval = 1000000\n";
+    return out.str();
+}
+
+/**
+ * @brief Mean errors over all cells, and over the cells at the curved walls, and over momentum and energy, of the
+ *        viscous residual at the exact cell averages between the curved walls of curved_walls_input (as
+ *        wall_residual_error).
+ */
+std::pair<double, double> curved_residual_error(const std::string & cells, uint32_t n, uint32_t order,
+                                                const std::string & gradients) {
+    Solver once, twice;
+    once.set_distributed(false);
+    twice.set_distributed(false);
+    once.init(parse_toml(curved_walls_input(cells, n, order, MU, gradients)));
+    twice.init(parse_toml(curved_walls_input(cells, n, order, 2.0 * MU, gradients)));
+    const auto a = rhs_of(twice), b = rhs_of(once);
+    const Mesh & m = *once.get_mesh();
+    EXPECT_TRUE(m.curved_geometry);
+    double all = 0.0, walls = 0.0;
+    uint32_t n_wall = 0;
+    for (uint32_t c = 0; c < m.n_owned(); c++) {
+        std::array<double, N_CONSERVATIVE> total{};
+        bool wall = false;
+        for (uint32_t k = m.h_offsets_faces_of_cell(c); k < m.h_offsets_faces_of_cell(c + 1); k++) {
+            const uint32_t f = m.h_faces_of_cell(k);
+            wall = wall || m.h_cells_of_face(f, 1) < 0;
+            const auto F = curved_face_integral(m, f, c);
+            for (size_t v = 0; v < N_CONSERVATIVE; v++) total[v] += F[v];
+        }
+        const double V = double(m.h_cell_volume(c));
+        double e = 0.0;
+        for (size_t v = 1; v < N_CONSERVATIVE; v++) e += std::abs(a[c][v] - b[c][v] - total[v] / V);
+        all += e;
+        if (wall) {
+            walls += e;
+            n_wall++;
+        }
+    }
+    return {all / (m.n_owned() * (N_CONSERVATIVE - 1)), walls / (n_wall * (N_CONSERVATIVE - 1))};
+}
+
+/**
  * @brief Mean error of the momentum of a decaying shear wave at t = 0.025:
  *        u = A e sin(k . x) exp(-nu |k|^2 t) with k = 2 pi (1, 1), e
  *        normal to k, uniform density and pressure. The convective terms
@@ -477,6 +610,35 @@ TEST_P(ViscousOrder, ResidualAtWallsAndSymmetryPlanesOfReconstructionGradientsCo
                                     std::string("mean viscous residual error next to ") + name +
                                         ", manufactured solution",
                                     n, e, design, min});
+    }
+}
+
+// Isothermal walls at rest on circles (2D) or spheres (3D): the wall fits of the cells there take their wall points
+// and their neighbors' means from the curved geometry; least squares does not converge next to them. The 3D shells
+// fine enough for the order take minutes on two threads, so they run by name only (prisms next to the walls: 2.4
+// from 6 to 9 layers)
+#if N_DIM == 2
+TEST(ViscousOrder, ResidualBetweenCurvedWallsOfReconstructionGradientsConverges) {
+#else
+TEST(ViscousOrder, DISABLED_ResidualBetweenCurvedWallsOfReconstructionGradientsConverges) {
+#endif
+    SKIP_IN_SINGLE_PRECISION("the residual errors reach round-off");
+    const std::vector<std::string> cells = N_DIM == 2 ? std::vector<std::string>{"quadrilaterals", "triangles"}
+                                                      : std::vector<std::string>{"hexahedra", "prisms"};
+    const std::vector<double> n = N_DIM == 2 ? std::vector<double>{8, 16} : std::vector<double>{6, 9};
+    for (const std::string & c : cells) {
+        std::vector<double> all, walls;
+        for (const double k : n) {
+            const auto [e_all, e_walls] = curved_residual_error(c, uint32_t(k), 5, "reconstruction");
+            all.push_back(e_all);
+            walls.push_back(e_walls);
+        }
+        verification::expect_order({"viscous", "TENO5, reconstruction gradients", c,
+                                    "mean viscous residual error between curved walls, manufactured solution", n, all,
+                                    3.0, 2.5});
+        verification::expect_order({"viscous", "TENO5, reconstruction gradients", c,
+                                    "mean viscous residual error next to curved walls, manufactured solution", n,
+                                    walls, 3.0, N_DIM == 2 ? 2.5 : 2.3});
     }
 }
 
@@ -902,3 +1064,4 @@ TEST(ViscousReconstructionGradients, LinearizedStepHasNoGrowingModesAndFitsTheVi
         EXPECT_LT(linearized_step_growth(viscous, inviscid, 2.0, 400), 1.001) << name;
     }
 }
+
