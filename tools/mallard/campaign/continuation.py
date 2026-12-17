@@ -22,21 +22,19 @@ def _read(c, top):
     c.continuation = None
     if t is None:
         return
-    source = t.get("from", "nearest", str)
-    if source not in ("nearest", "none"):
-        raise t.error("from", f"{source!r} is not nearest or none")
+    source = t.get("from")
     weights = t.table("weights")
     cont = Continuation()
     if weights is not None:
         for name in list(weights.data):
-            w = weights.get(name, types=(int, float))
+            w = weights.value(name, (int, float))
             if name not in {a.name for a in c.axes}:
                 raise weights.error(name, "is not an axis")
             if w < 0:
                 raise weights.error(name, "must be at least 0")
             cont.weights[name] = float(w)
-    cont.degree = t.get("degree", None, int)
-    cont.limiter = t.get("limiter", None, str)
+    cont.degree = t.get("degree")
+    cont.limiter = t.get("limiter")
     if source == "nearest":
         c.continuation = cont
 

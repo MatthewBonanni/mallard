@@ -118,8 +118,10 @@ already builds:
   cell is smooth by TENO's measure and the value admissible.
 - Elsewhere (troubled cells, first-order and MUSCL schemes), the cell's linear
   least-squares fit (`LSQVertexGradientFunctor`, the gradient of the viscous
-  fluxes and probes), computed only in the cells that hold particles, with the
-  cell average where the linear value is not admissible.
+  fluxes and probes), with the cell average where the linear value is not
+  admissible. Viscous runs and the hybrid flux compute these gradients in
+  every stage, and the particles read them; elsewhere they are computed only
+  in the cells that hold particles.
 
 Both evaluate W = [rho, u, p], so the temperature, species and derived fields
 of later layers take the same path (#511).
@@ -149,8 +151,9 @@ scheme's order in space.
 ## Time integration within the step graph
 
 On the step path, per stage: the offsets from the start cells (one kernel),
-gradients of the marked cells (one kernel over the owned cells), the linear
-values, `point_values`, the velocity (one kernel each). After the step, `Particles::relocate` walks each
+gradients of the marked cells where the stage computes none (one kernel over
+the owned cells), the linear values, `point_values`, the velocity (one kernel
+each). After the step, `Particles::relocate` walks each
 particle to its new cell, applies reflections and removals, and writes the
 position in the new cell's frame. All are plain kernels over fixed sizes,
 captured in the step graph (`record_step`) and checked by `StepGraphGuard` in
@@ -294,7 +297,16 @@ sums them in entry order, the same on every rank. All of it is capturable, so
 the weights follow the flow at every step of a graphed run. Points use `locate_points`. Within an
 element a parcel is uniform in a simplex (a face is a fan of triangles, a cell
 of tetrahedra) chosen by volume; an analytic region rejects points outside its
-signed distance. A cell's tries succeed at the rate of its fraction, so the
+signed distance. A curved face (`curved::Geometry`) is placed on the curve
+itself: setup fits a Chebyshev interpolant to the face's map from its
+reference box, doubling the degree from 4 until it reproduces the map to
+round-off between its nodes (at most 64 in 2D, 32 in 3D), and weighs the face
+by the interpolant's area; on the device a parcel draws reference
+coordinates uniformly and keeps them with probability of the area element
+over a bound of it (rejection, so uniform in the true area), and its
+direction along the normal is the interpolant's normal there. The device
+never evaluates the curve's own description (closed-form projections,
+closest-point iterations, Gmsh nodes), only these coefficients. A cell's tries succeed at the rate of its fraction, so the
 mean cost per particle is the cut cells' volume over the region's, bounded; a
 particle whose 1024 tries all miss (cells the region barely touches) takes a
 point of the cell in the region found at setup, and cells where none of many
@@ -360,8 +372,11 @@ and velocity. tau = m d^2 / (18 mu f) with m = rho_p (+ rho / 2 with added
 mass), the viscosity at the particle's temperature and the drag correlation f.
 The force per volume is rho_p g, then -rho g (buoyancy) or -grad p, then
 (rho g - grad p) / 2 for added mass, then Saffman lift, all divided by m.
-Pressure and velocity gradients come from the cell's LSQ gradient, which the
-gas evaluation copies per particle only when a force reads it.
+Pressure and velocity gradients are those of the polynomial the particle reads
+W from, at its position: `point_gradients` differentiates the central polynomial
+it has just evaluated (no other pass, field or fit), and the linear fit gives
+its gradient, the stage's LSQ gradient. The gas evaluation writes them per
+particle only when a force reads them.
 
 **History force.** The Basset force is a convolution of the slip over the
 path. Its kernel 1 / sqrt(t) is a sum of 29 exponentials (trapezoidal rule on

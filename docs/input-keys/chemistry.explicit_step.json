@@ -13,6 +13,7 @@
   "examples/flame_outflow/input.toml",
   "examples/flame_turbulence/input.toml",
   "examples/flame_vortex/input.toml",
+  "examples/moving_heat_source/input.toml",
   "examples/premixed_flame/input.toml",
   "examples/triple_flame/tfles/input.toml"
  ],

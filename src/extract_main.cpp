@@ -11,6 +11,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -19,20 +21,26 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include <unistd.h>
+
 #include <Kokkos_Core.hpp>
 
 #include "chemistry/mechanism.h"
 #include "cli.h"
+#include "common_io.h"
 #include "commands.h"
 #include "derived_catalog.h"
+#include "distributed_mesh.h"
 #include "diagnostic_code.h"
 #include "favre_average.h"
 #include "field_units.h"
+#include "file_format.h"
 #include "gated.h"
 #include "homogeneous_average.h"
 #include "input.h"
@@ -40,13 +48,17 @@
 #include "json.h"
 #include "log.h"
 #include "mesh_block.h"
+#include "node_projection.h"
 #include "output_reader.h"
 #include "parallel/binding.h"
 #include "parallel/comm.h"
+#include "partition.h"
 #include "provenance.h"
 #include "region_input.h"
+#include "region_motion.h"
 #include "remap.h"
 #include "solver/solver.h"
+#include "surface_decimate.h"
 
 namespace fs = std::filesystem;
 
@@ -231,6 +243,21 @@ Input region_value(const std::string & text) {
     return parsed.as_table().entries().at("region");
 }
 
+/** @brief Whether a --region value is the name of a boundary zone: of a [[boundaries]] entry, and not of [regions]. */
+bool boundary_zone(const Input & input, const Input & value) {
+    if (!value.is_string()) return false;
+    const Input * names = region::named_regions(input);
+    if (names && names->as_table().entries().contains(value.as_string())) return false;
+    const auto & top = input.as_table().entries();
+    if (!top.contains("boundaries") || !top.at("boundaries").is_array()) return false;
+    for (const Input & b : top.at("boundaries").as_array()) {
+        if (!b.is_table()) continue;
+        const auto & t = b.as_table().entries();
+        if (t.contains("name") && t.at("name").is_string() && t.at("name").as_string() == value.as_string()) return true;
+    }
+    return false;
+}
+
 /** @brief Whether a [[probes]] entry writes samples, not only reductions: a region probe writes none without n_points. */
 bool writes_samples(const Input & input, const Input::table_type & entry) {
     if (!entry.entries().contains("region")) return true;
@@ -281,12 +308,25 @@ void high_order_option(Input::table_type & entry, const cli::Args & args, const 
     plan.files.push_back(view + ".vtkhdf");
 }
 
+/** @brief Whether the input's face reconstruction is TENO. */
+bool teno(const Input & input) {
+    const auto & top = input.as_table().entries();
+    const auto numerics = top.find("numerics");
+    if (numerics == top.end() || !numerics->second.is_table()) return false;
+    const auto & n = numerics->second.as_table().entries();
+    const auto r = n.find("face_reconstruction");
+    if (r == n.end() || !r->second.is_table()) return false;
+    const auto & t = r->second.as_table().entries();
+    const auto type = t.find("type");
+    return type != t.end() && type->second.is_string() && type->second.as_string() == "TENO";
+}
+
 /**
  * @brief The case input of a run made to write only what is extracted: the probes chosen, written
  *        every time to the output directory, and the snapshots of --snapshot; no other output, no
  *        [initialize] (the state is the file's) and no statistics.
  */
-Plan prepare(Input & input, const cli::Args & args, const std::string & dir) {
+Plan prepare(Input & input, const cli::Args & args, const std::string & dir, const std::string & snapshot_dir) {
     Plan plan;
     auto & top = input.as_table().entries();
     for (const char * key : {"write_data", "forces", "integrals", "statistics", "initialize"}) top.erase(key);
@@ -333,9 +373,15 @@ Plan prepare(Input & input, const cli::Args & args, const std::string & dir) {
     if (args.has("--region")) {
         Input::table_type entry;
         entry["name"] = Input(name);
-        entry["region"] = region_value(args.value_or("--region", ""));
+        const Input region = region_value(args.value_or("--region", ""));
+        const bool zone = boundary_zone(input, region);
+        entry[zone ? "boundary" : "region"] = region;
         entry["fields"] = string_array(fields);
-        if (args.has("--reductions")) entry["reductions"] = string_array(split_list(args.value_or("--reductions", "")));
+        if (args.has("--reductions")) {
+            entry["reductions"] = string_array(split_list(args.value_or("--reductions", "")));
+        } else if (zone) {
+            entry["reductions"] = string_array({"integral", "mean", "min", "max"});
+        }
         if (args.has("--sampling")) entry["sampling"] = Input(args.value_or("--sampling", ""));
         if (std::find(kept.begin(), kept.end(), name) != kept.end()) {
             throw UsageError("the probe " + name + " of the input is extracted too: give --region another --name");
@@ -380,7 +426,7 @@ Plan prepare(Input & input, const cli::Args & args, const std::string & dir) {
         const std::string format = args.value_or("--snapshot", "");
         if (format != "vtkhdf" && format != "vtu") throw UsageError("--snapshot takes vtkhdf or vtu, not " + format);
         Input::table_type entry;
-        plan.snapshot_prefix = under(dir, name);
+        plan.snapshot_prefix = under(snapshot_dir, name);
         entry["prefix"] = Input(plan.snapshot_prefix);
         entry["fields"] = string_array(fields);
         entry["interval"] = Input(1);
@@ -389,6 +435,10 @@ Plan prepare(Input & input, const cli::Args & args, const std::string & dir) {
         plan.files.push_back(plan.snapshot_prefix + (format == "vtkhdf" ? ".vtkhdf.series" : ".pvd"));
         plan.files.push_back(plan.snapshot_prefix + ".vtkhdf");
         high_order_option(entry, args, format, plan);
+        // Decimated and streamed surfaces are of their faces, not of the Lagrange cells of a TENO run's surfaces
+        if ((args.has("--triangles") || args.value_or("--output", "") == "-") && teno(input)) {
+            entry["high_order"] = Input(false);
+        }
         if (args.has("--continuity")) entry["continuity"] = Input(args.value_or("--continuity", ""));
         top["write_data"] = Input(Input::array_type{Input(entry)});
     } else if (args.has("--continuity")) {
@@ -561,6 +611,13 @@ struct Written {
     std::vector<std::pair<std::string, double>> last;  // tables: every column of the last time, after step and t
 };
 
+/** @brief A surface snapshot as decimated. */
+struct Decimated {
+    double t = 0.0;
+    int64_t step = -1;
+    uint64_t triangles_in = 0, triangles_out = 0, points_out = 0;
+};
+
 std::vector<Written> read_written(const Plan & plan, fs::file_time_type since) {
     std::vector<Written> out;
     for (const std::string & file : plan.files) {
@@ -592,7 +649,8 @@ std::string snapshot_json(const output::Contents & c, const Selected & e) {
 }
 
 void print_json(const std::vector<output::Contents> & files, const std::vector<Selected> & selected,
-                const std::string & case_from, const std::string & dir, const std::vector<Written> & written) {
+                const std::string & case_from, const std::string & dir, const std::vector<Written> & written,
+                const std::vector<Decimated> & decimated) {
     json::Object o;
     std::string list = "[";
     for (const auto & c : files) list += (list.size() > 1 ? "," : "") + json::quote(c.path);
@@ -626,7 +684,32 @@ void print_json(const std::vector<output::Contents> & files, const std::vector<S
         out += (out.size() > 1 ? "," : "") + f.str();
     }
     o.raw("written", out + "]");
+    if (!decimated.empty()) {
+        std::string items = "[";
+        for (const Decimated & d : decimated) {
+            items += (items.size() > 1 ? "," : "") + json::Object()
+                                                        .add("t", d.t)
+                                                        .add("step", d.step)
+                                                        .add("triangles_in", d.triangles_in)
+                                                        .add("triangles_out", d.triangles_out)
+                                                        .add("points_out", d.points_out)
+                                                        .str();
+        }
+        o.raw("decimated", items + "]");
+    }
     std::cout << o.str() << "\n";
+}
+
+/** @brief The triangles of each surface snapshot before and after decimation. */
+void print_decimated(const std::vector<Decimated> & decimated, uint64_t target) {
+    if (decimated.empty()) return;
+    logging::section("Decimated", "to at most " + count(target, "triangle"));
+    std::vector<std::vector<std::string>> rows;
+    for (const Decimated & d : decimated) {
+        rows.push_back({seconds(d.t), d.step >= 0 ? std::to_string(d.step) : "-", count(d.triangles_in),
+                        count(d.triangles_out), count(d.points_out)});
+    }
+    logging::table({"t [s]", "step", "triangles in", "triangles out", "points out"}, rows);
 }
 
 /** @brief The last row of each table written. */
@@ -751,6 +834,254 @@ Input case_input(const cli::Args & args, const output::Contents & first, std::st
     return input;
 }
 
+/** @brief An array of a surface written by write_surface: per triangle or per point, components interleaved. */
+struct SurfaceArray {
+    std::string name;
+    uint32_t components = 1;
+    std::vector<double> values;
+    std::string units, long_name;
+};
+
+/** @brief A VTK XML PolyData file of triangles, its arrays appended raw, with the time, step and blocks of s. */
+void write_surface(std::ostream & out, const output::Contents & c, const output::Snapshot & s,
+                   const decimate::Surface & surface, const std::vector<SurfaceArray> & cells,
+                   const std::vector<SurfaceArray> & points, const std::string & decimation) {
+    std::vector<std::vector<char>> blobs;
+    const auto bytes = [](const auto & v) {
+        std::vector<char> b(v.size() * sizeof(v[0]));
+        if (!b.empty()) std::memcpy(b.data(), v.data(), b.size());
+        return b;
+    };
+    std::vector<int64_t> connectivity(surface.triangles.begin(), surface.triangles.end()), offsets;
+    for (size_t t = 1; t <= surface.n_triangles(); t++) offsets.push_back(static_cast<int64_t>(3 * t));
+    uint64_t offset = 0;
+    std::string body;
+    const auto array = [&](const std::string & name, const char * type, uint32_t components, std::vector<char> b) {
+        body += "        <DataArray type=\"" + std::string(type) + "\" Name=\"" + field_units::xml_escape(name) +
+                "\" NumberOfComponents=\"" + std::to_string(components) + "\" format=\"appended\" offset=\"" +
+                std::to_string(offset) + "\"/>\n";
+        offset += sizeof(uint64_t) + b.size();
+        blobs.push_back(std::move(b));
+    };
+    body += "      <Points>\n";
+    array("Points", "Float64", 3, bytes(surface.points));
+    body += "      </Points>\n      <Polys>\n";
+    array("connectivity", "Int64", 1, bytes(connectivity));
+    array("offsets", "Int64", 1, bytes(offsets));
+    body += "      </Polys>\n";
+    std::vector<std::string> names;
+    std::vector<FieldDescription> descriptions;
+    for (const auto & [section, list] : {std::pair{"CellData", &cells}, std::pair{"PointData", &points}}) {
+        if (list->empty()) continue;
+        body += "      <" + std::string(section) + ">\n";
+        for (const SurfaceArray & a : *list) {
+            array(a.name, "Float64", a.components, bytes(a.values));
+            names.push_back(a.name);
+            descriptions.push_back({{}, a.long_name, "", a.units.empty() ? "1" : a.units});
+        }
+        body += "      </" + std::string(section) + ">\n";
+    }
+    out << "<?xml version=\"1.0\"?>\n" << provenance::xml_comment() << "\n";
+    if (s.has_block) out << provenance::xml_comment(snapshot_block::NAME, s.block.json()) << "\n";
+    if (!c.sampling.empty()) out << provenance::xml_comment(snapshot_block::PROBE_SAMPLING, c.sampling) << "\n";
+    if (!decimation.empty()) out << provenance::xml_comment("mallard-decimation", decimation) << "\n";
+    out << "<VTKFile type=\"PolyData\" version=\"1.0\" byte_order=\"LittleEndian\" header_type=\"UInt64\">\n"
+        << "  <PolyData>\n    <FieldData>\n      <DataArray type=\"Float64\" Name=\"TIME\" NumberOfTuples=\"1\" "
+           "format=\"ascii\">"
+        << std::setprecision(17) << s.t << "</DataArray>\n";
+    if (s.step >= 0) {
+        out << "      <DataArray type=\"Int64\" Name=\"STEP\" NumberOfTuples=\"1\" format=\"ascii\">" << s.step
+            << "</DataArray>\n";
+    }
+    out << "      <DataArray type=\"Int32\" Name=\"MALLARD_FORMAT_VERSION\" NumberOfTuples=\"1\" format=\"ascii\">"
+        << file_format::PROBE_OUTPUT.version << "</DataArray>\n"
+        << field_units::vtk_field_data(names, descriptions, "      ") << "    </FieldData>\n"
+        << "    <Piece NumberOfPoints=\"" << surface.n_points() << "\" NumberOfVerts=\"0\" NumberOfLines=\"0\" "
+        << "NumberOfStrips=\"0\" NumberOfPolys=\"" << surface.n_triangles() << "\">\n"
+        << body << "    </Piece>\n  </PolyData>\n  <AppendedData encoding=\"raw\">\n   _";
+    for (const auto & b : blobs) {
+        const uint64_t size = b.size();
+        out.write(reinterpret_cast<const char *>(&size), sizeof(size));
+        out.write(b.data(), static_cast<std::streamsize>(b.size()));
+    }
+    out << "\n  </AppendedData>\n</VTKFile>\n";
+}
+
+/**
+ * @brief The k-th snapshot of a surface file c decimated to at most target triangles, into out: each output
+ *        triangle's cell values the mean of the input triangles it stands for, weighted by their AREA (by their
+ *        area where c has none), AREA their sum, NORMAL renormalized; point values those of the input points kept.
+ */
+Decimated decimate_snapshot(const output::Contents & c, size_t k, uint64_t target, std::ostream & out) {
+    const output::Snapshot & s = c.snapshots[k];
+    const output::Geometry g = output::read_geometry(c, k);
+    decimate::Surface surface;
+    surface.points = g.points;
+    std::vector<uint32_t> cell_of;  // the input cell of each triangle
+    const size_t n_cells = g.types.size();
+    for (size_t i = 0; i < n_cells; i++) {
+        const uint64_t first = g.offsets[i], n = g.offsets[i + 1] - first;
+        if (g.types[i] != 5 && g.types[i] != 7 && g.types[i] != 9) {
+            throw std::runtime_error(s.file + " is not a surface of polygons (it holds curves, points or high-order "
+                                     "cells): --triangles decimates surfaces");
+        }
+        for (uint64_t j = 1; j + 1 < n; j++) {
+            for (const uint64_t v : {first, first + j, first + j + 1}) {
+                surface.triangles.push_back(static_cast<uint32_t>(g.connectivity[v]));
+            }
+            cell_of.push_back(static_cast<uint32_t>(i));
+        }
+    }
+    struct Values {
+        const output::Field * field;
+        std::vector<double> values;
+    };
+    std::vector<Values> cell_fields, point_fields;
+    for (const output::Field & f : c.fields) {
+        Values in{&f, output::read(c, f.name, k)};
+        const bool cell = in.values.size() == n_cells * f.components;
+        if (!cell && in.values.size() != surface.n_points() * f.components) {
+            throw std::runtime_error(s.file + ": " + f.name + " has " + std::to_string(in.values.size()) +
+                                     " values, neither one per cell nor one per point");
+        }
+        (cell ? cell_fields : point_fields).push_back(std::move(in));
+    }
+    // Points that coincide are merged only where no value is the points' own
+    const decimate::Result r = decimate::decimate(surface, target, point_fields.empty());
+
+    const std::vector<double> triangle_area = decimate::areas(surface);
+    std::vector<double> cell_area(n_cells, 0.0);
+    for (size_t t = 0; t < cell_of.size(); t++) cell_area[cell_of[t]] += triangle_area[t];
+    const auto area_field =
+        std::find_if(cell_fields.begin(), cell_fields.end(), [](const Values & f) { return f.field->name == "AREA"; });
+    std::vector<double> weight(cell_of.size());
+    for (size_t t = 0; t < weight.size(); t++) {
+        const uint32_t i = cell_of[t];
+        if (area_field == cell_fields.end()) {
+            weight[t] = triangle_area[t];
+        } else {
+            weight[t] = cell_area[i] > 0.0 ? area_field->values[i] * triangle_area[t] / cell_area[i] : 0.0;
+        }
+    }
+    const size_t n_out = r.surface.n_triangles();
+    std::vector<double> total(n_out, 0.0);
+    for (size_t o = 0; o < n_out; o++) {
+        for (uint64_t j = r.member_offsets[o]; j < r.member_offsets[o + 1]; j++) total[o] += weight[r.members[j]];
+    }
+    std::vector<SurfaceArray> cells, points;
+    for (const Values & in : cell_fields) {
+        const uint32_t m = in.field->components;
+        const std::string & name = in.field->name;
+        SurfaceArray a{name, m, std::vector<double>(n_out * m, 0.0), in.field->units, in.field->long_name};
+        for (size_t o = 0; o < n_out; o++) {
+            if (name == "AREA") {
+                a.values[o] = total[o];
+                continue;
+            }
+            const uint64_t n_members = r.member_offsets[o + 1] - r.member_offsets[o];
+            for (uint64_t j = r.member_offsets[o]; j < r.member_offsets[o + 1]; j++) {
+                const uint32_t t = r.members[j];
+                const double w = total[o] > 0.0 ? weight[t] / total[o] : 1.0 / static_cast<double>(n_members);
+                for (uint32_t d = 0; d < m; d++) a.values[o * m + d] += w * in.values[size_t(cell_of[t]) * m + d];
+            }
+            if (name == "NORMAL") {
+                double length = 0.0;
+                for (uint32_t d = 0; d < m; d++) length += a.values[o * m + d] * a.values[o * m + d];
+                length = std::sqrt(length);
+                for (uint32_t d = 0; d < m && length > 0.0; d++) a.values[o * m + d] /= length;
+            }
+        }
+        cells.push_back(std::move(a));
+    }
+    for (const Values & in : point_fields) {
+        const uint32_t m = in.field->components;
+        SurfaceArray a{in.field->name, m, std::vector<double>(r.point_of.size() * m), in.field->units,
+                       in.field->long_name};
+        for (size_t p = 0; p < r.point_of.size(); p++) {
+            for (uint32_t d = 0; d < m; d++) a.values[p * m + d] = in.values[size_t(r.point_of[p]) * m + d];
+        }
+        points.push_back(std::move(a));
+    }
+    const std::string record = json::Object()
+                                   .add("target", target)
+                                   .add("triangles_in", surface.n_triangles())
+                                   .add("triangles_out", n_out)
+                                   .add("source", fs::path(s.file).filename().string())
+                                   .str();
+    write_surface(out, c, s, r.surface, cells, points, record);
+    return {s.t, s.step, surface.n_triangles(), n_out, r.surface.n_points()};
+}
+
+/**
+ * @brief Rank 0: the surface snapshot written aside (its series index) decimated to triangles into dir as
+ *        NAME_<step>.vtp and NAME.pvd, whose path goes into files; with stream, its one snapshot to standard output.
+ */
+std::vector<Decimated> write_surfaces(const cli::Args & args, const std::string & index, const std::string & dir,
+                                      uint64_t triangles, bool stream, std::vector<std::string> & files) {
+    std::vector<Decimated> decimated;
+    if (!fs::exists(index)) throw std::runtime_error("--region " + args.value_or("--region", "") + " is not a surface");
+    const output::Contents c = output::open(index);
+    if (c.kind != output::Kind::probe) {
+        throw std::runtime_error("--region " + args.value_or("--region", "") + " is a volume, not a surface: " +
+                                 (stream ? "-o -" : "--triangles") + " applies to surfaces");
+    }
+    if (stream && !args.has("--triangles")) {
+        std::ifstream in(c.snapshots.at(0).file, std::ios::binary);
+        std::cout << in.rdbuf();
+    } else if (stream) {
+        decimate_snapshot(c, 0, triangles, std::cout);
+    }
+    if (stream) {
+        std::cout.flush();
+        return {};
+    }
+    const std::string prefix = under(dir, args.value_or("--name", "extract"));
+    std::vector<output::Snapshot> series;
+    for (size_t k = 0; k < c.snapshots.size(); k++) {
+        std::ostringstream piece;
+        piece << fs::path(prefix).filename().string() << "_" << std::setw(6) << std::setfill('0')
+              << std::max<int64_t>(c.snapshots[k].step, 0) << ".vtp";
+        const std::string file = (fs::path(prefix).parent_path() / piece.str()).string();
+        create_parent_directories("the surface", file);
+        std::ofstream f(partial_name(file), std::ios::binary | std::ios::trunc);
+        if (!f.good()) throw cannot_write("the surface", file);
+        decimated.push_back(decimate_snapshot(c, k, triangles, f));
+        f.close();
+        if (!f) throw cannot_write("the surface", file);
+        publish_file("the surface", file);
+        series.push_back(c.snapshots[k]);
+        series.back().file = piece.str();
+    }
+    const std::string pvd = prefix + ".pvd";
+    std::ofstream f(partial_name(pvd), std::ios::trunc);
+    f << "<?xml version=\"1.0\"?>\n" << provenance::xml_comment()
+      << "\n<VTKFile type=\"Collection\" version=\"1.0\">\n  <Collection>\n"
+      << std::setprecision(std::numeric_limits<double>::max_digits10);
+    for (const output::Snapshot & e : series) {
+        f << "    <DataSet timestep=\"" << e.t << "\"";
+        if (e.step >= 0) f << " step=\"" << e.step << "\"";
+        f << " file=\"" << e.file << "\"/>\n";
+    }
+    f << "  </Collection>\n</VTKFile>\n";
+    f.close();
+    if (!f) throw cannot_write("the surface index", pvd);
+    publish_file("the surface index", pvd);
+    files.push_back(pvd);
+    return decimated;
+}
+
+/** @brief A new directory of its own, made by rank 0, its path on every rank. */
+std::string private_directory() {
+    std::string path;
+    if (comm::is_root()) {
+        path = (fs::temp_directory_path() / "mallard-extract-XXXXXX").string();
+        if (mkdtemp(path.data()) == nullptr) path.clear();
+    }
+    path = comm::broadcast(path);
+    if (path.empty()) throw std::runtime_error("cannot create a directory in " + fs::temp_directory_path().string());
+    return path;
+}
+
 int extract(const cli::Args & args, const bool derive) {
     const std::string verb = derive ? "derive" : "extract";
     const std::string dir = args.value_or("--output", derive ? "derived" : "extract");
@@ -764,9 +1095,39 @@ int extract(const cli::Args & args, const bool derive) {
     for (const auto & c : files) n_available += c.snapshots.size();
     const std::vector<Selected> selected = select(files, args);
 
+    // Decimated and streamed surfaces are made from the full-resolution snapshot, written aside
+    const bool stream = !derive && dir == "-";
+    uint64_t triangles = std::numeric_limits<uint64_t>::max();
+    if (!derive && args.has("--triangles")) {
+        triangles = parse_count(args.value_or("--triangles", ""), "--triangles");
+        if (triangles == 0) throw UsageError("--triangles takes a positive integer");
+    }
+    const bool surface = stream || args.has("--triangles");
+    if (surface) {
+        const std::string option = args.has("--triangles") ? "--triangles" : "-o -";
+        if (args.value_or("--snapshot", "") != "vtu" || !args.has("--region")) {
+            throw UsageError(option + " applies to a --snapshot vtu of a surface --region (a boundary zone, cut "
+                             "plane, isosurface or other surface), written as VTP");
+        }
+        if (stream && selected.size() != 1) {
+            throw UsageError("-o - writes one snapshot, and " + std::to_string(selected.size()) +
+                             " are selected: choose one with --latest, --steps or --times");
+        }
+    }
+    const std::string aside = surface ? private_directory() : "";
+    struct Remove {
+        std::string dir;
+        ~Remove() {
+            std::error_code error;
+            if (!dir.empty() && comm::is_root()) fs::remove_all(dir, error);
+        }
+    } remove{aside};
+    const std::string out_dir = stream ? aside : dir;
+
     std::string case_from;
     Input input = case_input(args, files[0], case_from);
-    const Plan plan = derive ? prepare_derive(input, args, dir) : prepare(input, args, dir);
+    const Plan plan =
+        derive ? prepare_derive(input, args, dir) : prepare(input, args, out_dir, surface ? aside : out_dir);
 
     // The setup's report and the writers' events are the run's, not this command's: errors and warnings still show
     std::ostringstream quiet;
@@ -775,7 +1136,7 @@ int extract(const cli::Args & args, const bool derive) {
         std::streambuf * out;
         ~Restore() { std::cout.rdbuf(out); }
     } restore{out};
-    if (comm::is_root()) fs::create_directories(dir);
+    if (comm::is_root()) fs::create_directories(stream ? aside : dir);
     const auto since = fs::file_time_type::clock::now() - std::chrono::seconds(1);
     Solver solver;
     size_t current = 0;
@@ -793,7 +1154,16 @@ int extract(const cli::Args & args, const bool derive) {
             throw std::runtime_error(selected[current].snapshot.file + ": " + e.what());
         }
     });
-    solver.init(input);
+    try {
+        solver.init(input);
+    } catch (const InputError & e) {
+        // The high_order = false of a decimated or streamed surface, on a volume
+        if (surface && e.diagnostic.key == "write_data.high_order") {
+            throw std::runtime_error("--region " + args.value_or("--region", "") + " is a volume, not a surface: " +
+                                     (stream ? "-o -" : "--triangles") + " applies to surfaces");
+        }
+        throw;
+    }
     const auto hash = [](const std::string & block) { return provenance::find_string(block, "mesh", "sha256"); };
     const std::string then = hash(files[0].run), now = hash(provenance::json());
     if (comm::is_root() && !then.empty() && !now.empty() && then != now) {
@@ -811,12 +1181,27 @@ int extract(const cli::Args & args, const bool derive) {
     }
     comm::barrier();
     std::cout.rdbuf(out);
-    if (!comm::is_root()) return 0;
-    const std::vector<Written> written = read_written(plan, since);
+    // Rank 0 decimates; every rank returns its status, as for errors of the run's setup
+    std::vector<Decimated> decimated;
+    Plan shown = plan;
+    std::erase_if(shown.files, [&](const std::string & f) { return surface && f.starts_with(aside); });
+    std::string failed;
+    if (surface && comm::is_root()) {
+        try {
+            decimated = write_surfaces(args, plan.snapshot_prefix + ".pvd", dir, triangles, stream, shown.files);
+        } catch (const std::exception & e) {
+            failed = e.what();
+        }
+    }
+    if (surface) failed = comm::broadcast(failed);
+    if (!failed.empty()) throw std::runtime_error(failed);
+    if (!comm::is_root() || stream) return 0;
+    const std::vector<Written> written = read_written(shown, since);
     if (report == "json") {
-        print_json(files, selected, case_from, dir, written);
+        print_json(files, selected, case_from, dir, written, decimated);
     } else {
         print_text(files, selected, case_from, dir, written, n_available, derive);
+        print_decimated(decimated, triangles);
     }
     return 0;
 }
@@ -1853,6 +2238,8 @@ struct FlameRow {
     double S_c = 0.0;    // consumption speed
     double S_d = std::numeric_limits<double>::quiet_NaN();  // displacement speed, from the motion of x_f
     double u_u = 0.0, T_u = 0.0, T_b = 0.0, rho_u = 0.0, Y_u = 0.0, Y_b = 0.0;
+    // With --surface: the area of the isotherm of x_f, its projection along the direction, and S_c per unit area
+    double A_f = std::numeric_limits<double>::quiet_NaN(), A_p = A_f, S_c_surface = A_f;
 };
 
 /** @brief A profile of the flame along the direction of propagation: per row, its position and the plane means. */
@@ -2001,6 +2388,7 @@ struct FlameSummary {
     size_t S_c_samples = 0;
     double S_d = std::numeric_limits<double>::quiet_NaN(), drift = 0.0, S_d_from = 0.0;
     size_t S_d_samples = 0;
+    double A_f = 0.0, A_p = 0.0, S_c_surface = 0.0;  // means over the snapshots of S_c, with --surface
 };
 
 FlameSummary summarize(const std::vector<FlameRow> & rows, double sense) {
@@ -2013,6 +2401,9 @@ FlameSummary summarize(const std::vector<FlameRow> & rows, double sense) {
         sum += r.S_c;
         s.delta += r.delta;
         s.gradient += r.gradient;
+        s.A_f += r.A_f;
+        s.A_p += r.A_p;
+        s.S_c_surface += r.S_c_surface;
         lo = std::min(lo, r.S_c);
         hi = std::max(hi, r.S_c);
         s.S_c_samples++;
@@ -2020,6 +2411,9 @@ FlameSummary summarize(const std::vector<FlameRow> & rows, double sense) {
     s.S_c = sum / double(s.S_c_samples);
     s.delta /= double(s.S_c_samples);
     s.gradient /= double(s.S_c_samples);
+    s.A_f /= double(s.S_c_samples);
+    s.A_p /= double(s.S_c_samples);
+    s.S_c_surface /= double(s.S_c_samples);
     s.S_c_spread = hi - lo;
     s.S_d_from = t0 + 0.5 * (t1 - t0);
     std::vector<double> t, x;
@@ -2038,18 +2432,26 @@ FlameSummary summarize(const std::vector<FlameRow> & rows, double sense) {
 }
 
 /** @brief The table of the flame per snapshot, as probes write theirs: names, units, provenance, then a row each. */
-void write_flame_table(const std::vector<FlameRow> & rows, const std::string & species, const std::string & path) {
+void write_flame_table(const std::vector<FlameRow> & rows, const std::string & species, const Dimension * area,
+                       const std::string & path) {
     fs::create_directories(fs::path(path).parent_path());
     std::ofstream out(path);
-    out << "step,t,X_F,DELTA_T,DTDX_MAX,S_C,S_D,U_U,T_U,T_B,RHO_U,Y_" << species << "_U,Y_" << species << "_B\n"
-        << field_units::csv_line({dim::none, dim::time, dim::length, dim::length, dim::of(0, -1, 0, 1), dim::velocity,
-                                  dim::velocity,
-                                  dim::velocity, dim::temperature, dim::temperature, dim::density, dim::none, dim::none})
-        << "\n" << provenance::csv_comment() << "\n" << std::setprecision(std::numeric_limits<double>::max_digits10);
+    std::vector<Dimension> units = {dim::none,        dim::time,        dim::length,  dim::length, dim::of(0, -1, 0, 1),
+                                    dim::velocity,    dim::velocity,    dim::velocity, dim::temperature,
+                                    dim::temperature, dim::density,     dim::none,     dim::none};
+    out << "step,t,X_F,DELTA_T,DTDX_MAX,S_C,S_D,U_U,T_U,T_B,RHO_U,Y_" << species << "_U,Y_" << species << "_B";
+    if (area) {
+        out << ",A_F,A_P,WRINKLING,S_C_SURFACE";
+        units.insert(units.end(), {*area, *area, dim::none, dim::velocity});
+    }
+    out << "\n" << field_units::csv_line(units) << "\n" << provenance::csv_comment() << "\n"
+        << std::setprecision(std::numeric_limits<double>::max_digits10);
     for (const FlameRow & r : rows) {
         out << r.step << "," << r.t << "," << r.x_f << "," << r.delta << "," << r.gradient << "," << r.S_c << ",";
         if (std::isfinite(r.S_d)) out << r.S_d;
-        out << "," << r.u_u << "," << r.T_u << "," << r.T_b << "," << r.rho_u << "," << r.Y_u << "," << r.Y_b << "\n";
+        out << "," << r.u_u << "," << r.T_u << "," << r.T_b << "," << r.rho_u << "," << r.Y_u << "," << r.Y_b;
+        if (area) out << "," << r.A_f << "," << r.A_p << "," << r.A_f / r.A_p << "," << r.S_c_surface;
+        out << "\n";
     }
     if (!out) throw std::runtime_error("cannot write " + path);
 }
@@ -2099,6 +2501,82 @@ std::vector<double> owned_values(const output::Contents & c, const Selected & e,
     return out;
 }
 
+/** @brief A flame surface: its area and its projection along the direction of propagation (per radian if axisymmetric). */
+struct FlameSurface {
+    double area = 0.0, projected = 0.0;
+};
+
+/**
+ * @brief The mesh of the case, partitioned as the solver's, on which flame surfaces are cut: with its halo's
+ *        distribution, and the points at which the cells' linear temperature is averaged into the C0 projection.
+ */
+struct SurfaceMesh {
+    std::shared_ptr<Mesh> mesh;
+    std::unique_ptr<Distribution> dist = std::make_unique<Distribution>();
+    std::unique_ptr<node_projection::Layout> layout;
+};
+
+SurfaceMesh surface_mesh(const Input & input) {
+    Input setup(Input::table_type{});
+    for (const char * key : {"mesh", "periodic"}) {
+        if (input.contains(key)) setup.as_table()[key] = input.at(key);
+    }
+    SurfaceMesh out;
+    DistributedMesh distributed(read_mesh_block(setup), Mesh::periodic_pairs(setup));
+    distributed.distribute(partition_multijagged(distributed, comm::size()));
+    out.mesh = std::move(distributed).build_local_mesh(remap::halo_layers(1), *out.dist);
+    if (find_value_or<bool>(input, "physics", "axisymmetric", false)) out.mesh->make_axisymmetric();
+    // build_local_mesh fills the host views alone: field_levels reads the centroids and shifts on the device
+    out.mesh->copy_host_to_device();
+    out.layout = std::make_unique<node_projection::Layout>(*out.mesh, 1, comm::size() > 1 ? out.dist.get() : nullptr,
+                                                           false);
+    return out;
+}
+
+/**
+ * @brief The isotherm T = T_iso of the temperatures of a snapshot in global cell order: each cell's linear
+ *        temperature (its value and least-squares gradient), averaged at the mesh nodes into the C0 projection
+ *        and cut on the cells' simplices, watertight. Collective.
+ */
+FlameSurface flame_surface(const SurfaceMesh & on, const std::vector<double> & T, double T_iso, uint32_t axis) {
+    const Mesh & mesh = *on.mesh;
+    const node_projection::Layout & layout = *on.layout;
+    std::vector<double> local(mesh.n_cells);
+    for (uint32_t c = 0; c < mesh.n_cells; c++) local[c] = T[mesh.h_global_cell(c)];
+    const region::Levels levels = region::field_levels(mesh, local, T_iso);
+    const size_t n_samples = layout.sample_cells.size();
+    Kokkos::View<rtype **, Kokkos::LayoutRight> samples("flame_surface_samples", n_samples, 1);
+    const auto h_samples = Kokkos::create_mirror_view(samples);
+    for (size_t k = 0; k < n_samples; k++) {
+        const uint32_t c = layout.sample_cells[k];
+        double level = levels.values(c, 0, 0);
+        for (uint32_t d = 0; d < N_DIM; d++) {
+            level += levels.values(c, 0, 1 + d) * (layout.sample_points[k][d] - double(mesh.h_cell_coords(c, d)));
+        }
+        h_samples(k, 0) = static_cast<rtype>(level);
+    }
+    Kokkos::deep_copy(samples, h_samples);
+    Kokkos::View<double **, Kokkos::LayoutRight> averages("flame_surface_levels", layout.projection->n_groups(), 1);
+    layout.projection->begin(1);
+    layout.projection->pack(samples, layout.sample_slots, 0, 0);
+    layout.projection->average(averages, 0);
+    const auto h_averages = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), averages);
+    node_projection::Field field;
+    field.rows.assign(h_averages.data(), h_averages.data() + h_averages.size());
+    field.first = layout.first;
+    field.anchor_row = layout.anchor_row;
+    const region::Elements e = node_projection::cut(mesh, field).elements;
+    FlameSurface s;
+    for (size_t q = 0; q < e.quad_weights.size(); q++) {
+        const double w = e.quad_weights[q] * (mesh.axisymmetric ? std::max(e.quad_points[q][1], 0.0) : 1.0);
+        s.area += w;
+        s.projected += w * e.quad_normals[q][axis];
+    }
+    s.area = comm::allreduce(s.area, comm::Op::SUM);
+    s.projected = std::abs(comm::allreduce(s.projected, comm::Op::SUM));
+    return s;
+}
+
 int flame(const cli::Args & args) {
     const std::string dir = args.value_or("--output", "flame");
     const std::string report = args.value_or("--format", "text");
@@ -2117,6 +2595,7 @@ int flame(const cli::Args & args) {
     const bool reference = args.has("--reference-speed");
     const double S_ref = reference ? parse_number(args.value_or("--reference-speed", ""), "--reference-speed") : 0.0;
     if (reference && !(S_ref > 0.0)) throw UsageError("--reference-speed takes a positive speed in m/s");
+    const bool surface = args.has("--surface");
     const bool burnt_given = args.has("--burnt-temperature");
     const double T_b =
         burnt_given ? parse_number(args.value_or("--burnt-temperature", ""), "--burnt-temperature") : 0.0;
@@ -2175,9 +2654,9 @@ int flame(const cli::Args & args) {
         statistics["interval"] = Input(1);
         top["statistics"] = Input(statistics);
         solver = std::make_unique<Solver>();
-        solver->set_state_reader([&](const Mesh & mesh) {
+        solver->set_state_reader([&](const Mesh & on) {
             try {
-                return read_state(files[selected[current].file], selected[current], mesh);
+                return read_state(files[selected[current].file], selected[current], on);
             } catch (const std::exception & e) {
                 throw std::runtime_error(selected[current].snapshot.file + ": " + e.what());
             }
@@ -2195,7 +2674,11 @@ int flame(const cli::Args & args) {
         const Mesh & mesh = *solver->get_mesh();
         cells.centers = cell_centers(mesh);
         for (uint32_t c = 0; c < mesh.n_owned(); c++) cells.weights.push_back(double(mesh.h_cell_measure(c)));
+        cells.n_global = mesh.n_global_cells > 0 ? mesh.n_global_cells : mesh.n_cells;
+        cells.global.resize(mesh.n_owned());
+        for (uint32_t c = 0; c < mesh.n_owned(); c++) cells.global[c] = mesh.h_global_cell(c);
     }
+    const SurfaceMesh on = surface ? surface_mesh(input) : SurfaceMesh{};
     int32_t chosen = -1;
     if (args.has("--species")) {
         const std::string name = args.value_or("--species", "");
@@ -2261,7 +2744,23 @@ int flame(const cli::Args & args) {
             }
             const homogeneous::Profile profile =
                 homogeneous::average(cells.centers, cells.weights, {}, columns, averaged, rtol);
-            if (!comm::is_root()) continue;
+            // The isotherm of x_f, which rank 0 finds, is extracted by every rank
+            const auto measure_surface = [&](double T_mid) {
+                const double T_iso = comm::allreduce(T_mid, comm::Op::SUM);
+                std::vector<double> T;
+                if (stored) {
+                    T = output::read(files[e.file], "T", e.index);
+                } else {
+                    T.assign(cells.n_global, 0.0);
+                    for (uint32_t c = 0; c < n_owned; c++) T[cells.global[c]] = h_values(c, 0);
+                    comm::allreduce(std::span<double>(T), comm::Op::SUM);
+                }
+                return flame_surface(on, T, T_iso, axis);
+            };
+            if (!comm::is_root()) {
+                if (surface) measure_surface(0.0);
+                continue;
+            }
             const size_t n = profile.rows();
             FlameProfile p;
             p.x = profile.coords;
@@ -2285,6 +2784,13 @@ int flame(const cli::Args & args) {
             FlameRow r = flame_of(p, static_cast<uint32_t>(chosen), T_b);
             r.step = e.step;
             r.t = t;
+            if (surface) {
+                const FlameSurface f = measure_surface(0.5 * (r.T_u + r.T_b));
+                if (!(f.area > 0.0)) throw std::runtime_error("the isotherm of X_F crosses no cell");
+                r.A_f = f.area;
+                r.A_p = f.projected;
+                r.S_c_surface = r.S_c * f.projected / f.area;
+            }
             rows.push_back(r);
             n_rows = n;
             sense = p.T.front() <= p.T.back() ? -1.0 : 1.0;
@@ -2305,7 +2811,9 @@ int flame(const cli::Args & args) {
     const FlameSummary s = summarize(rows, sense);
     const std::string & burnt = species[static_cast<size_t>(chosen)];
     const std::string path = under(dir, args.value_or("--name", "flame") + ".csv");
-    write_flame_table(rows, burnt, path);
+    const bool axisymmetric = surface && on.mesh->axisymmetric;
+    const Dimension area = dim::of(0, axisymmetric ? 2 : N_DIM - 1, 0);
+    write_flame_table(rows, burnt, surface ? &area : nullptr, path);
     const auto error = [&](double v) { return 100.0 * (v / S_ref - 1.0); };
     const std::string fresh_end = std::string(sense < 0.0 ? "low" : "high") + " " + direction;
     if (report == "json") {
@@ -2317,6 +2825,7 @@ int flame(const cli::Args & args) {
         if (std::isfinite(phi)) o.add("equivalence_ratio", phi);
         o.add("burnt_temperature", std::string(burnt_given ? "given" : "peak"));
         o.add("rates", std::string(stored ? "stored" : "computed"));
+        if (surface) o.add("surface_per_radian", axisymmetric);
         std::string list = "[";
         for (size_t k = 0; k < rows.size(); k++) {
             const FlameRow & r = rows[k];
@@ -2325,6 +2834,9 @@ int flame(const cli::Args & args) {
             row.add("X_F", r.x_f).add("DELTA_T", r.delta).add("DTDX_MAX", r.gradient).add("S_C", r.S_c);
             if (std::isfinite(r.S_d)) row.add("S_D", r.S_d);
             row.add("U_U", r.u_u).add("T_U", r.T_u).add("T_B", r.T_b).add("RHO_U", r.rho_u).add("Y_U", r.Y_u).add("Y_B", r.Y_b);
+            if (surface) {
+                row.add("A_F", r.A_f).add("A_P", r.A_p).add("WRINKLING", r.A_f / r.A_p).add("S_C_SURFACE", r.S_c_surface);
+            }
             list += (list.size() > 1 ? "," : "") + row.str();
         }
         o.raw("snapshots", list + "]");
@@ -2333,6 +2845,9 @@ int flame(const cli::Args & args) {
         summary.add("DELTA_T", s.delta).add("DTDX_MAX", s.gradient);
         if (std::isfinite(s.S_d)) summary.add("S_D", s.S_d).add("DRIFT", s.drift);
         summary.add("S_D_FROM", s.S_d_from).add("S_D_SAMPLES", s.S_d_samples);
+        if (surface) {
+            summary.add("A_F", s.A_f).add("A_P", s.A_p).add("WRINKLING", s.A_f / s.A_p).add("S_C_SURFACE", s.S_c_surface);
+        }
         if (reference) {
             summary.add("REFERENCE", S_ref).add("S_C_ERROR_PERCENT", error(s.S_c));
             if (std::isfinite(s.S_d)) summary.add("S_D_ERROR_PERCENT", error(s.S_d));
@@ -2361,14 +2876,18 @@ int flame(const cli::Args & args) {
                          : "computed from each state by the case's chemistry");
     logging::section("Snapshots", count(rows.size()));
     std::vector<std::vector<std::string>> table;
+    const std::string area_unit = axisymmetric || N_DIM == 3 ? "m^2" : "m";
     for (size_t k = 0; k < rows.size(); k++) {
         const FlameRow & r = rows[k];
         table.push_back({seconds(r.t), std::to_string(r.step) + (selected[k].step_recorded ? "" : " *"),
                          format("%.6g", r.x_f), format("%.6g", r.delta), format("%.6g", r.gradient), format("%.6g", r.S_c),
                          std::isfinite(r.S_d) ? format("%.6g", r.S_d) : "-", format("%.6g", r.u_u)});
+        if (surface) table.back().insert(table.back().end(), {format("%.6g", r.A_f), format("%.4f", r.A_f / r.A_p)});
     }
-    logging::table({"t [s]", "step", "X_F [m]", "DELTA_T [m]", "DTDX_MAX [K/m]", "S_C [m/s]", "S_D [m/s]", "U_U [m/s]"},
-                   table);
+    std::vector<std::string> header = {"t [s]",     "step",      "X_F [m]",  "DELTA_T [m]", "DTDX_MAX [K/m]",
+                                       "S_C [m/s]", "S_D [m/s]", "U_U [m/s]"};
+    if (surface) header.insert(header.end(), {"A_F [" + area_unit + "]", "WRINKLING"});
+    logging::table(header, table);
     if (!selected.front().step_recorded) logging::line("  *: position in the files, which record no step.");
     logging::section("Speeds");
     item("Consumption", format("%.6g", s.S_c) + " m/s, the mean of " + count(s.S_c_samples, "snapshot") +
@@ -2384,6 +2903,14 @@ int flame(const cli::Args & args) {
     }
     item("Thermal thickness", format("%.6g", s.delta) + " m, from max |dT/dx| = " + format("%.6g", s.gradient) +
                                   " K/m: the means over the snapshots of S_C");
+    if (surface) {
+        logging::section("Flame surface", "the isotherm of X_F" + std::string(axisymmetric ? ", per radian" : ""));
+        item("Area A_F", format("%.6g ", s.A_f) + area_unit);
+        item("Projected A_P", format("%.6g ", s.A_p) + area_unit);
+        item("Wrinkling", format("%.4f", s.A_f / s.A_p));
+        item("S_C per area", format("%.6g m/s", s.S_c_surface) +
+                                 (reference ? format(", %+.3f%% from --reference-speed", error(s.S_c_surface)) : ""));
+    }
     item("Written", path);
     return 0;
 }

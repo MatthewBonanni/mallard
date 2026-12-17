@@ -26,6 +26,7 @@
 #include <toml.hpp>
 
 #include "build_info.h"
+#include "compression.h"
 #include "data_paths.h"
 #include "data_writer.h"
 #include "file_format.h"
@@ -214,6 +215,45 @@ TEST(FormatCompatTest, RestartFilesOfANewerFormatAreRejectedClearly) {
         EXPECT_NE(error.find("format version 99 is from a newer Mallard"), std::string::npos) << error;
         EXPECT_NE(error.find("reads restart files of versions 1 to 7"), std::string::npos) << error;
         fs::remove(file);
+    }
+}
+
+TEST(FormatCompatTest, RestartIncompatibilitiesNameEachReasonThisBuildCannotContinue) {
+    RestartHeader h;
+    h.version = static_cast<uint32_t>(file_format::RESTART.version);
+    h.real_size = sizeof(rtype);
+    h.names.assign(CONSERVATIVE_NAMES.begin(), CONSERVATIVE_NAMES.end());
+    h.names.emplace_back("Y_O2");
+    EXPECT_EQ(restart_incompatibilities(h, "gas.restart"), std::vector<std::string>{});
+    const auto expect_only = [](const RestartHeader & changed, const std::string & reason) {
+        const std::vector<std::string> why = restart_incompatibilities(changed, "gas.restart");
+        ASSERT_EQ(why.size(), 1u) << reason;
+        EXPECT_NE(why[0].find(reason), std::string::npos) << why[0];
+    };
+    // A newer format's header is read no further than its version
+    RestartHeader newer;
+    newer.version = h.version + 1;
+    expect_only(newer, "restart format version " + std::to_string(newer.version) + " is from a newer Mallard");
+    RestartHeader precision = h;
+    precision.real_size = sizeof(rtype) == 8 ? 4 : 8;
+    expect_only(precision, "different floating-point precision");
+    RestartHeader dimension = h;
+    if constexpr (N_DIM == 3) {
+        std::erase(dimension.names, "RHOU_Z");
+    } else {
+        dimension.names.emplace_back("RHOU_Z");
+    }
+    expect_only(dimension, "holds a " + std::to_string(5 - N_DIM) + "D run, but Mallard was built with Mallard_DIM = " +
+                               std::to_string(N_DIM));
+    RestartHeader energy = h;
+    std::erase(energy.names, "RHOE");
+    expect_only(energy, "has no variable RHOE");
+    RestartHeader compressed = h;
+    compressed.chunk_cells = 4096;
+    if (compression::have_zlib()) {
+        EXPECT_EQ(restart_incompatibilities(compressed, "gas.restart"), std::vector<std::string>{});
+    } else {
+        expect_only(compressed, "needs a build with zlib");
     }
 }
 

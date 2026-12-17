@@ -1719,10 +1719,12 @@ std::string Probes::clip_to_mesh(probe::Geometry & g, const Mesh & mesh, const s
 }
 
 void Probes::Samples::locate(const Mesh & mesh, const std::vector<probe::Point> & points, uint32_t n_variables,
-                             const std::vector<probe::Point> & point_normals) {
+                             const std::vector<probe::Point> & point_normals, const PointLocator * locator,
+                             std::vector<uint8_t> * in_cell) {
     n_global = points.size();
     std::vector<uint8_t> contained;
-    const std::vector<int32_t> cell_of = locate_points(mesh, points, &contained);
+    const std::vector<int32_t> cell_of = locator ? locator->locate(points, &contained) : locate_points(mesh, points, &contained);
+    if (in_cell) *in_cell = contained;
     ids.clear();
     located = true;
     std::vector<uint32_t> h_cells, h_inside;
@@ -3037,6 +3039,37 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
                                             own_reference ? key + ".reference" : "output.reference");
     }
 
+    // Points and curves that move: written to CSV at each write where they are then
+    const auto reject_motion = [&](const probe::Geometry & g) {
+        std::string what, at;
+        if (p.snapshot) {
+            what = "[[write_data]] snapshots";
+        } else if (p.average) {
+            what = "average = true";
+            at = "average";
+        } else if (p.format != Format::CSV) {
+            what = "format = \"" + find_value<std::string>(entry, "format") + "\"";
+            at = "format";
+        } else if (probe_c0) {
+            what = "continuity = \"" + continuity::C0 + "\"";
+            at = continuity::KEY;
+        } else if (entry.contains("spectra")) {
+            what = "spectra";
+            at = "spectra";
+        } else if (!g.curves.empty()) {
+            what = "n_points = \"cells\"";
+            at = "n_points";
+        } else {
+            return;
+        }
+        throw InputError(Diagnostic{.key = at.empty() ? key : key + "." + at,
+                                    .line = at.empty() ? line_of(entry) : line_of(entry, at),
+                                    .message = "moves (translate or rotate is an expression of t), and " + what +
+                                               " of points and curves that move are not supported so far",
+                                    .fix = at.empty() ? "Give translate and rotate as numbers"
+                                                      : "Remove " + at + ", or give translate and rotate as numbers",
+                                    .docs = "docs/guide/probes.md#moving-probes"});
+    };
     if (!mesh_in) {
         if (elements) {
         } else if (p.from_region) {
@@ -3051,6 +3084,7 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
             read_cut_plane(*where, gkey);
         } else {
             p.geometry = probe::make_geometry(*where, gkey);
+            if (p.geometry.placement) reject_motion(p.geometry);
         }
     } else {
         const Mesh & mesh = *mesh_in;
@@ -3199,7 +3233,19 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
             p.geometry = std::move(set.geometry);
             if (p.nodes.n_global == 0) throw InputError(gkey + ": the plane misses the mesh.");
             if (p.lagrange_degree > 0) lagrange_elements(p, mesh);
-        } else if (probe::Geometry g = probe::make_geometry(*where, gkey); !g.curves.empty()) {
+        } else if (probe::Geometry g = probe::make_geometry(*where, gkey); g.placement) {
+            reject_motion(g);
+            auto track = std::make_shared<Probe::Track>();
+            if (!point_locator) point_locator = std::make_shared<const PointLocator>(mesh);
+            track->mesh = &mesh;
+            track->locator = point_locator;
+            track->start = g;
+            track->n_evaluated = static_cast<uint32_t>(h_codes.size());
+            track->quadrature = !p.reductions.empty() && g.dim > 0;
+            p.geometry = std::move(g);
+            p.track = std::move(track);
+            p.track_to(0.0);
+        } else if (!g.curves.empty()) {
             // One sample per cell each curve crosses
             probe::CurveCells set = probe::curve_cells(mesh, g, mesh.n_global_cells > 0);
             const uint32_t n_evaluated = static_cast<uint32_t>(h_codes.size());
@@ -3351,7 +3397,7 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
         return;
     }
     p.reconstruction = reconstruction;
-    if (p.nodes.located) p.locations = p.nodes.locations(*mesh_in);
+    if (p.nodes.located && !p.track) p.locations = p.nodes.locations(*mesh_in);
     if (!p.measures.empty() && !p.internal) {
         run_log::write(json::Object().add("type", "probe").add("probe", p.name).raw("sampling", p.sampling_json()), true);
     }
@@ -3725,7 +3771,7 @@ bool Probes::can_stage(const size_t k, const Statistics & statistics) const {
     });
     const bool cut = !p.isosurface || (p.isosurface->levels && (p.isosurface->per_cell ||
                      region::cuts_on_device(*p.isosurface->mesh, *p.isosurface->region)));
-    return !p.snapshot && cut && device_columns &&
+    return !p.snapshot && !p.track && cut && device_columns &&
            (p.interval > 0 || p.time_interval > 0.0_r);
 }
 
@@ -4323,6 +4369,7 @@ void Probes::write_probe(Probe & p, const uint64_t step, const rtype t, const Pr
         } else {
             Kokkos::Timer timer;
             if (p.motion) slot < 0 ? p.move(double(t)) : p.moved(static_cast<uint64_t>(slot));
+            if (p.track) p.track_to(double(t));
             if (p.continuous && !p.continuous->zone) {
                 p.extract_continuous(*fields);
             } else if (p.isosurface) {
@@ -4330,6 +4377,14 @@ void Probes::write_probe(Probe & p, const uint64_t step, const rtype t, const Pr
             }
             if (p.solution) m_region_seconds += timer.seconds();
             if (!p.average && !reduced) p.sample(fields, sampled_nodes, sampled_quad, slot);
+            if (p.track && !sampled_nodes.empty()) {
+                const size_t n_cols = p.n_evaluated();
+                for (size_t i = 0; i < p.track->nodes_inside.size(); i++) {
+                    if (p.track->nodes_inside[i]) continue;
+                    std::fill_n(sampled_nodes.begin() + std::ptrdiff_t(i * n_cols), n_cols,
+                                std::numeric_limits<double>::quiet_NaN());
+                }
+            }
         }
         const std::vector<double> & nodes = p.average ? p.mean_nodes : sampled_nodes;
         const std::vector<double> & quad = p.average && !p.cell_means() ? p.mean_quadrature : sampled_quad;
@@ -5509,6 +5564,29 @@ void Probes::Probe::extract_continuous(const ProbeFields & fields) {
                              &cut.vertex_values);
 }
 
+void Probes::Probe::track_to(const double t) {
+    const Track & k = *track;
+    const probe::Transform M = geometry.placement->motion(t);
+    const auto move = [&](const std::vector<probe::Point> & from, std::vector<probe::Point> & to, const bool vector) {
+        to.resize(from.size());
+        for (size_t i = 0; i < from.size(); i++) {
+            probe::Vec3 x = {0.0, 0.0, 0.0};
+            for (size_t d = 0; d < N_DIM; d++) x[d] = from[i][d];
+            const probe::Vec3 y = vector ? M.vector(x) : M.point(x);
+            for (size_t d = 0; d < N_DIM; d++) to[i][d] = y[d];
+        }
+    };
+    move(k.start.nodes, geometry.nodes, false);
+    move(k.start.normals, geometry.normals, true);
+    move(k.start.quad_points, geometry.quad_points, false);
+    move(k.start.quad_normals, geometry.quad_normals, true);
+    nodes.locate(*k.mesh, geometry.nodes, k.n_evaluated, geometry.normals, k.locator.get(), &track->nodes_inside);
+    if (k.quadrature) {
+        quadrature.locate(*k.mesh, geometry.quad_points, k.n_evaluated, geometry.quad_normals, k.locator.get(),
+                          &track->quadrature_inside);
+    }
+}
+
 void Probes::Probe::extract(const double t) {
     const Isosurface & iso = *isosurface;
     region::Elements e = iso.levels ? iso.extraction->elements(iso.levels->update(t))
@@ -5741,9 +5819,16 @@ void Probes::Probe::reduce(const std::vector<double> & node_values, const std::v
     reduction_plan(terms, outputs);
     const size_t n_terms = terms.size();
     const bool moments = std::any_of(terms.begin(), terms.end(), [](const ProbeTerm & t) { return t.kind == ProbeTerm::MOMENT; });
+    // A track's samples outside the mesh are left out
+    const std::vector<uint8_t> * inside = track ? (points ? &track->nodes_inside : &track->quadrature_inside) : nullptr;
+    const auto outside = [&](const std::vector<uint8_t> * in, const size_t i) { return in && !(*in)[i]; };
     std::vector<double> & values = reduction_terms;
     values.resize(n_q * n_terms);
     for (size_t i = 0; i < n_q; i++) {
+        if (outside(inside, i)) {
+            std::fill_n(values.begin() + std::ptrdiff_t(i * n_terms), n_terms, 0.0);
+            continue;
+        }
         double x[3] = {0.0, 0.0, 0.0};
         // Moments: of boundary probes, which reduce their samples
         for (size_t d = 0; moments && d < N_DIM; d++) x[d] = geometry.nodes[i][d] - moment_center[d];
@@ -5759,11 +5844,12 @@ void Probes::Probe::reduce(const std::vector<double> & node_values, const std::v
     });
     for (size_t v = 0; extrema && v < variables.size(); v++) {
         for (size_t i = 0; i < n_q; i++) {
-            if ((motion || cell_means()) && !(weights[i] > 0.0)) continue;
+            if (((motion || cell_means()) && !(weights[i] > 0.0)) || outside(inside, i)) continue;
             lo[v] = std::min(lo[v], q[i * n_cols + v]);
             hi[v] = std::max(hi[v], q[i * n_cols + v]);
         }
         for (size_t i = 0; i < geometry.nodes.size(); i++) {
+            if (outside(track ? &track->nodes_inside : nullptr, i)) continue;
             lo[v] = std::min(lo[v], node_values[i * n_cols + v]);
             hi[v] = std::max(hi[v], node_values[i * n_cols + v]);
         }

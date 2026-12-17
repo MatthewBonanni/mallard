@@ -16,25 +16,29 @@
 
 namespace file_format {
 
-void check_version(const Format & format, const std::string & file, int64_t version) {
-    if (version >= format.oldest && version <= format.version) return;
+std::string version_problem(const Format & format, const std::string & file, int64_t version) {
+    if (version >= format.oldest && version <= format.version) return "";
     const std::string reads =
         "Mallard " + mallard_version() + " reads " + format.name + " files of " +
         (format.oldest == format.version
              ? "version " + std::to_string(format.version)
              : "versions " + std::to_string(format.oldest) + " to " + std::to_string(format.version));
+    const std::string prefix = file + ": " + format.name + " format version " + std::to_string(version);
     if (version > format.version) {
-        throw std::runtime_error(file + ": " + format.name + " format version " + std::to_string(version) +
-                                 " is from a newer Mallard; " + reads +
-                                 ". Read it with the release that wrote it, or a later one.");
+        return prefix + " is from a newer Mallard; " + reads +
+               ". Read it with the release that wrote it, or a later one.";
     }
     if (version >= 1) {
-        throw std::runtime_error(file + ": " + format.name + " format version " + std::to_string(version) +
-                                 " is no longer read; " + reads +
-                                 ". Restart from it with an earlier release and write a new file.");
+        return prefix + " is no longer read; " + reads +
+               ". Restart from it with an earlier release and write a new file.";
     }
-    throw std::runtime_error(file + ": " + format.name + " format version " + std::to_string(version) +
-                             " is not a valid version; " + reads + ". The file may be corrupt.");
+    return prefix + " is not a valid version; " + reads + ". The file may be corrupt.";
+}
+
+void check_version(const Format & format, const std::string & file, int64_t version) {
+    if (std::string problem = version_problem(format, file, version); !problem.empty()) {
+        throw std::runtime_error(problem);
+    }
 }
 
 } // namespace file_format

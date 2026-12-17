@@ -7,18 +7,19 @@ import re
 import shutil
 import subprocess
 
-from . import runner, spec
+from . import keys, runner, spec
 
 
 def _read(config, t):
-    config.script = t.get("script", None, str)
-    config.submit_args = t.get("submit_args", [], list)
-    config.container_root = t.get("container_root", None, str)
-    config.job_prefix = t.get("job_prefix", "mallard", str)
+    config.script = t.get("script")
+    config.submit_args = t.get("submit_args")
+    config.container_root = t.get("container_root")
+    config.job_prefix = t.get("job_prefix")
     if not all(isinstance(a, str) for a in config.submit_args):
         raise t.error("submit_args", "must be a list of strings")
     config.root = os.path.dirname(t.path)
-    config.poll = float(t.get("poll", 0.2 if config.launcher == "local" else 15.0, (int, float)))
+    poll = t.get("poll")
+    config.poll = float(poll if poll is not None else keys.BY_PATH["run.poll"].default_by[1][config.launcher])
     if config.poll <= 0:
         raise t.error("poll", "must be above zero")
     if config.launcher == "local":

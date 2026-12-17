@@ -37,11 +37,14 @@ inline constexpr Format PROBE_OUTPUT{"probe output", 1, 1};
 inline constexpr Format PARTICLE_OUTPUT{"particle output", 1, 1};
 
 /**
- * @brief Throws a std::runtime_error if this build cannot read `version` of
- *        `format`: a file from a newer Mallard, or a version this one no
- *        longer reads. The message names the file, its version, the versions
- *        this build reads and what to do.
+ * @brief Why this build cannot read `version` of `format`: a file from a newer
+ *        Mallard, or a version this one no longer reads. The message names the
+ *        file, its version, the versions this build reads and what to do;
+ *        empty if it reads the version.
  */
+std::string version_problem(const Format & format, const std::string & file, int64_t version);
+
+/** @brief Throws version_problem() as a std::runtime_error, if there is one. */
 void check_version(const Format & format, const std::string & file, int64_t version);
 
 } // namespace file_format

@@ -585,6 +585,7 @@ Tables and point clouds from CSV files, read by the expressions of
 | `interpolation` | (tables) `linear` (default) or `cubic` (4-point Lagrange per axis) |
 | `neighbors` | (points) Nearest points weighted by inverse distance squared, 1 to 16 (default 1: the nearest) |
 | `units` | Units of columns, e.g. `{x = "mm"}` (default: the file's metadata, else SI) |
+| `rotate` | Turn the vector and tensor columns, after `scale`: 2D an angle in degrees, counterclockwise; 3D `{axis = [x, y, z], angle = degrees}` or `{axes = [[...], [...], [...]]}`. A column named with one token `X`, `Y` or `Z` (`U_X`, `MEAN_U_Y`) is a vector component, with two (`COV_U_X_U_Y`) a tensor component; every component a turned value combines must be read. Default none |
 | `scale` | Rescale the data to these scales: `length`, `velocity`, `density`, `temperature`, e.g. `{length = 0.02, velocity = 15}`; each column by its dimension (velocities by the velocity ratio, Reynolds stresses by its square, pressures as `rho U^2`), so every column needs a unit (`"1"` if dimensionless). Default none |
 | `reference` | With `scale`: the scales of the data, e.g. `{length = 0.01, velocity = 30}` (default: the file's metadata) |
 | `outside` | (tables) Cells read beyond a coordinate column's range, checked at their vertices: `hold` (default), the column's end values; `error`, an input error saying how many. The run log shows each coordinate's range at the cells and the cells beyond |
@@ -778,6 +779,7 @@ variable at the faces and the faces outside a table. Guide:
 | `units` | Units of columns, e.g. `{y = "mm"}` (default: the file's metadata, else SI) |
 | `scale` | Rescale the data to these scales, as in [`[[initialize.data]]`](#initializedata) (default none) |
 | `reference` | With `scale`: the scales of the data (default: the file's metadata) |
+| `rotate` | Turn the vector and tensor columns into the inlet's frame, as in [`[[initialize.data]]`](#initializedata) (default none) |
 | `outside` | (tables) Faces beyond a coordinate column's range: `hold` (default), the column's end values; `error`, an input error saying how many |
 
 ### Characteristic boundaries (`nscbc`)
@@ -1125,6 +1127,7 @@ rate is `-dE/dt` and its viscous part `2 mu * ENSTROPHY / rho0`.
 | `interval` | Every this many steps, default 1 |
 | `file` | Output file, default `integrals.csv` |
 | `budget` | `true` adds the kinetic-energy budget (planar runs): `KE_RATE_CONVECTIVE`, `KE_RATE_VISCOUS` and `KE_RATE_SGS`, the rates of change of the resolved kinetic energy `sum V rho |u|^2 / 2` caused by the convective, molecular viscous and SGS fluxes of the current state (each `sum V (u . R_m - |u|^2 / 2 R_rho)` over that part `R` of the right-hand side), `PRESSURE_WORK`, the rate a scheme without numerical dissipation would give (the two-point pressure flux `mean(p) n` of the cell values on interior faces, so `sum over faces mean(p) (u_1 - u_0) . n A`, plus the boundary faces' own fluxes), and `EPS_NUMERICAL = PRESSURE_WORK - KE_RATE_CONVECTIVE`, the scheme's dissipation of kinetic energy on interior faces (the convective terms of the exact equations change the kinetic energy only by the pressure work and the boundary fluxes). `PRESSURE_WORK` is the discrete counterpart of `PRESSURE_DILATATION`; unlike the latter it does not carry the gradients' discretization error, which matters where `p div u` is large (flames: thermal expansion at atmospheric pressure, several orders above the dissipation). `-KE_RATE_VISCOUS` and `-KE_RATE_SGS` are the molecular and SGS dissipation. Costs one extra right-hand side per row and leaves the solution unchanged. Default `false` |
+| `entropy` | `true` adds the entropy and its numerical production (planar runs; not with a flamelet gas or `double_flux`): `ENTROPY`, the integral of `rho s` (single gas: `s = c_v ln(p rho^-gamma)`; gas mixtures: the thermally perfect mixture's, `sum_k Y_k (s0_k(T) - R_k ln(rho_k T))`, up to constants of each species), and `ENTROPY_PRODUCTION`, the rate at which the convective fluxes of interior faces produce it, `-sum over faces ([v] . F - [p u / T] . n) A` with the entropy variables `v = d(-rho s)/dU` of the two cells: zero for the entropy-conservative fluxes (`two_point = "ranocha"`, `"gouasmi"`, with the sensor off), positive where the scheme dissipates, negative where it is antidissipative. The rest of the convective rate of `ENTROPY` is the entropy crossing the boundaries. Shares the evaluation of `budget`: one extra right-hand side per row, solution unchanged. Default `false`. [Theory](theory/fluxes.md#entropy-budget) |
 
 ## `[statistics]`
 
@@ -1236,7 +1239,7 @@ ranks. A probe that is not due costs nothing.
 | `moment_center` | Point about which `moment` takes the moments, default the origin |
 | `reductions_file` | Default `probe_<name>_reductions.csv` |
 | `copies` | `"combined"` (default): a region with `repeat` is one region; `"each"`: one probe per copy, `<name>_copy<k>`, each writing its reductions to `reductions_file` with `_copy<k>` before the extension ([Arrays of copies](guide/geometry.md#arrays-of-copies)) |
-| `scale`, `rotate`, `pivot`, `translate` | Transform of the geometry, as for [regions](#regions): scaled (a factor, or one per axis), then rotated (2D: `rotate = <degrees>`; 3D: `rotate = {axis = [x, y, z], angle = <degrees>}` or `{axes = [[...], [...], [...]]}`), both about `pivot` (default the origin), then translated |
+| `scale`, `rotate`, `pivot`, `translate` | Transform of the geometry, as for [regions](#regions): scaled (a factor, or one per axis), then rotated (2D: `rotate = <degrees>`; 3D: `rotate = {axis = [x, y, z], angle = <degrees>}` or `{axes = [[...], [...], [...]]}`), both about `pivot` (default the origin), then translated. The `translate` components and the `rotate` angle of points and curves may be expressions of `t`: the probe [moves](guide/probes.md#moving-probes) |
 
 Types (`[x, y(, z)]` points):
 
@@ -1667,7 +1670,7 @@ when it enters ([Settings that vary](guide/particles.md#injectors)).
 | `start`, `end` | Times it injects between, default 0 and for ever (`count` and `mass`: `start` only) |
 | `velocity` | Velocity of the particles (`"solid"`; components are *expressions*), default the gas velocity where each enters |
 | `speed` | Their speed (`"solid"`; *expression*), along `direction`, default the gas velocity where each enters |
-| `direction` | Direction of their velocity with `speed` (components are *expressions*), default the inward normal on boundary zones (required elsewhere) |
+| `direction` | Direction of their velocity with `speed` (components are *expressions*), default the inward normal on boundary zones: the face's, or on [curved boundaries](#curved-boundaries-meshcurved) the curve's or surface's where each particle enters, on it (required elsewhere) |
 | `cone_angle` | Half angle in degrees, in [0, 90], of the cone about the direction the velocities fill (uniformly in angle in 2D, in solid angle in 3D; *expression*), default 0 |
 | `weighting` | How the faces of boundary zones share the parcels: `"area"` (uniformly over the faces), or `"mass_flux"` (in proportion to the gas's inflow `rho u . n` times the area of each, recomputed every step; none where the gas leaves, by area where none enters), default `"area"` |
 | `diameter` | A diameter (*expression*), or a size distribution `{distribution, basis, ...}` (`"solid"`), default `[particles] diameter` |
