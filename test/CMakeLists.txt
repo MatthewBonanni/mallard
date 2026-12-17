@@ -98,6 +98,8 @@ set(MALLARD_TEST_SOURCES
     particle_sort_test.cpp
     particles_breakup_test.cpp
     particles_coupling_test.cpp
+    particles_dense_test.cpp
+    particles_volume_filter_test.cpp
     particles_dispersion_test.cpp
     particles_evaporation_test.cpp
     particles_injection_test.cpp

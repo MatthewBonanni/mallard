@@ -371,6 +371,96 @@ turbulence and the drag crisis. The code evaluates $C_D Re_p / 24$ directly
 Knudsen number grows as $M / Re_p$, so at low $Re_p$ rarefaction lowers the
 drag below Stokes', and above Mach 1 the shock raises it.*
 
+#### Drag among neighbors
+
+The laws above are those of an isolated sphere. In a suspension at the
+particle volume fraction $\phi$ the neighbors confine the gas around each
+sphere, and the drag at the same slip grows severalfold: about 3 to 5 times
+at $\phi = 0.2$ and moderate $Re_p$. Three laws give it from $\phi$, the
+deposited `PARTICLE_VOLUME_FRACTION` of the particle's cell, of the stage
+([Deposition](#deposition)); a deposit above random close packing (nothing
+keeps particles apart) is read as $\phi = 0.64$. Each is written as $f$ in
+eq. $\eqref{eq:drag}$, the drag over Stokes drag at the slip $\mathbf{u} -
+\mathbf{v}$ between the gas's own (intrinsic) velocity and the particle's,
+with $Re_p$ at that slip; the correlations are published on other bases,
+converted below. Each is the drag alone: the force of the mean pressure
+gradient on the sphere's volume is the `"pressure_gradient"` force, which
+dense suspensions should include (`volume_filtered` implies it).
+
+- **`tenneti`**: the correlation of
+    [Tenneti, Garg & Subramaniam 2011](../references.md#tenneti-garg-subramaniam-2011),
+    Eq. 43, fitted to particle-resolved simulations of random fixed arrays,
+
+    $$
+    \begin{equation}
+    F = \frac{F_{isol}(Re_m)}{(1 - \phi)^3} + \frac{5.81\,\phi}{(1 - \phi)^3} + \frac{0.48\,\phi^{1/3}}{(1 - \phi)^4}
+    + \phi^3 Re_m\left(0.95 + \frac{0.61\,\phi^3}{(1 - \phi)^2}\right),
+    \qquad Re_m = (1 - \phi)\,Re_p,
+    \label{eq:tenneti}
+    \end{equation}
+    $$
+
+    with $F_{isol}$ Schiller-Naumann's eq. $\eqref{eq:schiller-naumann}$. $F$
+    is the mean force on a sphere, the mean pressure gradient's included,
+    over Stokes drag at the superficial slip $(1 - \phi)\lvert\mathbf{u} -
+    \mathbf{v}\rvert$ (their Eqs. 33 and 35). In steady flow the mean
+    pressure gradient balances the drag of the spheres over the gas's
+    fraction of the volume, $-\nabla p = n F_D / (1 - \phi)$, so its force on
+    the sphere's volume is $\phi / (1 - \phi)$ of the drag and the drag is
+    $(1 - \phi)$ of the total: $f = (1 - \phi)^2 F$. It is
+    Schiller-Naumann's at $\phi = 0$. Fitted for $0.1 \le \phi \le 0.5$ and
+    $0.01 \le Re_m \le 300$, with an average deviation of 2.5%.
+
+- **`gidaspow`**: [Gidaspow 1994](../references.md#gidaspow-1994)'s
+    combination of [Ergun 1952](../references.md#ergun-1952) in dense beds
+    and [Wen & Yu 1966](../references.md#wen-yu-1966) above a gas fraction of
+    0.8. Its interphase exchange coefficient $\beta$ multiplies the slip of
+    the particles' volume fraction $\phi$, so $f = \beta d^2 / (18 \mu \phi)$:
+
+    $$
+    \begin{equation}
+    f = \begin{cases}
+    \dfrac{150}{18}\,\dfrac{\phi}{1 - \phi} + \dfrac{1.75}{18}\,Re_p, & 1 - \phi < 0.8, \\[1ex]
+    f_{SN}\big((1 - \phi) Re_p\big)\,(1 - \phi)^{-2.65}, & 1 - \phi \ge 0.8,
+    \end{cases}
+    \label{eq:gidaspow}
+    \end{equation}
+    $$
+
+    $f_{SN}$ eq. $\eqref{eq:schiller-naumann}$. Ergun's branch gives
+    Ergun's pressure drop through a fixed bed exactly; Wen and Yu's is
+    Schiller-Naumann's at $\phi = 0$. The two branches do not meet at
+    $1 - \phi = 0.8$, as published: the drag jumps there.
+
+- **`khalloufi_capecelatro`**: the compressible law of
+    [Khalloufi & Capecelatro 2023](../references.md#khalloufi-capecelatro-2023),
+    fitted to particle-resolved simulations of compressible flow through
+    random arrays from $M = 0.1$ to 1.2 and $\phi = 0.02$ to 0.4 at
+    $Re_m = 300$: Singh et al.'s drag times the factor
+    $(1 + 2\phi) / (1 - \phi)^2$ of
+    [Sangani, Zhang & Prosperetti 1991](../references.md#sangani-zhang-prosperetti-1991),
+    on the drag over Stokes drag at the superficial slip, at the effective
+    Mach number at which neighbors bring the critical Mach number down,
+
+    $$
+    \begin{equation}
+    f = \frac{1 + 2\phi}{1 - \phi}\,f_{S}(Re_p, M^*, Kn, T_p / T), \qquad
+    M^* = M\left(1 + 0.33\left(1 - e^{-34\phi}\right)\right),
+    \label{eq:khalloufi-capecelatro}
+    \end{equation}
+    $$
+
+    $f_S$ Singh et al.'s eq. $\eqref{eq:singh}$ ($C_D Re_p / 24$). They used
+    its continuum part; here the rarefaction terms are kept, at the gas's
+    own $Kn$, so that $\phi = 0$ is `"singh"` exactly. At $\phi = 0.4$,
+    $M = 0.1$ and $Re_m = 300$ it gives 57.7 times the superficial Stokes
+    drag against about 60 in their simulations. It is the law for
+    shock-driven dense suspensions.
+
+All three meet their isolated-sphere law at $\phi = 0$ bit for bit, so a
+particle that leaves the suspension has the dilute drag.
+
+
 ### Gravity, buoyancy and the pressure-gradient force
 
 Gravity acts on the particle's mass, $\rho_p\,\mathbf{g}$ per volume. The gas
@@ -614,6 +704,26 @@ a sphere in laminar flow, measured on evaporating drops for $Re_p$ up to
 about 200. The ratio of the thermal to the momentum relaxation time is, for
 Stokes drag without added mass, $\tau_T / \tau = 3\,(c_p / c_{p,g})\,Pr / Nu$.
 
+Among neighbors (`nusselt = "gunn"`) the Nusselt number is that of
+[Gunn 1978](../references.md#gunn-1978) for fixed and fluidized beds, at the
+gas fraction $\epsilon = 1 - \phi$ deposited around the particle (as for the
+drag, [Drag among neighbors](#drag-among-neighbors)),
+
+$$
+\begin{equation}
+Nu = \left(7 - 10\epsilon + 5\epsilon^2\right)\left(1 + 0.7\,Re_m^{0.2}\,Pr^{1/3}\right)
++ \left(1.33 - 2.4\epsilon + 1.2\epsilon^2\right)Re_m^{0.7}\,Pr^{1/3},
+\qquad Re_m = \epsilon\,Re_p,
+\label{eq:gunn}
+\end{equation}
+$$
+
+for $0.35 \le \epsilon \le 1$ and $Re_m \le 10^5$, $Re_m$ at the superficial
+slip. At rest it gives $7 - 10\epsilon + 5\epsilon^2$, 2 for a single sphere
+and 2.8 at $\phi = 0.4$; at $\phi = 0$ it is Gunn's own single sphere,
+$2 + 1.4\,Re_p^{0.2} Pr^{1/3} + 0.13\,Re_p^{0.7} Pr^{1/3}$, which is not
+Ranz and Marshall's: from $Re_p = 10$ to 100 it is 24% to 10% above it.
+
 The temperature is a state of the particle only: it enters the drag through
 $T_p / T$ of Singh et al.'s law, and the gas temperature at the particle drives
 it, but the particle's heat returns to the gas only with two-way coupling
@@ -794,7 +904,9 @@ $\mathbf{S} = [0, \mathbf{S}_{\rho\mathbf{u}}, S_{\rho E}]$ in momentum and
 total energy, with no mass source. This regime of two-way coupling spans
 particle volume fractions from about $10^{-6}$ to $10^{-3}$
 ([Elghobashi 1994](../references.md#elghobashi-1994)); above it collisions
-matter (four-way coupling), which Mallard does not model.
+matter (four-way coupling), which Mallard does not model, and so does the
+volume the particles take from the gas, which `volume_filtered` adds
+([Volume-filtered gas](#volume-filtered-gas)).
 
 ### Source terms
 
@@ -960,7 +1072,7 @@ volume (right).*
 ### Dispersed-phase fields
 
 At output the same deposition gives the fields of the dispersed phase: the
-volume fraction $\alpha = \sum_p w V_p / V$, the number density
+volume fraction $\phi = \sum_p w V_p / V$, the number density
 $n = \sum_p w / V$, the particles' mean velocity
 $\mathbf{U}_p = \sum_p w\,m_p\mathbf{v}_p / (\rho_p \sum_p w V_p)$
 (mass weighted), and with two-way coupling the sources of
@@ -968,6 +1080,75 @@ eq. $\eqref{eq:coupling-sources}$ at the written state, from the explicit
 rates of the particles there (`Particles::fields`). `mallard check` warns
 where a particle is larger than a tenth of its cell or the volume fraction
 exceeds 1%, where the point-particle and dilute assumptions fail.
+
+### Volume-filtered gas
+
+With `volume_filtered = true` the gas fills the fraction
+$\alpha = 1 - \phi$ of each cell that the particles leave it, $\phi$ the
+particle volume fraction deposited at the stage's positions as the sources
+are ([Dispersed-phase fields](#dispersed-phase-fields)). Filtering the gas
+equations over a volume holding many particles
+([Shallcross, Fox & Capecelatro 2020](../references.md#shallcross-fox-capecelatro-2020);
+[Capecelatro & Desjardins 2013](../references.md#capecelatro-desjardins-2013))
+gives, for the gas state $\mathbf{U} = [\rho, \rho\mathbf{u}, \rho E]$ and its
+fluxes $\mathbf{F}$ (convective and viscous),
+
+$$
+\begin{equation}
+\frac{\partial (\alpha\mathbf{U})}{\partial t} + \nabla\cdot(\alpha\mathbf{F})
+= \begin{bmatrix} 0 \\ p\nabla\alpha \\ -p\,\partial\alpha/\partial t \end{bmatrix} + \mathbf{S},
+\label{eq:volume-filtered}
+\end{equation}
+$$
+
+with $p\nabla\alpha$ the force of the gas on the particles' surfaces, which
+with $-\nabla\cdot(\alpha p\mathbf{I})$ makes $-\alpha\nabla p$, and
+$-p\,\partial\alpha/\partial t$ its work as the particles displace the gas.
+The particles feel the force $-V_p\nabla p$ of the same pressure, the
+pressure-gradient force of eq. $\eqref{eq:solid}$, which `volume_filtered`
+turns on; its reaction is in eq. $\eqref{eq:volume-filtered}$ already, so the
+sources $\mathbf{S}$ of eq. $\eqref{eq:coupling-sources}$ leave it out. The
+gas and particles together then feel $-\nabla p$, and with
+$\partial\alpha/\partial t = \nabla\cdot(\phi\mathbf{v})$ their total energy
+changes by $-\nabla\cdot(p\,(\alpha\mathbf{u} + \phi\mathbf{v}))$: both are
+conserved. Without particles, $\alpha = 1$ and these are the
+[governing equations](governing_equations.md). For a layer of particles at
+rest, eq. $\eqref{eq:volume-filtered}$ is the quasi-1D flow through a duct of
+area $\alpha$, the model of shock-curtain interaction of
+[Ling et al. 2012](../references.md#ling-2012).
+
+**Discretization** (`src/particles/volume_filter.h`). The state stays the
+gas's own $\mathbf{U}$, so the reconstruction, the Riemann solvers and the
+boundary conditions are those of the gas without particles. Each face's flux
+is multiplied by its gas fraction $\alpha_f$, the mean of its two cells' (its
+cell's on a boundary), and the momentum source of a cell $c$ is
+
+$$
+p_c\sum_{f} \alpha_f\,\mathbf{n}_f A_f,
+$$
+
+the gas fractions of its faces times their outward area vectors, those the
+fluxes use. A uniform pressure's fluxes $\alpha_f p\,\mathbf{n}_f A_f$ cancel it
+exactly, so a gas at rest stays at rest to round-off in any particle field:
+the scheme is well balanced, where a gradient of $\alpha$ of its own would
+leave a force of the order of its truncation error. The cell's rates of
+$\alpha\mathbf{U}$ over $\alpha_c$, less
+$(\mathbf{U} + p\,\mathbf{e}_E)\,\dot\alpha/\alpha_c$, are those of
+$\mathbf{U}$; the coupling sources are per cell volume, so they too are
+divided by $\alpha_c$, while gravity and the other volume sources act on the
+gas itself and are not. The rate $\dot\alpha$ is the deposit's own rate of
+change as the particles move at their stage velocities
+$\mathrm{d}\mathbf{x}_p/\mathrm{d}t$ (the particles' first and second
+moments about their cells move, their volumes do not), so
+$\sum_c \alpha_c\rho_c V_c$ is kept, to the time integrator's accuracy,
+while particles stay in their cells. When one changes cell at a step's end,
+its deposit, now from another cell's moments, changes by the deposit's
+truncation error; as particles are injected or leave, $\alpha$ jumps too. At
+each step's end the gas state of every cell is therefore multiplied by the
+gas fraction before these changes over that after them, which keeps
+$\alpha\mathbf{U}$: the gas is compressed where particles appear and expands
+where they leave. A `deposition_width` is needed, as the gas fraction must be
+smooth on the mesh.
 
 ## Evaporating droplets
 

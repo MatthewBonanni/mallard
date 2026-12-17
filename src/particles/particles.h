@@ -335,7 +335,8 @@ class Particles {
          * @brief Add to the gas rates rhs (per volume, owned cells) what the particles gave the gas at the stage
          *        velocity() last evaluated: per particle the opposite of its momentum and energy change less
          *        gravity's, times the particles per parcel, summed into the particles' cells and spread over
-         *        the deposition width (particles::Deposition); droplets also their mass, as vapor.
+         *        the deposition width (particles::Deposition); droplets also their mass, as vapor. Volume
+         *        filtered, over the gas fraction, which holds the gas that receives them.
          * @param x_stage The stage positions velocity() evaluated.
          * @param exchange Fills the halo cells of a State from their owners.
          */
@@ -343,6 +344,53 @@ class Particles {
 
         /** @brief What couple() last added, per owned cell, times the cell's measure. */
         const State & coupling_sources() const { return deposition.result(); }
+
+        /**
+         * @brief Whether the gas equations are volume filtered (volume_filtered): the gas takes the fraction alpha
+         *        = 1 - phi of each cell that the particles leave it (volume_filter.h).
+         */
+        bool volume_filtered() const { return filtered_gas; }
+
+        /** @brief Whether the drag or the heat transfer is for dense suspensions (particles::Solid::dense()). */
+        bool dense() const { return is_solid && !is_droplet && solid.dense(); }
+
+        /**
+         * @brief Whether the particles read the gas fraction that deposit_gas_fraction() deposits at each stage:
+         *        volume filtered or dense().
+         */
+        bool reads_gas_fraction() const { return filtered_gas || dense(); }
+
+        /**
+         * @brief The gas fraction alpha = 1 - phi of the particles at the stage positions x_stage, deposited as
+         *        couple() deposits, into gas_fraction() (halo included).
+         */
+        void deposit_gas_fraction(const ParticleView & x_stage, const std::function<void(const State &)> & exchange);
+
+        /**
+         * @brief Before the particles change cells at a step's end (relocate(), migrate(), inject()): the gas
+         *        fraction of their positions and cells, which keep_gas() keeps the gas's content of.
+         */
+        void hold_gas_fraction(const ParticleView & x, const std::function<void(const State &)> & exchange);
+
+        /**
+         * @brief After they change cells: the gas fraction of the new cells, whose deposit differs from the held
+         *        one by its truncation error (and by the particles injected or lost), and the gas state of each
+         *        owned cell times the held fraction over it, so that alpha U is unchanged.
+         */
+        void keep_gas(const State & state, const std::function<void(const State &)> & exchange);
+
+        /** @brief (cell, 0): the gas fraction of the last deposit_gas_fraction(), halo included. */
+        const StateView & gas_fraction() const { return gas_fractions.flow; }
+
+        /**
+         * @brief Add to the gas rates rhs (per volume, owned cells) the change of the gas fraction as the particles
+         *        move at the stage rates dxdt: -(U + p e_E) (d alpha / dt) / alpha, which with the fluxes keeps
+         *        alpha U conserved, and in the energy the work -p d alpha / dt of the gas on them.
+         * @param W The stage's cell states [rho, u, p].
+         */
+        void add_gas_fraction_rate(const State & solution, const ParticleView & dxdt, const State & rhs,
+                                   Kokkos::View<rtype *[N_CONSERVATIVE]> W,
+                                   const std::function<void(const State &)> & exchange);
 
         /**
          * @brief The dispersed-phase cell fields a run with this input has, in the columns of fields():
@@ -717,6 +765,7 @@ class Particles {
         bool start_v_at_gas = false;
         bool start_T_at_gas = false;
         bool coupled = false;
+        bool filtered_gas = false;
         bool is_droplet = false;
         rtype weight = 1.0_r;  // particles per parcel
         particles::Solid solid;
@@ -737,6 +786,9 @@ class Particles {
         /** @brief Put the child parcels breakup marked in shedding into free slots (capturable). */
         void shed_children();
         particles::Deposition deposition;
+        particles::Deposition volume_deposit;  // reads_gas_fraction(): the particles' volume
+        State gas_fractions;           // reads_gas_fraction(): (cell, 0) the gas fraction alpha
+        Kokkos::View<rtype *> held_fractions;  // volume_filtered: (owned cell) of hold_gas_fraction()
         particles::Quantities quantities;
         particles::ParticleProbes probes;
         particles::Injectors injectors;

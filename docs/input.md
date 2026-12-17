@@ -1581,12 +1581,13 @@ it); a file without particles seeds them from these keys.
 | `type` | `"tracer"`: massless particles moving with the gas velocity of the reconstruction polynomial at their position; `"solid"`: spheres that drag, gravity and the other `forces` accelerate ([Solid particles](guide/particles.md#solid-particles)), for a viscous single gas. Required |
 | `diameter` | Sphere diameter (`"solid"`): of the seeded particles, and of injected ones by default; initial diameter (`"droplet"`). Required for droplets, and for solid particles with seeds or with an injector that gives none |
 | `density` | Material density (`"solid"`; a droplet's is the liquid's). Required for solid particles |
-| `drag` | `"stokes"`, `"schiller_naumann"` or `"singh"` (`"solid"`; [drag laws](guide/particles.md#drag-laws)), default `"schiller_naumann"` |
+| `drag` | `"stokes"`, `"schiller_naumann"` or `"singh"`, or among neighbors at the deposited `PARTICLE_VOLUME_FRACTION` `"tenneti"`, `"gidaspow"` or `"khalloufi_capecelatro"` (not for droplets) (`"solid"`; [drag laws](guide/particles.md#drag-laws)), default `"schiller_naumann"` |
 | `gravity` | Gravity on the particles (`"solid"`), default `[source] gravity`, else none |
 | `forces` | Forces besides drag and gravity (`"solid"`): any of `"pressure_gradient"` (in place of the buoyancy), `"added_mass"`, `"saffman_lift"`, `"basset_history"` ([the history force](guide/particles.md#solid-particles); not for droplets yet), `"thermophoresis"`, default none. All but `"basset_history"` are cheap; `mallard list keys particles` rates each |
 | `conductivity` | Thermal conductivity of the particle material (`"solid"` with `"thermophoresis"` in `forces`). Required there |
 | `velocity` | Velocity of every seeded particle (`"solid"`, `"droplet"`), default the gas velocity at its seed |
 | `specific_heat` | Specific heat of the particle material (`"solid"`): the particles exchange heat with the gas (Ranz-Marshall), default none (no heat transfer) |
+| `nusselt` | With `specific_heat`: `"ranz_marshall"` (an isolated sphere) or `"gunn"` (Gunn 1978, among neighbors at the deposited `PARTICLE_VOLUME_FRACTION`; [details](guide/particles.md#drag-and-heat-transfer-among-neighbors)), default `"ranz_marshall"` |
 | `temperature` | Temperature of every seeded particle (`"solid"` with `specific_heat`, default the gas temperature at its seed; `"droplet"`, below the liquid's `critical_temperature`, required) |
 | `evaporation` | Evaporation model of droplets: `"abramzon_sirignano"` or `"d2_law"`, default `"abramzon_sirignano"` |
 | `flash_boiling` | Flash boiling of superheated droplets ([guide](guide/particles.md#flash-boiling)): `"adachi"` (Adachi et al.'s internal boiling above the boiling temperature at the gas pressure) or `"none"`, default `"adachi"` |
@@ -1594,6 +1595,7 @@ it); a file without particles seeds them from these keys.
 | `coupling` | `"one-way"` (the particles feel the gas) or `"two-way"` (the gas feels the mass, momentum and energy they exchange, `"solid"` and `"droplet"`) ([Two-way coupling](guide/particles.md#two-way-coupling)), default `"one-way"` |
 | `weight` | Particles per parcel (`"solid"`, `"droplet"`; per meter of depth in 2D), default 1 |
 | `deposition_width` | Standard deviation of the Gaussian that the coupling sources and dispersed-phase fields spread over (`"solid"`, `"droplet"`), default 0 (each particle's own cell) |
+| `volume_filtered` | `true`: the gas fills only the volume the particles leave it, with the force `p grad(alpha)` of the gas fraction `alpha = 1 - PARTICLE_VOLUME_FRACTION` and its work ([Dense suspensions](guide/particles.md#dense-suspensions)); implies the `"pressure_gradient"` force. Needs `coupling = "two-way"`, `"solid"` particles and a positive `deposition_width`. Default `false` |
 | `points` | Seed points, `[[x, y], ...]` (`[[x, y, z], ...]` in 3D), default none |
 | `capacity` | Particles each rank can hold, default the number seeded (or restored from the restart file) plus those the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`), times `1 + 1 / shed_fraction` with KH-RT breakup (its child parcels) |
 | `seed` | Seed of the injectors' and the subgrid dispersion's random numbers, default 0 |

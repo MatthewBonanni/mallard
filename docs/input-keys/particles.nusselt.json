@@ -1,0 +1,17 @@
+{
+ "default": "\"ranz_marshall\"",
+ "description": "With `specific_heat`: `\"ranz_marshall\"` (an isolated sphere) or `\"gunn\"` (Gunn 1978, among neighbors at the deposited `PARTICLE_VOLUME_FRACTION`; [details](docs/guide/particles.md#drag-and-heat-transfer-among-neighbors)), default `\"ranz_marshall\"`",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#particles",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/dense_particles.toml"
+ ],
+ "type": "string",
+ "values": [
+  "gunn",
+  "ranz_marshall"
+ ]
+}

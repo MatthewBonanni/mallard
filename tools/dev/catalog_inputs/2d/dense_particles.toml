@@ -1,0 +1,48 @@
+# For the key catalog only (tools/dev/input_catalog.py): volume-filtered solid particles with the drag and
+# heat transfer of dense suspensions.
+
+[run]
+n_steps = 1
+
+[mesh]
+type = "cartesian"
+Nx = 8
+Ny = 8
+Lx = 1.0
+Ly = 1.0
+
+[initialize]
+p = 1.0
+T = 1.0
+u = [0.0, 0.0]
+
+[[periodic]]
+zones = ["left", "right"]
+
+[[periodic]]
+zones = ["bottom", "top"]
+
+[numerics]
+preset = "first_order"
+
+[physics]
+type = "navier_stokes"
+units = "nondimensional"
+mu = 0.01
+gamma = 1.4
+p_ref = 1.0
+T_ref = 1.0
+rho_ref = 1.0
+
+[particles]
+type = "solid"
+diameter = 0.01
+density = 1000.0
+coupling = "two-way"
+volume_filtered = true
+drag = "tenneti"
+specific_heat = 800.0
+nusselt = "gunn"
+deposition_width = 0.2
+weight = 100.0
+points = [[0.5, 0.5]]

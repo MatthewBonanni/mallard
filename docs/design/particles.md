@@ -590,6 +590,85 @@ registry work of #502.
 size and volume fractions above 1% at the initial state; the run-health checks
 during the run are left for later.
 
+## Volume-filtered gas (#1460)
+
+`volume_filtered = true` takes the particles' volume from the gas: the gas
+equations become those of `alpha U` with fluxes `alpha F`, a momentum source
+`p grad(alpha)` and the energy source `-p d(alpha)/dt` (Shallcross, Fox &
+Capecelatro 2020), `alpha = 1 - phi` from the particles' volumes deposited at
+each stage's positions (`volume_filter.h`, `Particles::deposit_gas_fraction`).
+
+**The gas's own state.** The solver keeps the intrinsic U, not alpha U, and
+turns the rates of alpha U into those of U: d U/dt = (R - (U + p e_E)
+d(alpha)/dt) / alpha. Every reader of the conservatives (output, boundary
+conditions, initialization, restarts, probes, health) then sees the gas, and
+the reconstruction and Riemann solvers are untouched: alpha enters only as a
+factor on the face fluxes after they are computed, and in the cell rates.
+Storing alpha U would make every one of those readers divide by an alpha that
+changes with the particles. The cost is that sum alpha rho V is kept to the
+integrator's accuracy, not to round-off (the ledger leaves the gas unchecked).
+
+**Well balanced.** The source is `p_c sum_f alpha_f n_f A_f`, the faces' gas
+fractions times the area vectors the fluxes use, with `alpha_f` the mean of
+the face's cells. A uniform pressure's fluxes `alpha_f p n_f A_f` cancel it
+to round-off, so a gas at rest stays at rest in any particle field; a
+reconstructed gradient of alpha would leave a force of the order of its
+truncation error. On a boundary `alpha_f` is the cell's: its pressure flux and
+the source cancel there too.
+
+**The rate of alpha** is the deposit's own: `Deposition::deposit` with the
+stage's position rates differentiates the cell sums and their moments (the
+volumes are constant, the first moment changes by `V_p v`, the second by
+`V_p (v_a d_b + d_a v_b)`), and the moment corrections and spreading are
+linear, so the result is d(alpha)/dt of the deposit exactly while particles
+stay in their cells. It needs the stage rates, so it is added after
+`Particles::velocity`, with the coupling sources.
+
+**Changing cells.** A particle's deposit from its new cell's moments differs
+from that from its old cell's by the deposit's truncation error, so alpha
+jumps when particles relocate, and when they are injected or leave. Without a
+correction the gas mass moved by 2e-4 of itself in 40 steps of the moving
+particles test (12 cells per side, width 1.4 cells). `hold_gas_fraction`
+before the step's relocation and `keep_gas` after its injection deposit
+alpha before and after, and scale U by their ratio: alpha U is unchanged
+(6e-7). Two more deposits per step, capturable. With `deposition_width = 0`
+the deposit has no moments, its rate is zero and alpha is not smooth on the
+mesh, which the option refuses.
+
+**Pressure-gradient force.** The particles need `-V_p grad p` for the pair to
+conserve momentum (the gas feels `-alpha grad p`), so the option turns it on,
+and `Solid::exchange` leaves its reaction and work out of the coupling
+sources: the gas exerts that force through alpha.
+
+**Not yet.** Collisions (#1463), droplets (their volume changes as they
+evaporate), mixtures (solid particles need a single gas) and axisymmetric
+runs (two-way coupling is refused there).
+
+## Drag and heat transfer among neighbors (#1461)
+
+`drag = "tenneti"`, `"gidaspow"`, `"khalloufi_capecelatro"` and `nusselt =
+"gunn"` read the particles' volume fraction around each one. Choices:
+
+- **Which phi.** The gas fraction deposit of the volume-filtered gas,
+  `Particles::deposit_gas_fraction`, read at the particle's cell: one
+  deposit, already exchanged across ranks and graph-capturable, shared with
+  `volume_filtered` when both are on (`Particles::reads_gas_fraction`). The
+  laws do not need the filtered gas, so either works without the other.
+- **Per particle, as the diameter.** `Solid::solid_fraction` is set on the
+  kernel's copy of the `Solid`, as `diameter` is, so `response()` and
+  `motion()` keep their signatures and the off path is untouched.
+- **One basis.** Each correlation is converted to `f`, the drag over Stokes
+  drag at the intrinsic slip, without the mean pressure gradient's force
+  (the `"pressure_gradient"` force carries that): Tenneti et al.'s total
+  force on a superficial basis becomes `(1 - phi)^2 F`, Khalloufi and
+  Capecelatro's superficial factor `(1 + 2 phi) / (1 - phi)`, Gidaspow's
+  exchange coefficient `beta d^2 / (18 mu phi)`.
+- **Exact dilute limits.** Each reduces to its isolated law at phi = 0 bit for
+  bit, so a particle leaving the suspension does not see its drag jump.
+- **Capped phi.** Nothing keeps particles apart (#1463), and a cell can
+  deposit more than it holds; the laws read at most random close packing,
+  0.64, where they would otherwise grow without bound.
+
 ## Evaporating droplets (#760)
 
 `particles::Droplet` (`particle_evaporation.h`) is a solid particle

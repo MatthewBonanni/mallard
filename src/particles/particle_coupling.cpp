@@ -45,11 +45,13 @@ KOKKOS_INLINE_FUNCTION void pair(const uint32_t p, uint32_t & a, uint32_t & b) {
 
 /**
  * @brief Term k of slot s in cell c, for its offset d from c's center: its column k, then column j times d_i
- *        (k = n (1 + i) + j), then column j times d_a d_b (k = n (1 + N_DIM + p) + j, (a, b) = pair(p)).
+ *        (k = n (1 + i) + j), then column j times d_a d_b (k = n (1 + N_DIM + p) + j, (a, b) = pair(p)). With
+ *        velocities u, their rates of change instead: 0, column j times u_i, column j times (u_a d_b + d_a u_b).
  */
 struct Term {
     Kokkos::View<double **, Kokkos::LayoutRight> v;
     ParticleView positions;
+    ParticleView velocities;
     Kokkos::View<rtype *[N_DIM]> coords;
     uint32_t stride, n;
 
@@ -57,15 +59,24 @@ struct Term {
         return static_cast<double>(positions(size_t(stride) * s + i) - coords(c, i));
     }
 
+    KOKKOS_INLINE_FUNCTION double velocity(const uint32_t s, const uint32_t i) const {
+        return static_cast<double>(velocities(size_t(stride) * s + i));
+    }
+
     KOKKOS_INLINE_FUNCTION double operator()(const uint32_t s, const uint32_t c, const uint32_t k) const {
-        if (k < n) return v(s, k);
+        const bool rates = velocities.extent(0) > 0;
+        if (k < n) return rates ? 0.0 : v(s, k);
         const uint32_t i = (k - n) / n, j = (k - n) % n;
-        if (i < N_DIM) return v(s, j) * offset(s, c, i);
+        if (i < N_DIM) return v(s, j) * (rates ? velocity(s, i) : offset(s, c, i));
         uint32_t a, b;
         pair(i - N_DIM, a, b);
+        if (rates) return v(s, j) * (velocity(s, a) * offset(s, c, b) + offset(s, c, a) * velocity(s, b));
         return v(s, j) * offset(s, c, a) * offset(s, c, b);
     }
 };
+
+/** @brief The species columns of a State of n columns: those past the flow block. */
+uint32_t beyond_flow(const uint32_t n) { return n > N_CONSERVATIVE ? n - N_CONSERVATIVE : 0; }
 
 } // namespace
 
@@ -159,22 +170,22 @@ void Deposition::init(const Mesh & mesh, const Walker & walker, const std::vecto
     const rtype step = static_cast<rtype>(total / steps);
     gated::parallel_for("particle_spread_scale", wt.extent(0), KOKKOS_LAMBDA(const uint32_t k) { wt(k) *= step; });
     density = State("particle_spread_density", n_cells, n_species);
-    moments = State("particle_spread_moments", n_cells, N_DIM * n_columns - N_CONSERVATIVE);
-    second_moments = State("particle_spread_second_moments", n_cells, N_PAIRS * n_columns - N_CONSERVATIVE);
+    moments = State("particle_spread_moments", n_cells, beyond_flow(N_DIM * n_columns));
+    second_moments = State("particle_spread_second_moments", n_cells, beyond_flow(N_PAIRS * n_columns));
     faces_of_neighbor = faces;
     maps = mesh.periodic_maps();
 }
 
 void Deposition::deposit(const Kokkos::View<uint64_t *> & ids, const Kokkos::View<uint32_t *> & cells,
                          const ParticleView & positions, const uint32_t stride,
-                         const std::function<void(const State &)> & exchange) {
+                         const std::function<void(const State &)> & exchange, const ParticleView & velocities) {
     gated::fill(Kokkos::DefaultExecutionSpace(), count, 0u);
     const uint32_t n_slots = static_cast<uint32_t>(values.extent(0));
     const uint32_t n = n_columns, n_cells = static_cast<uint32_t>(count.extent(0)), n_terms = n_sums;
     const auto counts = count;
     const auto end = ends;
     const auto slots = order;
-    const Term term{values, positions, cell_coords, stride, n};
+    const Term term{values, positions, velocities, cell_coords, stride, n};
     // Each cell's slots, in any order: its sums are exact, so they do not depend on it
     gated::parallel_for("particle_deposit_count", n_slots, KOKKOS_LAMBDA(const uint32_t s) {
         if (ids(s) != EMPTY) Kokkos::atomic_inc(&counts(cells(s)));

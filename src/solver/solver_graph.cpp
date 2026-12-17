@@ -301,6 +301,9 @@ void Solver::record_step() {
     }
     // After a rejected step the positions are those of its start, where they stay
     if (particles) {
+        if (particles->volume_filtered()) {
+            particles->hold_gas_fraction(state().particles, [this](const State & exchanged) { halo.exchange(exchanged); });
+        }
         particles->remove_evaporated(state(), [this](const State & exchanged) { halo.exchange(exchanged); },
                                      controlled ? step_controller.accepted_device() : nullptr);
         particles->relocate();
@@ -427,6 +430,9 @@ void Solver::device_step_body() {
     // At the time the step reached: nothing after a rejected step
     if (particles) particles->inject(step_time_device(), state().flow, nccl_exchange);
     settle_injected_particles();
+    if (particles && particles->volume_filtered()) {
+        particles->keep_gas(state(), [this](const State & exchanged) { halo.exchange(exchanged); });
+    }
     if (particles && particles->get_sort_interval() > 0) {
         const Kokkos::View<uint32_t> due = particle_sort_due;
         const uint64_t every = particles->get_sort_interval();
