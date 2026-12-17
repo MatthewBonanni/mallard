@@ -989,7 +989,7 @@ std::string contact_input(const std::string & gas, const std::string & hybrid, c
                                  "[[boundaries]]\nname = \"front\"\ntype = \"symmetry\"\n"
                                : "") +
         "[numerics]\nriemann_solver = \"HLLC\"\nconvective_flux = \"hybrid\"\n" +
-        (double_flux ? "double_flux = true\n" : "") + "[numerics.hybrid]\nsensor_threshold = 1.0\n" + hybrid +
+        (double_flux ? "double_flux = true\n" : "") + "[numerics.hybrid]\nsensor_threshold = 1.0\ncontact_threshold = 0.0\n" + hybrid +
         "[numerics.face_reconstruction]\n" + reconstruction + "[output]\ncheck_interval = 1000000\n" +
         mixture(gas == "HE" ? SOURCE_DIR + "/mechanisms/he_air.yaml"
                 : gas == "CO2" ? SOURCE_DIR + "/mechanisms/c3h8_2step.yaml"

@@ -352,7 +352,8 @@ TEST(MPI3DTest, WallModelsMatchSerial) {
           << "[[boundaries]]\nname = \"top\"\ntype = \"wall_adiabatic\"\n"
           << "wall_model = { model = \"equilibrium\", exchange_cells = 3.0 }\n"
           << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"SSPRK3\"\n"
-          << (les ? "convective_flux = \"hybrid\"\n" : "")
+          << (les ? "convective_flux = \"hybrid\"\n[numerics.hybrid]\ncontact_threshold = 0.02\nblending = \"smooth\"\n"
+                  : "")
           << "[numerics.face_reconstruction]\ntype = \"MUSCL\"\nlimiter = \"none\"\n"
           << "[physics]\ntype = \"navier_stokes\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n"
           << "mu = 1e-3\nPr = 0.72\n"

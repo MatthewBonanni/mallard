@@ -72,6 +72,7 @@ const Entry NAMED[] = {
     {"CFL", dim::none, "local CFL number", DERIVED, ""},
     {"P_MAX", dim::pressure, "largest pressure seen", DERIVED, ""},
     {"TENO_SIGMA", dim::none, "TENO troubled-cell indicator", DERIVED, "face_reconstruction type = \"TENO\""},
+    {"UPWIND_FRACTION", dim::none, "hybrid flux's upwind fraction", DERIVED, "convective_flux = \"hybrid\""},
     {"MU", dim::dynamic_viscosity, "dynamic viscosity", TRANSPORT, "a mixture with navier_stokes"},
     {"LAMBDA", thermal_conductivity, "thermal conductivity", TRANSPORT,
      "a mixture with navier_stokes"},
