@@ -1,4 +1,17 @@
 {
+ "alternatives": [
+  {
+   "keys": [
+    [
+     "X"
+    ],
+    [
+     "Y"
+    ]
+   ],
+   "required": true
+  }
+ ],
  "description": "Expressions, e.g. `\"x < 0.5 ? 1.0 : 0.125\"`: [Expressions](docs/guide/expressions.md). They read `x`, `y`, `z` and the variables of `[[initialize.data]]`, and are integrated over each cell on the device.",
  "dims": [
   2,

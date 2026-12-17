@@ -5,6 +5,10 @@
   3
  ],
  "docs": "docs/input.md#characteristic-boundaries-nscbc",
+ "for_types": [
+  "inlet_state",
+  "outlet_pressure"
+ ],
  "form": "table",
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",

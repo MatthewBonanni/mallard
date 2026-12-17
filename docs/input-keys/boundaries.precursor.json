@@ -5,6 +5,9 @@
   3
  ],
  "docs": "docs/input.md#precursor-inflow-boundariesprecursor",
+ "for_types": [
+  "inlet_state"
+ ],
  "form": "table",
  "set_in": [
   "examples/precursor_channel/input.toml"

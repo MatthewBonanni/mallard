@@ -21,7 +21,13 @@
    "Q_CRITERION"
   ]
  },
+ "for_types": [
+  "isosurface"
+ ],
  "required": true,
+ "required_for": [
+  "isosurface"
+ ],
  "set_in": [
   "tools/dev/catalog_inputs/2d/regions.toml"
  ],

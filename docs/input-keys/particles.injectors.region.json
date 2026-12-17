@@ -6,6 +6,7 @@
  ],
  "docs": "docs/input.md#particlesinjectors",
  "form": "table",
+ "references": "regions",
  "set_in": [
   "examples/ash_plume/input.toml",
   "examples/cad_regions/input.toml",

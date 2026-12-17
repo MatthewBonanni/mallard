@@ -5,6 +5,10 @@
   3
  ],
  "docs": "docs/input.md#boundariesdata",
+ "for_types": [
+  "inlet_mass_flow",
+  "inlet_state"
+ ],
  "form": "array",
  "set_in": [
   "examples/channel_inlet_data/input.toml",

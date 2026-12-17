@@ -6,6 +6,10 @@
   3
  ],
  "docs": "docs/input.md#regions",
+ "for_types": [
+  "box",
+  "disk"
+ ],
  "set_in": [],
  "type": "bool"
 }

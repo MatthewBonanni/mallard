@@ -64,7 +64,7 @@ checks() {
     fi
     run "CI's test splitting" "$python" tools/dev/test_split_test.py
     run "release manifest" "$python" tools/dev/release_manifest_test.py
-    run "key catalog build requirements" "$python" tools/dev/input_catalog_test.py
+    run "key catalog merge and build requirements" "$python" tools/dev/input_catalog_test.py
     run "documented input keys and defaults" "$python" tools/dev/input_catalog.py docs
     run "typed configs match the key catalog" "$python" tools/dev/input_config.py --check
     run "documented choices check" "$python" tools/dev/input_catalog_test.py

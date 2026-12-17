@@ -4,6 +4,13 @@
   2
  ],
  "docs": "docs/input.md#lescombustion",
+ "path": {
+  "extensions": [
+   ".csv"
+  ],
+  "io": "input",
+  "kind": "file"
+ },
  "required": true,
  "set_in": [
   "examples/triple_flame/tfles/input.toml"

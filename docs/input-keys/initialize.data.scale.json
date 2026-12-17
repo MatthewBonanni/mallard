@@ -4,6 +4,9 @@
   2
  ],
  "docs": "docs/input.md#initializedata",
+ "for_types": [
+  "table"
+ ],
  "form": "table",
  "set_in": [
   "tools/dev/catalog_inputs/2d/profile_files.toml"

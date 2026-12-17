@@ -4,7 +4,13 @@
   2
  ],
  "docs": "docs/input.md#boundariesdata",
+ "for_types": [
+  "points"
+ ],
  "required": true,
+ "required_for": [
+  "points"
+ ],
  "set_in": [
   "tools/dev/catalog_inputs/2d/boundary_data.toml"
  ],

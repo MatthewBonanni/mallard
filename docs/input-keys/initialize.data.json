@@ -1,10 +1,26 @@
 {
+ "alternatives": [
+  {
+   "keys": [
+    [
+     "at"
+    ],
+    [
+     "region"
+    ]
+   ],
+   "required": false
+  }
+ ],
  "description": "Tables and point clouds from CSV files, read by the expressions of `[initialize]` and its regions as the variables `<name>_<column>`: see [Initialization: tabulated data](docs/guide/initialization.md#tabulated-data-and-point-clouds).",
  "dims": [
   2,
   3
  ],
  "docs": "docs/input.md#initializedata",
+ "for_types": [
+  "analytical"
+ ],
  "form": "array",
  "set_in": [
   "examples/shock_bubble_2d/input.toml",

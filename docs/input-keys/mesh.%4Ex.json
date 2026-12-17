@@ -6,6 +6,12 @@
   3
  ],
  "docs": "docs/input.md#mesh",
+ "for_types": [
+  "cartesian",
+  "cartesian_mixed",
+  "cartesian_tri",
+  "wedge"
+ ],
  "set_in": [
   "examples/ash_plume/input.toml",
   "examples/autoignition_2d/input.toml",

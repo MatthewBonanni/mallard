@@ -5,6 +5,7 @@
   3
  ],
  "docs": "docs/input.md#periodic",
+ "references": "zones",
  "required": true,
  "set_in": [
   "examples/autoignition_2d/input.toml",

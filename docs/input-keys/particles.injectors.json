@@ -5,6 +5,9 @@
   3
  ],
  "docs": "docs/input.md#particlesinjectors",
+ "for_types": [
+  "solid"
+ ],
  "form": "array",
  "set_in": [
   "examples/ash_plume/input.toml",

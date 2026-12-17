@@ -10,6 +10,10 @@
    "t"
   ]
  },
+ "for_types": [
+  "box",
+  "rectangle"
+ ],
  "set_in": [
   "examples/particle_clustering/input.toml",
   "tools/dev/catalog_inputs/2d/check.toml",

@@ -6,6 +6,9 @@
   3
  ],
  "docs": "docs/input.md#boundaries",
+ "for_types": [
+  "outlet_pressure"
+ ],
  "set_in": [
   "examples/average_outlet/input.toml"
  ],

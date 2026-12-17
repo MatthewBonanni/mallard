@@ -4,7 +4,7 @@
   2
  ],
  "docs": "docs/input.md#outputmixture",
- "required": true,
+ "references": "species",
  "set_in": [
   "examples/methane_spray/input.toml"
  ],

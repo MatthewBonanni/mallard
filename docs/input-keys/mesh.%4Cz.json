@@ -7,6 +7,11 @@
   3
  ],
  "docs": "docs/input.md#mesh",
+ "for_types": [
+  "annulus",
+  "cartesian",
+  "cartesian_mixed"
+ ],
  "set_in": [
   "examples/cbc_les/input.toml",
   "examples/channel_inflow_retau180/input.toml",

@@ -1232,6 +1232,7 @@ struct InitialState::Impl {
         const std::vector<std::string> & coordinates = entry.coordinates;
         Mapping m;
         m.dims = static_cast<uint32_t>(coordinates.size());
+        record_alternatives(where, {{"at"}, {"region"}}, false);
         Described info;
         info.where = where;
         info.name = entry.name;
@@ -1432,6 +1433,7 @@ struct InitialState::Impl {
             L.n_fractions = static_cast<uint32_t>(Y.size());
             return;
         }
+        MixtureModel::record_composition(where, base);
         if (!t.contains("X") && !t.contains("Y")) {
             if (base) {
                 throw InputError({.key = where, .line = line_of(t), .message = "has no composition",

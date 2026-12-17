@@ -10,6 +10,10 @@
   3
  ],
  "docs": "docs/input.md#probes",
+ "path": {
+  "io": "output",
+  "kind": "file"
+ },
  "set_in": [
   "examples/precursor_channel/input.toml",
   "examples/precursor_channel/precursor.toml",

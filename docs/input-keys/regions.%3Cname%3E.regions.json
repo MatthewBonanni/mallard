@@ -4,7 +4,12 @@
   2
  ],
  "docs": "docs/input.md#regions",
+ "for_types": [
+  "intersection",
+  "union"
+ ],
  "form": "array",
+ "references": "regions",
  "set_in": [
   "tools/dev/catalog_inputs/2d/regions.toml"
  ]

@@ -5,6 +5,11 @@
   3
  ],
  "docs": "docs/input.md#particles",
+ "for_types": [
+  "droplet",
+  "solid",
+  "tracer"
+ ],
  "set_in": [
   "examples/ash_plume/input.toml",
   "examples/couette_dispersion/input.toml",

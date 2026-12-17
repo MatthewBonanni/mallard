@@ -9,6 +9,10 @@
   3
  ],
  "docs": "docs/input.md#initialize",
+ "for_types": [
+  "analytical",
+  "constant"
+ ],
  "set_in": [
   "examples/sedov_3d/input.toml",
   "examples/sedov_axisymmetric/input.toml",

@@ -6,6 +6,7 @@
  ],
  "docs": "docs/input.md#particlesprobes",
  "form": "table",
+ "references": "regions",
  "set_in": [
   "examples/cad_regions/input.toml",
   "examples/couette_dispersion/input.toml",

@@ -6,6 +6,10 @@
   3
  ],
  "docs": "docs/input.md#particles",
+ "for_types": [
+  "droplet",
+  "solid"
+ ],
  "set_in": [
   "examples/ash_plume/input.toml",
   "examples/droplet_turbulence/input.toml",

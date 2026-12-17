@@ -175,6 +175,7 @@ void Quantities::init(const Input & table, region::Regions & regions, const uint
         const std::string name = find_value<std::string>(e, "name");
         check_name(e, where, name, base, m_names);
         std::vector<std::string> given;
+        record_alternatives(where, {{"integral"}, {"max"}, {"min"}, {"first_time"}, {"winding"}}, true);
         for (const char * kind : KINDS) {
             if (contains_optional(e, kind)) given.push_back(kind);
         }

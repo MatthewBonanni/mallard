@@ -56,6 +56,7 @@ bool Solver::samples_points() const {
 }
 
 void Solver::init_mesh_fields() {
+    record_path("output.write_stencils", {.output = true});
     const std::optional<std::string> stencil_file =
         find_optional<std::string>(input, "output", "write_stencils", "no stencil file");
     if (stencil_file && stencil_file->empty()) {

@@ -7,7 +7,13 @@
   3
  ],
  "docs": "docs/input.md#physics",
+ "for_types": [
+  "navier_stokes"
+ ],
  "required": true,
+ "required_for": [
+  "navier_stokes"
+ ],
  "set_in": [
   "examples/channel_wmles/tl_m1.7.toml",
   "examples/channel_wmles/tl_m3.0.toml",

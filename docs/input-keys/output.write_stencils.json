@@ -5,6 +5,10 @@
   3
  ],
  "docs": "docs/input.md#output",
+ "path": {
+  "io": "output",
+  "kind": "file"
+ },
  "set_in": [],
  "type": "string",
  "unset": "no stencil file"

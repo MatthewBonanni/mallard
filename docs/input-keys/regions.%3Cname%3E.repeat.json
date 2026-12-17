@@ -5,6 +5,10 @@
   3
  ],
  "docs": "docs/input.md#regions",
+ "for_types": [
+  "box",
+  "disk"
+ ],
  "form": "array",
  "set_in": [
   "examples/moving_heaters/input.toml",

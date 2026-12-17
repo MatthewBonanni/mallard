@@ -5,6 +5,13 @@
   3
  ],
  "docs": "docs/input.md#numericsface_reconstruction",
+ "for_types": [
+  "TENO"
+ ],
+ "path": {
+  "io": "output",
+  "kind": "file"
+ },
  "set_in": [],
  "type": "string",
  "unset": "no stencil cache"

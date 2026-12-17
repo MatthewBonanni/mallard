@@ -5,6 +5,7 @@
   3
  ],
  "docs": "docs/input.md#check",
+ "references": "regions",
  "set_in": [
   "tools/dev/catalog_inputs/2d/check.toml",
   "tools/dev/catalog_inputs/2d/regions.toml",

@@ -10,6 +10,9 @@
    "t"
   ]
  },
+ "for_types": [
+  "sphere"
+ ],
  "set_in": [
   "tools/dev/catalog_inputs/2d/regions.toml"
  ]

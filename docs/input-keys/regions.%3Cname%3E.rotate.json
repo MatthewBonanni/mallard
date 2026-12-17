@@ -10,6 +10,10 @@
    "t"
   ]
  },
+ "for_types": [
+  "box",
+  "sphere"
+ ],
  "form": "table",
  "set_in": [
   "tools/dev/catalog_inputs/2d/regions.toml",

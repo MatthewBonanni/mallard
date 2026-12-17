@@ -17,9 +17,10 @@ it out means ("unset": a key with no default, whose absence turns its feature of
 or lets the run choose), the accepted values (with what each does and costs, where
 setup describes them), a table's form (table, array of tables, or named: a table
 any input shows reading a key it lacks is a table), the variables of the
-expressions it takes (without those of one case's species or data; per build in
-expression_by_dim when the builds differ), the builds (2D, 3D) whose setup read it, and the inputs that
-set it. A key's file is its path, percent-encoded
+expressions it takes (without those of one case's species or data; per build in expression_by_dim when the builds differ), the builds (2D, 3D) whose setup
+read it, the inputs that set it, and what setup records besides (path, references,
+for_types, required_for, alternatives: docs/guide/input_files.md#the-key-catalog;
+for_types and required_for only if every input read the key under a type). A key's file is its path, percent-encoded
 outside [a-z0-9_.-] (file systems that ignore case keep sigma_t and sigma_T apart),
 plus .json. With --check it compares with the committed files instead of writing
 them, and exits 1 if they differ. After a build, python tools/dev/input_config.py
@@ -103,6 +104,79 @@ def check(mallard, path, work):
     return json.loads(keys.read_text()) if keys.exists() else None
 
 
+def merge(merged, keys, dim, source, untyped):
+    """Merges one input's catalog (keys, of the build of dimension dim) into merged. untyped
+    collects the keys some input read in a table without a type (their for_types and
+    required_for are dropped at the end: they apply whatever the type) or read required
+    without a type (required_for alone)."""
+    for key, entry in keys.items():
+        m = merged.setdefault(key, {"dims": [], "set_in": []})
+        if dim not in m["dims"]:
+            m["dims"].append(dim)
+        if entry.get("set") and source not in m["set_in"]:
+            m["set_in"].append(source)
+        if "type" in entry:
+            types = set(filter(None, m.get("type", "").split("|"))) | set(entry["type"].split("|"))
+            m["type"] = "|".join(sorted(types))
+        if ("type" in entry or entry.get("set")) and "for_types" not in entry:
+            untyped.add((key, "for_types"))
+        if entry.get("required") and "required_for" not in entry:
+            untyped.add((key, "required_for"))
+        if entry.get("required"):
+            m["required"] = True
+        if "default" in entry:
+            if m.get("default") in (None, entry["default"]):
+                m["default"] = entry["default"]
+            else:
+                m.setdefault("defaults_by_dim", {})[str(dim)] = entry["default"]
+        for field in ("dimension", "unit", "unset", "references", "path", "when"):
+            if field in entry:
+                m[field] = entry[field]
+        if "default_by" in entry:
+            by = m.setdefault("default_by", {"key": entry["default_by"]["key"], "defaults": {}})
+            by["defaults"].update(entry["default_by"]["defaults"])
+        for field in ("values", "for_types", "required_for"):
+            if field in entry:
+                m[field] = sorted(set(m.get(field, [])) | set(entry[field]))
+        if "value_notes" in entry:
+            m["value_notes"] = {**m.get("value_notes", {}), **entry["value_notes"]}
+        if "form" in entry:
+            m["form"] = min(m.get("form", entry["form"]), entry["form"], key=FORMS.index)
+        if "alternatives" in entry:
+            required = {}
+            for a in m.get("alternatives", []) + entry["alternatives"]:
+                groups = json.dumps(a["keys"])
+                required[groups] = required.get(groups, True) and a["required"]
+            m["alternatives"] = [{"keys": json.loads(g), "required": r} for g, r in sorted(required.items())]
+        if "expression" in entry:
+            # Within a build, the variables every case gives the key; case_variables (species, data) are left out
+            names = entry["expression"]["variables"]
+            by_dim = m.setdefault("expression_by_dim", {})
+            have = by_dim.get(str(dim))
+            by_dim[str(dim)] = names if have is None else [v for v in have if v in names]
+
+
+def finish(merged, untyped):
+    for key, field in untyped:
+        merged[key].pop(field, None)
+        if field == "for_types":
+            merged[key].pop("required_for", None)
+    for m in merged.values():
+        if "default_by" in m:  # each case's default is its own value of the other key's
+            m.pop("default", None)
+            m.pop("defaults_by_dim", None)
+        m["dims"].sort()
+        m["set_in"].sort()
+        by_dim = m.pop("expression_by_dim", None)
+        if by_dim:
+            union = []
+            for names in sorted(by_dim.values(), key=len, reverse=True):
+                union += [v for v in names if v not in union]
+            m["expression"] = {"variables": union}
+            if len({tuple(v) for v in by_dim.values()}) > 1:
+                m["expression_by_dim"] = by_dim
+
+
 def require_build(mallard):
     """The HDF5 builds' defaults (write_data's format differs without), and CoolProp, without which the
     inputs of named liquids stop at setup and their remaining keys go unrecorded."""
@@ -119,62 +193,14 @@ def require_build(mallard):
 def build(args):
     require_build(args.mallard_2d)
     require_build(args.mallard_3d)
-    merged = {}
+    merged, untyped = {}, set()
     with tempfile.TemporaryDirectory() as tmp:
         for path, dim in inputs():
             mallard = Path(args.mallard_2d if dim == 2 else args.mallard_3d).resolve()
             keys = check(mallard, path, Path(tmp))
-            if keys is None:
-                continue
-            source = path.relative_to(ROOT).as_posix()
-            for key, entry in keys.items():
-                m = merged.setdefault(key, {"dims": [], "set_in": []})
-                if dim not in m["dims"]:
-                    m["dims"].append(dim)
-                if entry.get("set") and source not in m["set_in"]:
-                    m["set_in"].append(source)
-                if "type" in entry:
-                    types = set(filter(None, m.get("type", "").split("|"))) | set(entry["type"].split("|"))
-                    m["type"] = "|".join(sorted(types))
-                if entry.get("required"):
-                    m["required"] = True
-                if "default" in entry:
-                    if m.get("default") in (None, entry["default"]):
-                        m["default"] = entry["default"]
-                    else:
-                        m.setdefault("defaults_by_dim", {})[str(dim)] = entry["default"]
-                for field in ("dimension", "unit", "unset", "when"):
-                    if field in entry:
-                        m[field] = entry[field]
-                if "default_by" in entry:
-                    by = m.setdefault("default_by", {"key": entry["default_by"]["key"], "defaults": {}})
-                    by["defaults"].update(entry["default_by"]["defaults"])
-                if "values" in entry:
-                    m["values"] = sorted(set(m.get("values", [])) | set(entry["values"]))
-                if "value_notes" in entry:
-                    m["value_notes"] = {**m.get("value_notes", {}), **entry["value_notes"]}
-                if "form" in entry:
-                    m["form"] = min(m.get("form", entry["form"]), entry["form"], key=FORMS.index)
-                if "expression" in entry:
-                    # Within a build, the variables every case gives the key; case_variables (species, data) are left out
-                    names = entry["expression"]["variables"]
-                    by_dim = m.setdefault("expression_by_dim", {})
-                    have = by_dim.get(str(dim))
-                    by_dim[str(dim)] = names if have is None else [v for v in have if v in names]
-    for m in merged.values():
-        if "default_by" in m:  # each case's default is its own value of the other key's
-            m.pop("default", None)
-            m.pop("defaults_by_dim", None)
-        m["dims"].sort()
-        m["set_in"].sort()
-        by_dim = m.pop("expression_by_dim", None)
-        if by_dim:
-            union = []
-            for names in sorted(by_dim.values(), key=len, reverse=True):
-                union += [v for v in names if v not in union]
-            m["expression"] = {"variables": union}
-            if len({tuple(v) for v in by_dim.values()}) > 1:
-                m["expression_by_dim"] = by_dim
+            if keys is not None:
+                merge(merged, keys, dim, path.relative_to(ROOT).as_posix(), untyped)
+    finish(merged, untyped)
     for key, text in descriptions(merged).items():
         merged[key].update(text)
     files = {file_name(key): json.dumps(entry, indent=1, sort_keys=True) + "\n" for key, entry in merged.items()}

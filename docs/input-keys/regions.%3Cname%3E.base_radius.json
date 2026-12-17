@@ -9,6 +9,9 @@
    "t"
   ]
  },
+ "for_types": [
+  "cone"
+ ],
  "set_in": [
   "tools/dev/catalog_inputs/2d/regions.toml"
  ]

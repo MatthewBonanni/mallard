@@ -10,6 +10,10 @@
    "t"
   ]
  },
+ "for_types": [
+  "box",
+  "disk"
+ ],
  "set_in": [
   "examples/couette_dispersion/input.toml",
   "examples/droplet_turbulence/input.toml",
