@@ -22,17 +22,38 @@ void Solver::init_wall_model(const std::vector<int32_t> & face_bc, const std::ve
         wall_model_points = WallModelPoints();
         return;
     }
-    if (is_mixture()) throw InputError("boundaries.wall_model: gas mixtures are not supported yet.");
-    if (!physics.is_viscous()) throw InputError("boundaries.wall_model needs [physics] type = \"navier_stokes\".");
+    if (!is_viscous()) throw InputError("boundaries.wall_model needs [physics] type = \"navier_stokes\".");
     if (axisymmetric) throw InputError("boundaries.wall_model: axisymmetric runs are not supported.");
     wall_model_specs.resize(bcs.size());
     wall_model = make_wall_model_data(*mesh, face_bc, bcs, wall_model_specs,
                                       is_distributed() ? distribution.layer : std::vector<uint8_t>(), halo_layers,
                                       wall_model_points);
+    wall_model_work = Kokkos::View<double **, Kokkos::LayoutRight>();
+    if (is_mixture() && !mixture.tabulated()) {
+        wall_model_work = Kokkos::View<double **, Kokkos::LayoutRight>("wall_model_work", wall_model.faces.extent(0),
+                                                                       mixture.n_species);
+    }
+}
+
+WallModelFunctor Solver::wall_model_functor() const {
+    WallModelFunctor functor;
+    functor.wm = wall_model;
+    functor.normals = mesh->face_normals;
+    functor.face_area = mesh->face_area;
+    functor.W = W_cells;
+    functor.gradients = viscous_gradients;
+    functor.boundaries = boundary_data;
+    functor.gas = wall_model::Gas{physics};
+    if (is_mixture()) {
+        functor.mixture = mixture;
+        functor.scalars = cell_scalars;
+        functor.values = transport_values;
+        functor.mixture_gradients = transport_gradients;
+        functor.work = wall_model_work;
+    }
+    return functor;
 }
 
 void Solver::update_wall_model() {
-    const WallModelFunctor functor{wall_model,      mesh->face_normals, mesh->face_area, W_cells,
-                                   viscous_gradients, boundary_data,    wall_model::Gas{physics}};
-    gated::parallel_for("wall_model", wall_model.faces.extent(0), functor);
+    gated::parallel_for("wall_model", wall_model.faces.extent(0), wall_model_functor());
 }

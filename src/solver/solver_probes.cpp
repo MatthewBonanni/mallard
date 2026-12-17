@@ -104,7 +104,10 @@ void Solver::update_probe_gradients() {
     // Diffusive fluxes read the gradients of image cells, and modeled walls those of their exchange points
     gated::parallel_for("probe_all_gradients", n_gradient_cells(), viscous_gradient());
     if (polynomial_viscous) update_point_gradients();
-    if (wall_model_on) update_wall_model();
+    if (wall_model_on) {
+        if (is_mixture()) update_transport();
+        update_wall_model();
+    }
 }
 
 void Solver::update_point_gradients() {
@@ -143,8 +146,7 @@ ProbeFields Solver::probe_fields(ProbeFluxes & fluxes) {
         fields.scalars = cell_scalars;
     }
     if (wall_model_on) {
-        fields.wall_model = WallModelFunctor{wall_model,        mesh->face_normals, mesh->face_area, W_cells,
-                                             viscous_gradients, boundary_data,      wall_model::Gas{physics}};
+        fields.wall_model = wall_model_functor();
     }
     fields.fluxes = &fluxes;
     fields.distribution = &distribution;
@@ -155,6 +157,7 @@ ProbeFields Solver::probe_fields(ProbeFluxes & fluxes) {
             mesh->periodic_maps(), mesh->face_shift, boundary_data, mixture, cell_scalars, transport_values,
             transport_gradients, cell_transport, cell_diffusion, {}, {}, axisymmetric, mesh->cell_covariance,
             {}, false, {}};
+        fluxes.mixture.wall_model = wall_model.out;
         if (polynomial_viscous) {
             fluxes.mixture.point_gradients = dynamic_cast<const TENO &>(*face_reconstruction).face_point_gradients;
             fluxes.mixture.quad_weights = face_reconstruction->quadrature_face.weights;
