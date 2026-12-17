@@ -4,5 +4,12 @@
   2
  ],
  "docs": "docs/input.md#regions",
- "set_in": []
+ "expression": {
+  "variables": [
+   "t"
+  ]
+ },
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/regions.toml"
+ ]
 }

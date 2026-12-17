@@ -1,0 +1,10 @@
+{
+ "description": "(3D) The parts of `repeat.rotate`, as for `rotate`",
+ "dims": [
+  3
+ ],
+ "docs": "docs/input.md#regions",
+ "set_in": [
+  "tools/dev/catalog_inputs/3d/regions.toml"
+ ]
+}

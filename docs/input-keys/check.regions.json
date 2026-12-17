@@ -1,10 +1,13 @@
 {
  "description": "Filled regions (names of `[regions]` or of the mesh's cell zones, or inline tables) the report also gives its values for, each on its own rows. Default: every cell zone of the mesh. Regions that move or are defined by the solution are errors",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#check",
  "set_in": [
-  "tools/dev/catalog_inputs/2d/check.toml"
+  "tools/dev/catalog_inputs/2d/check.toml",
+  "tools/dev/catalog_inputs/2d/regions.toml",
+  "tools/dev/catalog_inputs/3d/regions.toml"
  ]
 }

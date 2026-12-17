@@ -5,8 +5,10 @@
   3
  ],
  "docs": "docs/input.md#regions",
- "form": "table",
+ "form": "array",
  "set_in": [
-  "examples/moving_heaters/input.toml"
+  "examples/moving_heaters/input.toml",
+  "tools/dev/catalog_inputs/2d/regions.toml",
+  "tools/dev/catalog_inputs/3d/regions.toml"
  ]
 }
