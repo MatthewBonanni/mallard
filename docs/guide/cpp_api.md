@@ -23,6 +23,7 @@ int main(int argc, char ** argv) {
 }
 ```
 
+Every class, function and member: [C++ API reference](cpp_api_reference.md).
 The [example](../../examples/cpp_api) builds a program like this against an
 installed Mallard. The design and the plans for the next steps (Python
 bindings, typed configuration objects, plugins) are in

@@ -50,6 +50,7 @@ int dimension();
  */
 class MALLARD_VISIBLE Error : public std::runtime_error {
     public:
+        /** @brief An error with its diagnostic code and message. */
         Error(std::string code, const std::string & message) : std::runtime_error(message), code_(std::move(code)) {}
         ~Error() override;
         /** @brief The diagnostic code `mallard` reports with the message: "E-INPUT", "E-DIVERGED", ... */
@@ -96,8 +97,11 @@ class Session {
  */
 class Quantity {
     public:
+        /** @brief A plain number: SI units, or the unit the key documents. */
         Quantity(double value) : value_(value) {}
+        /** @brief A value with its unit, written "value unit" for setup to convert. */
         Quantity(double value, std::string unit) : value_(value), unit_(std::move(unit)) {}
+        /** @brief The number, in unit(). */
         double value() const { return value_; }
         /** @brief The unit ("mm", "atm", "m/s"), or empty for a plain number. */
         const std::string & unit() const { return unit_; }
@@ -247,12 +251,17 @@ struct Monitor {
 /** @brief The type of a Field's elements. */
 enum class ScalarType : uint8_t {
     float32,  ///< a single-precision build's state (Mallard_USE_DOUBLE=OFF)
-    float64,
+    float64,  ///< a double-precision build's state (the default)
     uint64,   ///< GLOBAL_ID
 };
 
 /** @brief The memory a Field's data is in: the host's, or a device's (accessible only from its kernels). */
-enum class Device : uint8_t { host, cuda, hip, sycl };
+enum class Device : uint8_t {
+    host,  ///< host memory
+    cuda,  ///< an NVIDIA GPU's memory (a CUDA build)
+    hip,   ///< an AMD GPU's memory (a HIP build)
+    sycl,  ///< a SYCL device's memory (a SYCL build)
+};
 
 /** @brief Which copy of a field Solver::field gives. */
 enum class Memory : uint8_t {
@@ -270,8 +279,8 @@ struct Field {
     std::string name;               ///< "RHO", "conservatives", "MEAN_P", ...
     std::string unit;               ///< UDUNITS ("kg m-3"); "1" if dimensionless or nondimensional; empty for a block
     void * data = nullptr;          ///< first element
-    ScalarType type = ScalarType::float64;
-    Device device = Device::host;
+    ScalarType type = ScalarType::float64;  ///< the elements' type
+    Device device = Device::host;           ///< the memory data is in
     int device_id = 0;              ///< the device's ordinal (CUDA, HIP), 0 on the host
     std::vector<int64_t> shape;     ///< {cells} for a variable, {cells, components} for a block or a vector
     std::vector<int64_t> strides;   ///< in elements, per dimension
@@ -305,7 +314,7 @@ struct Statistics {
  *        progress table prints it every [output] check_interval steps and at the start and end of the run.
  */
 struct Progress {
-    uint64_t step = 0;
+    uint64_t step = 0;           ///< steps taken
     double time = 0.0;           ///< s
     double dt = 0.0;             ///< s
     double cfl = 0.0;            ///< dt over the stable time step at CFL 1
@@ -314,8 +323,8 @@ struct Progress {
     std::optional<double> wall_per_step;     ///< s of time stepping per step since the last row
     std::optional<double> cells_per_second;  ///< likewise
     std::optional<double> eta;               ///< s to the stop condition
-    uint64_t cells = 0;
-    int ranks = 1;
+    uint64_t cells = 0;          ///< of the whole mesh
+    int ranks = 1;               ///< MPI ranks of the run
     std::vector<std::pair<std::string, double>> diagnostics;  ///< the row's columns: min_rho, min_p, max_mach, ...
     std::string written;  ///< the files written since the last row: "16 vtu, 1 restart"
     std::string json;     ///< the run log's progress record, one line of JSON
@@ -323,13 +332,13 @@ struct Progress {
 
 /** @brief One file of an Output, with its size. */
 struct OutputFile {
-    std::string path;
-    uint64_t bytes = 0;
+    std::string path;    ///< the file
+    uint64_t bytes = 0;  ///< its size
 };
 
 /** @brief Output completely written: the run log's output record (a snapshot, a restart file, a probe's snapshot). */
 struct Output {
-    uint64_t step = 0;
+    uint64_t step = 0;              ///< the step it holds
     double time = 0.0;              ///< s
     std::string kind;               ///< "vtu", "vtkhdf", "restart", "spectra", ...
     std::string path;               ///< the file, or the series' index
@@ -354,7 +363,7 @@ enum class LogLevel : uint8_t {
 
 /** @brief A message of the solver's console output, without color. */
 struct LogMessage {
-    LogLevel level = LogLevel::info;
+    LogLevel level = LogLevel::info;  ///< a line, a warning or an error
     std::string code;  ///< a warning's or error's diagnostic code ("W-...", "E-..."), else empty
     std::string text;  ///< the line, or the warning's or error's message
 };
@@ -375,7 +384,7 @@ struct CheckOptions {
 struct CheckDiagnostic {
     LogLevel level = LogLevel::error;  ///< error or warning
     std::string code;                  ///< "E-INPUT", "W-CFL", ...
-    std::string message;
+    std::string message;               ///< what is wrong and how to fix it, as `mallard check` prints it
     std::string docs;                  ///< the page and anchor of the docs that explain it
 };
 
@@ -388,9 +397,9 @@ struct CheckUnusedKey {
 
 /** @brief A boundary zone and its condition. */
 struct CheckBoundary {
-    std::string zone;
-    std::string condition;
-    uint64_t faces = 0;
+    std::string zone;        ///< the mesh's name of the zone
+    std::string condition;   ///< its [[boundaries]] type
+    uint64_t faces = 0;      ///< faces of the zone, over every rank
     std::string details;     ///< how the condition varies or what models it, or empty
     std::string turbulence;  ///< its synthetic inflow turbulence, or empty
 };
@@ -414,7 +423,7 @@ struct CheckTimeStep {
     double dt_cfl1 = 0.0;    ///< the time step at CFL 1 (s)
     double cfl = 0.0;        ///< dt's CFL number
     double cfl_limit = 0.0;  ///< the time integrator's for smooth flow
-    std::string integrator;
+    std::string integrator;  ///< the [numerics] time_integrator
     std::string set_by;      ///< "CFL", "sponge" or "fixed"
 };
 
@@ -424,21 +433,21 @@ struct CheckMemory {
     int ranks = 1;                ///< the check's ranks
     uint64_t bytes = 0;           ///< after setup
     uint64_t bytes_peak = 0;      ///< during setup
-    int target_ranks = 1;
-    uint64_t target_bytes_peak = 0;
+    int target_ranks = 1;            ///< CheckOptions::ranks, or the check's ranks
+    uint64_t target_bytes_peak = 0;  ///< predicted peak on the largest rank at target_ranks
     uint64_t device_capacity = 0;  ///< 0 if unknown
 };
 
 /** @brief The cost of the run to its stop condition. */
 struct CheckCost {
-    uint64_t cells = 0;
-    int ranks = 1;
+    uint64_t cells = 0;                ///< of the whole mesh
+    int ranks = 1;                     ///< the ranks the cost is for
     double throughput = 0.0;           ///< cells/s per rank
-    bool throughput_measured = false;
+    bool throughput_measured = false;  ///< timed by the check's steps (CheckOptions::steps)
     double wall_per_time = 0.0;        ///< wall seconds per simulated second
     double flow_through_time = 0.0;    ///< s, 0 if none
     double t_stop = 0.0;               ///< s
-    uint64_t n_steps = 0;
+    uint64_t n_steps = 0;              ///< [run] n_steps, 0 if none
 };
 
 /**
@@ -455,7 +464,7 @@ struct InputKey {
                                       ///< read without a type
     std::string dimension;            ///< "pressure (kg m^-1 s^-2)"; empty if it has none
     std::string unit;                 ///< the unit of a plain number of it ("Pa", "deg"); empty if dimensionless
-    bool required = false;
+    bool required = false;            ///< the input must set it
     std::string default_value;        ///< as TOML; empty if required or set by the run (from the mesh, ...)
     std::vector<std::string> values;  ///< the accepted values of a closed set, else empty
 };
@@ -467,12 +476,12 @@ struct InputKey {
 struct CheckReport {
     std::string status;  ///< "ok", "warning" or "error"
     bool ok = false;     ///< no error: the case runs
-    bool setup_done = false;
-    std::vector<CheckDiagnostic> diagnostics;
-    std::vector<CheckUnusedKey> unused_keys;
-    std::vector<CheckBoundary> boundaries;
+    bool setup_done = false;  ///< setup ran to its end (time_step, memory, cost and resolved are set)
+    std::vector<CheckDiagnostic> diagnostics;  ///< every error and warning
+    std::vector<CheckUnusedKey> unused_keys;   ///< keys the input sets that setup does not read
+    std::vector<CheckBoundary> boundaries;     ///< every boundary zone of the mesh
     std::optional<CheckTimeStep> time_step;   ///< after a setup
-    std::vector<CheckEstimate> resolution;
+    std::vector<CheckEstimate> resolution;    ///< the resolution against the physical scales
     std::optional<CheckMemory> memory;        ///< after a setup
     std::optional<CheckCost> cost;            ///< after a setup
     std::string resolved;  ///< the input with every key explicit (`mallard input resolve`), after a setup

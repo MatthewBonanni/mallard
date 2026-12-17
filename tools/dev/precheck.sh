@@ -73,7 +73,9 @@ checks() {
     run "links between the docs" "$python" tools/dev/check_doc_links.py
     run "\"Used in\" lines of the guide" "$python" tools/docs/used_in.py --check
     run "feature matrix" "$python" tools/docs/feature_matrix.py --check
+    run "C++ API reference" "$python" tools/docs/cpp_api.py --check
     run "Python API reference" "$python" tools/docs/python_api.py --check
+    run "API references' checks" "$python" tools/docs/api_reference_test.py
     run "campaign key tables of the guide" "$python" tools/docs/campaign_keys.py --check
     cd "$repo" || return 1
 }
