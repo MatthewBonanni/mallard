@@ -1,9 +1,9 @@
 /**
  * @file particle_lagrangian_test.cpp
  * @author Matthew Bonanni (mbonanni001@gmail.com)
- * @brief [[particles.autocorrelation]] and [[particles.pairs]]: exact pair separation across a vortex sheet and
- *        periodic sides, the autocorrelation and pair dispersion of solid-body rotation, bit for bit on any rank
- *        count and across restarts.
+ * @brief [[particles.autocorrelation]] and [[particles.pairs]]: exact pair separation and single-particle
+ *        displacements across a vortex sheet and periodic sides, the autocorrelation and the single-particle and
+ *        pair dispersion of solid-body rotation, bit for bit on any rank count and across restarts.
  * @version 0.1
  * @date 2026-12-08
  *
@@ -72,10 +72,10 @@ std::vector<std::vector<double>> rows(const std::string & file) {
  *        tracers two cells or more from them move at exactly +-1/2. 4 x 4 tracers 0.2 apart in [0.2, 0.8]^2, a
  *        pair entry every 5 steps.
  */
-std::string sheets(const std::string & file) {
+std::string sheets(const std::string & file, uint64_t n_steps = 40, const std::string & extra = "") {
     std::ostringstream s;
     s.precision(17);
-    s << "[run]\nn_steps = 40\ndt = 0.01\n[mesh]\ntype = \"cartesian\"\nNx = 12\nNy = 12\nLx = 1.0\nLy = 1.0\n";
+    s << "[run]\nn_steps = " << n_steps << "\ndt = 0.01\n[mesh]\ntype = \"cartesian\"\nNx = 12\nNy = 12\nLx = 1.0\nLy = 1.0\n";
     if (N_DIM == 3) s << "Nz = 6\nLz = 0.5\n";
     s << periodic_sides(N_DIM == 3 ? "xyz" : "xy")
       << "[initialize]\ntype = \"analytical\"\nrho = \"1.0\"\nu = [\"y < 0.5 ? -0.5 : 0.5\", \"0.0\""
@@ -84,7 +84,8 @@ std::string sheets(const std::string & file) {
       << "type = \"MUSCL\"\n" << PHYSICS << "[output]\ncheck_interval = 1000000\n"
       << "[particles]\ntype = \"tracer\"\n[particles.lattice]\nlo = " << numbers(0.2, 0.2, 0.25)
       << "\nhi = " << numbers(0.8, 0.8, 0.25) << "\nn = " << (N_DIM == 3 ? "[4, 4, 1]" : "[4, 4]") << "\n"
-      << "[[particles.pairs]]\nname = \"near\"\nseparation = [0.19, 0.21]\ninterval = 5\nfile = \"" << file << "\"\n";
+      << "[[particles.pairs]]\nname = \"near\"\nseparation = [0.19, 0.21]\ninterval = 5\nfile = \"" << file << "\"\n"
+      << extra;
     return s.str();
 }
 
@@ -170,9 +171,47 @@ TEST(ParticleLagrangianTest, PairsAcrossAVortexSheetSeparateExactlyAcrossPeriodi
     }
 }
 
+TEST(ParticleLagrangianTest, DisplacementsAcrossPeriodicSidesAreExactPastHalfThePeriod) {
+    // Every tracer moves at +-1/2 in x, 8 each way, crossing the periodic sides: by the last row (tau = 1.4) each
+    // has moved 0.7, more than half the box, so only displacements summed row by row give X2 = X2_X = tau^2 / 4,
+    // X2_Y = 0 and DX_X = 0; the velocities keep their covariance, C_XX = 1/4 and RHO = 1
+    const std::string dir = (scratch_dir() / "mallard_particle_dispersion_sheets").string();
+    const auto input = [&](const std::string & name) {
+        return sheets(dir + "/" + name + "_pairs.csv", 150,
+                      "[[particles.autocorrelation]]\nname = \"v\"\ninterval = 10\nfile = \"" + dir + "/" + name +
+                          "_v.csv\"\n");
+    };
+    Solver run;
+    run.init(parse_toml(input("run")));
+    run.run();
+    comm::barrier();
+    if (!comm::is_root()) return;
+    const auto r = rows(dir + "/run_v.csv");
+    ASSERT_EQ(r.size(), 15u);  // steps 10 to 150
+    for (size_t k = 0; k < r.size(); k++) {
+        const double tau = 0.1 * static_cast<double>(k);
+        ASSERT_EQ(r[k].size(), 6u + 3 * N_DIM);
+        EXPECT_NEAR(r[k][2], tau, 1e-14);
+        EXPECT_EQ(r[k][3], 16.0);
+        EXPECT_NEAR(r[k][4], 0.25, roundoff(1e-15));
+        EXPECT_NEAR(r[k][4 + N_DIM], 1.0, roundoff(1e-15));
+        EXPECT_NEAR(r[k][5 + N_DIM], tau * tau / 4.0, roundoff(1e-13)) << "tau " << tau;
+        EXPECT_NEAR(r[k][6 + N_DIM], tau * tau / 4.0, roundoff(1e-13)) << "tau " << tau;
+        for (size_t d = 1; d < N_DIM; d++) EXPECT_EQ(r[k][6 + N_DIM + d], 0.0) << "tau " << tau;
+        for (size_t d = 0; d < N_DIM; d++) EXPECT_NEAR(r[k][6 + 2 * N_DIM + d], 0.0, roundoff(1e-14)) << "tau " << tau;
+    }
+    if (comm::size() == 1) return;
+    Solver serial;
+    serial.set_distributed(false);
+    serial.init(parse_toml(input("serial")));
+    serial.run();
+    EXPECT_EQ(lines(dir + "/run_v.csv"), lines(dir + "/serial_v.csv"));
+}
+
 TEST(ParticleLagrangianTest, SolidBodyRotationTurnsTheAutocorrelationAndPairsByOmegaTau) {
-    // A rigid rotation turns every velocity and every separation by Omega tau: RHO = cos(Omega tau), R2 = h^2
-    // and DR2 = 2 h^2 (1 - cos(Omega tau)); the rotation is steady to the scheme's error at this resolution
+    // A rigid rotation turns every velocity, position and separation by Omega tau: RHO = cos(Omega tau),
+    // X2 = 2 <r^2> (1 - cos(Omega tau)), R2 = h^2 and DR2 = 2 h^2 (1 - cos(Omega tau)); the rotation is steady
+    // to the scheme's error at this resolution
     const std::string dir = rank_scratch_dir().string();
     Solver solver;
     solver.set_distributed(false);
@@ -184,11 +223,16 @@ TEST(ParticleLagrangianTest, SolidBodyRotationTurnsTheAutocorrelationAndPairsByO
     ASSERT_EQ(v.size(), 76u);  // steps 20 (t = 0.5) to 320
     ASSERT_EQ(p.size(), v.size());
     const double h = 0.05;
+    double r2 = 0.0;  // <r^2> of the 6 x 6 lattice
+    for (int i = 0; i < 6; i++) {
+        for (int j = 0; j < 6; j++) r2 += (std::pow(0.3 + 0.05 * i, 2) + std::pow(0.3 + 0.05 * j, 2)) / 36.0;
+    }
     for (size_t k = 0; k < v.size(); k++) {
         const double tau = v[k][2];
         EXPECT_NEAR(tau, 0.1 * static_cast<double>(k), 1e-12);
         EXPECT_EQ(v[k][3], 36.0);
         EXPECT_NEAR(v[k][4 + N_DIM], std::cos(OMEGA * tau), 2e-3) << "tau " << tau;
+        EXPECT_NEAR(v[k][5 + N_DIM], 2.0 * r2 * (1.0 - std::cos(OMEGA * tau)), 2e-3 * r2) << "tau " << tau;
         EXPECT_EQ(p[k][3], 60.0);  // 2 x 6 x 5 neighbors
         EXPECT_NEAR(p[k][4], h * h, 4e-3 * h * h) << "tau " << tau;
         EXPECT_NEAR(p[k][5], 2.0 * h * h * (1.0 - std::cos(OMEGA * tau)), 2e-3 * h * h) << "tau " << tau;

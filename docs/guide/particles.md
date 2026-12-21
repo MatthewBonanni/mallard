@@ -20,14 +20,14 @@ through a boundary or crossing a surface, [fluxes](#particle-fluxes) count
 them per interval, [trajectories](#particle-trajectories)
 follow a subset of them through the run, and
 [Lagrangian statistics](#lagrangian-statistics) give their velocity
-autocorrelation and the dispersion of pairs. Sprays follow in later releases
+autocorrelation, their dispersion and that of pairs. Sprays follow in later releases
 ([#291](https://github.com/MatthewBonanni/mallard/issues/291)).
 
 - [Which particles?](#which-particles)
 - [Tracers](#tracers-particles), [seeding](#seeding), [restarts](#restarts) and [boundaries](#boundaries)
 - [Solid particles](#solid-particles): [drag](#drag-laws), [stiff particles](#stiff-particles), [walls](#walls)
 - [Per-particle quantities](#per-particle-quantities) and [particle probes](#particle-probes)
-- [Lagrangian statistics](#lagrangian-statistics): velocity autocorrelation and pair dispersion
+- [Lagrangian statistics](#lagrangian-statistics): velocity autocorrelation, single-particle and pair dispersion
 - [Accuracy](#accuracy), [performance](#performance) and a [checklist](#checklist)
 
 The [tracers tutorial](../tutorials/tracers.md) adds tracers to a developed
@@ -1905,7 +1905,7 @@ their vortex (dots: seeds) as they heat toward the gas temperature.*
 ## Lagrangian statistics
 
 ```toml
-[[particles.autocorrelation]]  # <v'(t0) v'(t0 + tau)> of every particle
+[[particles.autocorrelation]]  # <v'(t0) v'(t0 + tau)> and <|x - x0|^2> of every particle
 name = "hit"
 start = 2.0
 interval = 10
@@ -1935,6 +1935,14 @@ row on (`TAU` = 0):
   `C_XX`, `C_YY`, (`C_ZZ`), `RHO`. Its integral is the Lagrangian integral
   time scale $T_L = \int_0^\infty \rho\, d\tau$. The velocity is the gas's
   at the particle for tracers, their own for solid particles and droplets.
+  The same rows give the single-particle (absolute) dispersion: the mean
+  squared displacement since the origin
+  $X^2 = \langle |\mathbf x(t_0 + \tau) - \mathbf x(t_0)|^2 \rangle$, its
+  components and the mean displacement, columns `X2`, `X2_X`, `X2_Y`,
+  (`X2_Z`), `DX_X`, `DX_Y`, (`DX_Z`). The variance of the displacement,
+  `X2_X - DX_X^2`, follows Taylor's $2 \int_0^\tau (\tau - s)\, C_{xx}(s)\,
+  ds$ in stationary turbulence: $C_{xx}(0)\, \tau^2$ at first, then
+  $2 C_{xx}(0)\, T_L \tau$.
 - **`[[particles.pairs]]`**: the members between `separation = [min, max]`
   apart at the origin form its pairs; each row has the mean squared
   separation $R^2 = \langle |\mathbf r|^2 \rangle$, the mean squared change
@@ -1953,10 +1961,13 @@ row on (`TAU` = 0):
 | `file` | `particle_autocorrelation_<name>.csv`, `particle_pairs_<name>.csv` | Its CSV file |
 
 Separations are taken across periodic sides, to the nearest image: in a
-periodic box they are right up to half its length. The rows are sums over the
+periodic box they are right up to half its length. Displacements add up the
+nearest-image steps between rows, so they are right for any distance as long
+as no particle moves half a period between two rows; across rotational
+periodic sides they are not taken (`X2` and `DX` columns `nan`). The rows are sums over the
 members in the order of their ids, the same on any number of ranks, bit for
 bit. Restart files carry each origin (the members, their velocities at the
-origin and the pairs' separations), so a restarted run continues the rows
+origin and displacements since, and the pairs' separations), so a restarted run continues the rows
 exactly; a restarted run appends to the file, after its `# mallard-run` line.
 
 ![Velocity autocorrelation coefficient and pair dispersion of tracers in solid-body rotation against their exact values](../images/guide/particle_lagrangian-light.svg#gh-light-mode-only)

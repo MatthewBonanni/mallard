@@ -1789,8 +1789,10 @@ step and id. At most 8 entries.
 The Lagrangian velocity autocorrelation of the particles from an origin
 ([Lagrangian statistics](guide/particles.md#lagrangian-statistics)): per row
 `step`, `t`, `TAU` (`t` less the origin's), `COUNT`, the velocity
-covariances `C_XX`, `C_YY`, (`C_ZZ`) between the origin and `t`, and `RHO`,
-their sum over its value at the origin.
+covariances `C_XX`, `C_YY`, (`C_ZZ`) between the origin and `t`, `RHO`,
+their sum over its value at the origin, and the single-particle dispersion:
+the mean squared displacement since the origin `X2`, its components `X2_X`,
+`X2_Y`, (`X2_Z`) and the mean displacement `DX_X`, `DX_Y`, (`DX_Z`).
 
 | Key | Description |
 |---|---|
