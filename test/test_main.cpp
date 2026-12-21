@@ -157,8 +157,6 @@ int main(int argc, char** argv) {
         delete listeners.Release(listeners.default_result_printer());
         listeners.Append(new RankFailures);
     }
-    auto * others = new OtherRankFailures;
-    ::testing::UnitTest::GetInstance()->listeners().Append(others);
     if (const char * limit = std::getenv("MALLARD_TEST_TIMEOUT")) {
         ::testing::UnitTest::GetInstance()->listeners().Append(new Watchdog(std::atof(limit)));
     }
@@ -167,6 +165,10 @@ int main(int argc, char** argv) {
         Solver::set_cuda_graphs_off(true);
     }
     if (!install_scratch_directories()) return 1;
+    // Appended last, so called first when a test ends: a failed rank must not enter another listener's collective before
+    // the ranks agree
+    auto * others = new OtherRankFailures;
+    ::testing::UnitTest::GetInstance()->listeners().Append(others);
     Kokkos::initialize(argc, argv);
     const int result = comm::allreduce(int32_t(RUN_ALL_TESTS()), comm::Op::MAX);
     others->report();
