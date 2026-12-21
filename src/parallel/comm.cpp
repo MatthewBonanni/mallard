@@ -177,7 +177,7 @@ std::optional<RankError> agree_on_errors(const std::string & error, const double
     MPI_Request request;
     check(MPI_Iallreduce(MPI_IN_PLACE, from, 1, MPI_INT, MPI_MIN, c, &request), "MPI_Iallreduce");
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(patience);
-    for (int done = 0; !done;) {
+    for (int done = 0;;) {
         check(MPI_Test(&request, &done, MPI_STATUS_IGNORE), "MPI_Test");
         if (done) break;
         if (!error.empty() && std::chrono::steady_clock::now() > deadline) return std::nullopt;
@@ -342,6 +342,7 @@ std::optional<RankError> agree_on_errors(const std::string & error, double) {
     if (error.empty()) return RankError{};
     return RankError{0, error};
 }
+
 std::vector<std::string> allgather(const std::string & value) { return {value}; }
 
 void abort(int code) { std::exit(code); }
