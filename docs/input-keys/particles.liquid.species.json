@@ -11,6 +11,7 @@
   "examples/flash_boiling/input.toml",
   "examples/methane_spray/input.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
+  "tools/dev/catalog_inputs/2d/multicomponent_droplets.toml",
   "tools/dev/catalog_inputs/2d/named_liquid.toml"
  ],
  "type": "string"

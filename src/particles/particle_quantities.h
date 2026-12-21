@@ -43,27 +43,35 @@ inline constexpr uint32_t MAX_REGIONS = 4;
  *        at the particle RHO, U_X, U_Y, (U_Z), P, T, the particle velocity V_X,
  *        V_Y, (V_Z), temperature T_P and diameter D_P, its density RHO_P and
  *        a droplet liquid's viscosity MU_P, conductivity K_P and surface
- *        tension SIGMA_P, then the quantities, then in(region) of each region read.
+ *        tension SIGMA_P, the mass fractions Y_P_<species> of the components of
+ *        a droplet liquid of several (N_COMPOSITION slots, MAX_COMPONENTS of
+ *        particle_evaporation.h), then the quantities, then in(region) of each
+ *        region read.
  */
 inline constexpr uint32_t VAR_T = N_DIM, VAR_RHO = N_DIM + 1, VAR_U = N_DIM + 2, VAR_P = 2 * N_DIM + 2,
                           VAR_TEMPERATURE = 2 * N_DIM + 3, VAR_V = 2 * N_DIM + 4, VAR_TP = 3 * N_DIM + 4,
                           VAR_DP = 3 * N_DIM + 5, VAR_MATERIAL = 3 * N_DIM + 6, N_MATERIAL = 4,
-                          N_BASE_VARIABLES = VAR_MATERIAL + N_MATERIAL;
+                          VAR_COMPOSITION = VAR_MATERIAL + N_MATERIAL, N_COMPOSITION = 8,
+                          N_BASE_VARIABLES = VAR_COMPOSITION + N_COMPOSITION;
 inline constexpr uint32_t MAX_VARIABLES = N_BASE_VARIABLES + MAX_QUANTITIES + MAX_REGIONS;
 
-/** @brief The names of the first N_BASE_VARIABLES variables. */
-std::vector<std::string> base_variables();
+/**
+ * @brief The names of the first N_BASE_VARIABLES variables; Y_P_<species> of the vapor species of the components
+ *        of a liquid of several, empty (which kexpr leaves out of its messages) otherwise.
+ */
+std::vector<std::string> base_variables(const std::vector<std::string> & components = {});
 
 /**
  * @brief The first N_BASE_VARIABLES variables: the position x, the time t, the
  *        gas state W = [rho, u, p] at the particle and its temperature T (NaN
  *        where expressions have none), the particle velocity v, the particle
- *        temperature *Tp, or T if Tp is null, its diameter d (NaN for tracers), and
- *        its density, viscosity, conductivity and surface tension (NaN where it has none).
+ *        temperature *Tp, or T if Tp is null, its diameter d (NaN for tracers),
+ *        its density, viscosity, conductivity and surface tension (NaN where it
+ *        has none), and its liquid's mass fractions (NaN where it has none).
  */
 KOKKOS_INLINE_FUNCTION void fill_base(double * vars, const rtype * x, const double t, const rtype * W, const rtype * v,
                                       const double * Tp, const double T, const double d,
-                                      const double (&material)[N_MATERIAL]) {
+                                      const double (&material)[N_MATERIAL], const double (&composition)[N_COMPOSITION]) {
     FOR_I_DIM vars[i] = static_cast<double>(x[i]);
     vars[VAR_T] = t;
     vars[VAR_RHO] = static_cast<double>(W[0]);
@@ -74,6 +82,7 @@ KOKKOS_INLINE_FUNCTION void fill_base(double * vars, const rtype * x, const doub
     vars[VAR_TP] = Tp ? *Tp : T;
     vars[VAR_DP] = d;
     for (uint32_t k = 0; k < N_MATERIAL; k++) vars[VAR_MATERIAL + k] = material[k];
+    for (uint32_t k = 0; k < N_COMPOSITION; k++) vars[VAR_COMPOSITION + k] = composition[k];
 }
 
 /** @brief A quantity on the device. */
@@ -178,8 +187,10 @@ class Quantities {
          * @param table [particles].
          * @param first_column Values per slot before the quantities in the particle block.
          * @param temperature Whether the gas temperature at the particle is known (single gases).
+         * @param components The vapor species of a droplet liquid of several components (base_variables()).
          */
-        void init(const Input & table, region::Regions & regions, uint32_t first_column, bool temperature);
+        void init(const Input & table, region::Regions & regions, uint32_t first_column, bool temperature,
+                  const std::vector<std::string> & components = {});
 
         uint32_t size() const { return static_cast<uint32_t>(m_specs.size()); }
         uint32_t n_integrated() const { return m_integrated; }
@@ -214,6 +225,7 @@ class Quantities {
         region::Regions * m_regions = nullptr;
         bool m_temperature = false;
         bool m_time = false;
+        std::vector<std::string> m_components;
         std::vector<QuantitySpec> m_specs;
         std::vector<std::string> m_names, m_summary;
         std::vector<kexpr::Program> m_programs;

@@ -190,6 +190,7 @@ struct Record {
     double w;
     double m;
     std::vector<double> q;
+    std::vector<double> masses;  // of the components of a droplet liquid of several: the last's is m less the others'
 };
 
 /** @brief The diameter over cell size above which mallard check warns (W-PARTICLE-SIZE). */
@@ -294,6 +295,14 @@ class Particles {
         /** @brief The particle block of the solver's state. */
         const ParticleView & values() const { return x; }
 
+        /** @brief The droplets' model: their liquid, its evaporation and the gas they evaporate into. */
+        const particles::Droplet & get_droplet() const { return droplet; }
+
+        /** @brief The vapor species of the components of a droplet liquid of several, else none. */
+        std::vector<std::string> composition_names() const {
+            return is_droplet && droplet.multicomponent() ? vapor_names : std::vector<std::string>{};
+        }
+
         /** @brief The names of the quantities, in the order of Record::q. */
         const std::vector<std::string> & quantity_names() const { return quantities.names(); }
 
@@ -369,8 +378,8 @@ class Particles {
          */
         particles::Validity validity(double limit) const;
 
-        /** @brief The droplets' boiling temperature at pressure p (host). */
-        double boiling_temperature(double p) const { return droplet.liquid.boiling_temperature_at(p); }
+        /** @brief The boiling temperature at pressure p of the seeds' liquid (its bubble temperature of several components; host). */
+        double boiling_temperature(double p) const;
 
         /** @brief Whether droplets flash-boil when superheated (flash_boiling, not "none"). */
         bool flash_boiling() const { return is_droplet && droplet.flash != particles::FlashBoiling::NONE; }
@@ -618,7 +627,8 @@ class Particles {
          *        transfer and droplets), PARTICLE_E (energies of two-way coupled solid particles and of
          *        droplets), PARTICLE_P and PARTICLE_M (momenta and masses of droplets), PARTICLE_Q_<name> (per
          *        quantity), PARTICLE_HISTORY (with the Basset force, Solid::History per particle) and
-         *        PARTICLE_REMOVED (left the domain, lost, stuck, evaporated).
+         *        PARTICLE_COMPONENTS (the component masses but the last's of droplets of several, Droplet's
+         *        block order) and PARTICLE_REMOVED (left the domain, lost, stuck, evaporated).
          */
         RestartArrays restart_arrays() const;
 
@@ -663,6 +673,9 @@ class Particles {
         /** @brief The fields of the crossings of this step, from the particles' slots. */
         void evaluate_crossings();
 
+        /** @brief Add the deposition's result per volume to the owned cells of target, the vapors to its species. */
+        void add_deposit(const State & target) const;
+
         /** @brief Keep each slot's position and id, where the next step starts (crossings of surfaces). */
         void remember_positions();
 
@@ -678,6 +691,15 @@ class Particles {
 
         /** @brief Values per slot in aux: those of the quantities, then the history of the Basset force (Solid::History). */
         uint32_t aux_width() const { return quantities.n_aux() + solid.n_history(); }
+
+        /** @brief The critical temperature of the seeds' liquid (by Kay's rule of several components; host). */
+        double seed_critical_temperature() const;
+
+        /** @brief The mass of a seeded droplet of diameter d at temperature T (host). */
+        double seed_mass_of(double d, double T) const;
+
+        /** @brief The block values after the position of a seeded droplet of mass M, velocity v and temperature T (host). */
+        void seed_values(double M, const rtype * v, double T, rtype * y) const;
 
         /** @brief Where inject() puts new particles. */
         particles::InjectionTarget injection_target() const;
@@ -722,8 +744,9 @@ class Particles {
         particles::Solid solid;
         particles::Droplet droplet;
         particles::Breakup breakup;
-        std::string vapor_name;
-        std::string liquid_tables;  // the setup log's line of a library liquid's tables
+        std::vector<std::string> vapor_names;    // of the liquid's components
+        std::vector<std::string> liquid_tables;  // the setup log's line of each library liquid's tables ("" for others)
+        std::vector<double> seed_composition;    // mass fractions of the liquid of the seeds
         double minimum_diameter = 0.0;
         Kokkos::View<rtype **, Kokkos::LayoutRight> scalars;  // (cell, k): mass fractions of the gas (mixtures)
         Kokkos::View<double **, Kokkos::LayoutRight> work;    // (slot, species): droplets' work memory

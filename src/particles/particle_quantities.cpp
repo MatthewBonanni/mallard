@@ -24,7 +24,7 @@
 
 namespace particles {
 
-std::vector<std::string> base_variables() {
+std::vector<std::string> base_variables(const std::vector<std::string> & components) {
     std::vector<std::string> v = {"x", "y"};
     if (N_DIM == 3) v.push_back("z");
     v.push_back("t");
@@ -40,6 +40,9 @@ std::vector<std::string> base_variables() {
     v.push_back("T_P");
     v.push_back("D_P");
     for (const char * m : {"RHO_P", "MU_P", "K_P", "SIGMA_P"}) v.push_back(m);
+    for (uint32_t k = 0; k < N_COMPOSITION; k++) {
+        v.push_back(k < components.size() ? "Y_P_" + components[k] : "");
+    }
     return v;
 }
 
@@ -135,9 +138,9 @@ std::string Quantities::substitute(const std::string & where, const std::string 
 }
 
 std::vector<std::string> Quantities::variables(const uint32_t visible) const {
-    std::vector<std::string> v = base_variables();
+    std::vector<std::string> v = base_variables(m_components);
     // Every quantity has its slot, so that the regions' variables come after all of them
-    for (uint32_t k = 0; k < m_count; k++) v.push_back(k < visible ? m_names[k] : "#" + std::to_string(k));
+    for (uint32_t k = 0; k < m_count; k++) v.push_back(k < visible ? m_names[k] : "");
     for (const auto & r : m_region_names) v.push_back("in_" + r);
     return v;
 }
@@ -154,9 +157,11 @@ kexpr::Program Quantities::compile(const std::string & where, const std::string 
     return p;
 }
 
-void Quantities::init(const Input & table, region::Regions & regions, const uint32_t first_column, const bool temperature) {
+void Quantities::init(const Input & table, region::Regions & regions, const uint32_t first_column, const bool temperature,
+                      const std::vector<std::string> & components) {
     m_regions = &regions;
     m_temperature = temperature;
+    m_components = components;
     if (!contains_optional(table, "quantities")) return;
     const auto entries = find_value<std::vector<Input>>(table, "quantities");
     if (entries.size() > MAX_QUANTITIES) {
@@ -167,7 +172,7 @@ void Quantities::init(const Input & table, region::Regions & regions, const uint
                                     .docs = DOCS});
     }
     m_count = static_cast<uint32_t>(entries.size());
-    const std::vector<std::string> base = base_variables();
+    const std::vector<std::string> base = base_variables(m_components);
     // Every program is compiled before any is stored, with the names of the quantities before it
     for (size_t k = 0; k < entries.size(); k++) {
         const Input & e = entries[k];

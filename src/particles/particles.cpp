@@ -197,13 +197,14 @@ particles::Solid read_solid(const Input & input, const Input & table, const Eule
 }
 
 const std::string DROPLET_DOCS = "docs/guide/particles.md#evaporating-droplets";
+const std::string MULTICOMPONENT_DOCS = "docs/guide/particles.md#multicomponent-droplets";
 
-/** @brief A positive number of [particles.liquid]. */
-double liquid_value(const Input & liquid, const std::string & key, const Dimension & dimension) {
-    if (!contains_optional(liquid, key)) throw missing_key(liquid, "particles.liquid." + key);
+/** @brief A positive number of the liquid table where ([particles.liquid], or an entry of [[particles.liquid]]). */
+double liquid_value(const Input & liquid, const std::string & where, const std::string & key, const Dimension & dimension) {
+    if (!contains_optional(liquid, key)) throw missing_key(liquid, where + "." + key);
     const double value = static_cast<double>(find_real(liquid, key, dimension));
     if (!(value > 0.0) || !std::isfinite(value)) {
-        throw InputError(Diagnostic{.key = "particles.liquid." + key, .line = line_of(liquid, key),
+        throw InputError(Diagnostic{.key = where + "." + key, .line = line_of(liquid, key),
                                     .message = "must be positive", .docs = DROPLET_DOCS});
     }
     return value;
@@ -213,20 +214,21 @@ double liquid_value(const Input & liquid, const std::string & key, const Dimensi
  * @brief The tables of the library fluid of [particles.liquid] (fluid, tolerance), its enthalpy from its boiling
  *        temperature T_b at p_b (from its saturation curve if T_b is NaN), and the setup log's line of them.
  */
-particles::LiquidTables library_tables(const Input & liquid, const double p_b, const double T_b, std::string & line) {
+particles::LiquidTables library_tables(const Input & liquid, const std::string & where, const double p_b, const double T_b,
+                                       std::string & line) {
     std::vector<std::string> names;
     for (const particles::LibraryFluid & f : particles::library_fluids()) names.emplace_back(f.name);
     record_options("particles.liquid.fluid", names);
     const std::string name = find_value<std::string>(liquid, "fluid");
     const particles::LibraryFluid * fluid = particles::find_library_fluid(name);
-    if (!fluid) throw not_accepted(liquid, "particles.liquid.fluid", name, names);
+    if (!fluid) throw not_accepted(liquid, where + ".fluid", name, names);
     const double tolerance = static_cast<double>(find_real_or(liquid, "tolerance", dim::none, 1e-6_r));
     if (!(tolerance >= 1e-10) || !(tolerance <= 1e-2)) {
-        throw InputError(Diagnostic{.key = "particles.liquid.tolerance", .line = line_of(liquid, "tolerance"),
+        throw InputError(Diagnostic{.key = where + ".tolerance", .line = line_of(liquid, "tolerance"),
                                     .message = "must be between 1e-10 and 1e-2", .docs = DROPLET_DOCS});
     }
     if (!particles::coolprop_available()) {
-        throw InputError(Diagnostic{.key = "particles.liquid.fluid", .line = line_of(liquid, "fluid"),
+        throw InputError(Diagnostic{.key = where + ".fluid", .line = line_of(liquid, "fluid"),
                                     .message = "names a fluid of the liquid library, whose properties come from "
                                                "CoolProp, but this build of Mallard has no CoolProp",
                                     .fix = "Build Mallard with -DMallard_ENABLE_COOLPROP=ON (docs/installation.md), or "
@@ -239,7 +241,7 @@ particles::LiquidTables library_tables(const Input & liquid, const double p_b, c
         const double T_ref = std::isnan(T_b) ? source.saturation_temperature(p_b) : T_b;
         const double T_max = particles::table_end(source);
         if (!(T_ref > source.T_triple && T_ref < T_max)) {
-            throw InputError(Diagnostic{.key = "particles.liquid.boiling_pressure", .line = line_of(liquid, "boiling_pressure"),
+            throw InputError(Diagnostic{.key = where + ".boiling_pressure", .line = line_of(liquid, "boiling_pressure"),
                                         .message = "puts the boiling point of " + name + " at " + logging::real(T_ref) +
                                                    " K, outside its liquid range from its triple point " +
                                                    logging::real(source.T_triple) + " K to " + logging::real(T_max) + " K",
@@ -257,89 +259,73 @@ particles::LiquidTables library_tables(const Input & liquid, const double p_b, c
     } catch (const InputError &) {
         throw;
     } catch (const std::runtime_error & e) {
-        throw InputError(Diagnostic{.key = "particles.liquid.fluid", .line = line_of(liquid, "fluid"),
+        throw InputError(Diagnostic{.key = where + ".fluid", .line = line_of(liquid, "fluid"),
                                     .message = std::string("cannot be tabulated: ") + e.what(), .docs = DROPLET_DOCS});
     }
 }
 
 /**
- * @brief The droplets of [particles] and their liquid ([particles.liquid]) in the gas mixture: the vapor
- *        species, the liquid's properties and their consistency up to the critical temperature, the
- *        evaporation model, and the drag and forces as for solid particles.
+ * @brief A liquid of the droplets: the table where ([particles.liquid], or an entry of [[particles.liquid]]), whose
+ *        vapor is a species of the gas mixture; its properties and their consistency up to the critical temperature.
+ *        The curves of a library fluid index its tables, which are appended to table; the caller points the liquid
+ *        at them.
  */
-particles::Droplet read_droplet(const Input & input, const Input & table, const MixtureModel * mixture,
-                                std::string & vapor_name, std::string & tables_line) {
-    if (!mixture || !mixture->viscous()) {
-        throw InputError(Diagnostic{.key = "particles.type",
-                                    .line = line_of(table, "type"),
-                                    .message = mixture ? "\"droplet\" needs the gas's transport properties for the "
-                                                         "evaporation and the drag, but physics.type is \"euler\""
-                                                       : "\"droplet\" evaporates into a gas mixture, but [physics] is "
-                                                         "a single gas",
-                                    .fix = mixture ? "Set type = \"navier_stokes\" in [physics]"
-                                                   : "Give [physics] gas = \"mixture\", a mechanism holding the "
-                                                     "liquid's vapor, and type = \"navier_stokes\"",
-                                    .docs = DROPLET_DOCS});
-    }
-    if (!contains_optional(table, "liquid")) throw missing_key(table, "particles.liquid");
-    const Input & liquid = table.at("liquid");
-    particles::Droplet drop;
-    drop.gas = mixture->device();
-    if (!contains_optional(liquid, "species")) throw missing_key(liquid, "particles.liquid.species");
+particles::Liquid read_liquid(const Input & liquid, const std::string & where, const MixtureModel * mixture,
+                              std::string & vapor_name, std::string & tables_line, std::vector<double> & table) {
+    particles::Liquid l;
+    if (!contains_optional(liquid, "species")) throw missing_key(liquid, where + ".species");
     vapor_name = find_value<std::string>(liquid, "species");
     const std::vector<std::string> names = mixture->species_names();
     const auto found = std::find(names.begin(), names.end(), vapor_name);
-    if (found == names.end()) throw mixture->unknown_species(liquid, "particles.liquid.species", vapor_name);
-    particles::Liquid & l = drop.liquid;
+    if (found == names.end()) throw mixture->unknown_species(liquid, where + ".species", vapor_name);
     l.vapor = static_cast<uint32_t>(found - names.begin());
     // A library fluid's properties are its tables', unless a key gives them
     const bool library = contains_optional(liquid, "fluid");
     const auto given = [&](const char * key) { return !library || contains_optional(liquid, key); };
+    const auto value = [&](const char * key, const Dimension & dimension) { return liquid_value(liquid, where, key, dimension); };
     particles::LiquidTables tables;
     if (library) {
-        if (contains_optional(liquid, "boiling_pressure")) l.boiling_pressure = liquid_value(liquid, "boiling_pressure", dim::pressure);
+        if (contains_optional(liquid, "boiling_pressure")) l.boiling_pressure = value("boiling_pressure", dim::pressure);
         const double T_b = contains_optional(liquid, "boiling_temperature")
-                               ? liquid_value(liquid, "boiling_temperature", dim::temperature)
+                               ? value("boiling_temperature", dim::temperature)
                                : std::numeric_limits<double>::quiet_NaN();
-        tables = library_tables(liquid, l.boiling_pressure, T_b, tables_line);
+        tables = library_tables(liquid, where, l.boiling_pressure, T_b, tables_line);
         l.boiling_temperature = tables.T_ref;
-        Kokkos::View<double *, Kokkos::HostSpace> host("liquid_tables", tables.table.size());
-        std::copy(tables.table.begin(), tables.table.end(), host.data());
-        l.host_table = host;
-        l.table = Kokkos::create_mirror_view_and_copy(Kokkos::DefaultExecutionSpace::memory_space(), host);
+        table = tables.table;
     }
+    l.host_table = table.data();
     const auto at_boiling = [&](const particles::Curve & c) { return c.value(tables.table.data(), l.boiling_temperature); };
     if (given("density")) {
-        l.density = liquid_value(liquid, "density", dim::density);
+        l.density = value("density", dim::density);
     } else {
         l.density_curve = tables.density;
         l.density = at_boiling(tables.density);
     }
     if (given("specific_heat")) {
-        l.specific_heat = liquid_value(liquid, "specific_heat", dim::specific_heat);
+        l.specific_heat = value("specific_heat", dim::specific_heat);
     } else {
         l.enthalpy_curve = tables.enthalpy;
         l.temperature_curve = tables.temperature;
         l.specific_heat = l.specific_heat_at(l.boiling_temperature);
     }
     if (given("latent_heat")) {
-        l.latent_heat = liquid_value(liquid, "latent_heat", dim::velocity_squared);
+        l.latent_heat = value("latent_heat", dim::velocity_squared);
     } else {
         l.latent_curve = tables.latent;
         l.latent_heat = at_boiling(tables.latent);
     }
     if (!library) {
-        l.boiling_temperature = liquid_value(liquid, "boiling_temperature", dim::temperature);
-        if (contains_optional(liquid, "boiling_pressure")) l.boiling_pressure = liquid_value(liquid, "boiling_pressure", dim::pressure);
+        l.boiling_temperature = value("boiling_temperature", dim::temperature);
+        if (contains_optional(liquid, "boiling_pressure")) l.boiling_pressure = value("boiling_pressure", dim::pressure);
     }
-    l.critical_temperature = given("critical_temperature") ? liquid_value(liquid, "critical_temperature", dim::temperature)
+    l.critical_temperature = given("critical_temperature") ? value("critical_temperature", dim::temperature)
                                                            : tables.T_max;
     l.critical_pressure = given("critical_pressure")
-                              ? liquid_value(liquid, "critical_pressure", dim::pressure)
+                              ? value("critical_pressure", dim::pressure)
                               : std::exp(tables.pressure.value(tables.table.data(), tables.T_max));
     if (!(l.critical_temperature > l.boiling_temperature) || !(l.critical_pressure > l.boiling_pressure)) {
-        throw InputError(Diagnostic{.key = !(l.critical_temperature > l.boiling_temperature) ? "particles.liquid.critical_temperature"
-                                                                                           : "particles.liquid.critical_pressure",
+        throw InputError(Diagnostic{.key = where + (!(l.critical_temperature > l.boiling_temperature) ? ".critical_temperature"
+                                                                                                     : ".critical_pressure"),
                                     .line = line_of(liquid, !(l.critical_temperature > l.boiling_temperature)
                                                                 ? "critical_temperature" : "critical_pressure"),
                                     .message = "must be above the boiling point (boiling_temperature at boiling_pressure)",
@@ -356,7 +342,7 @@ particles::Droplet read_droplet(const Input & input, const Input & table, const 
     if (contains_optional(liquid, "antoine")) {
         const std::vector<rtype> c = find_real_vector(liquid, "antoine", dim::none);
         if (c.size() != 3) {
-            throw InputError(Diagnostic{.key = "particles.liquid.antoine", .line = line_of(liquid, "antoine"),
+            throw InputError(Diagnostic{.key = where + ".antoine", .line = line_of(liquid, "antoine"),
                                         .message = "must be [A, B, C] of log10(p / Pa) = A - B / (T / K + C)",
                                         .docs = DROPLET_DOCS});
         }
@@ -368,10 +354,10 @@ particles::Droplet read_droplet(const Input & input, const Input & table, const 
         l.pressure_curve = tables.pressure;
         l.boiling_curve = tables.boiling;
     }
-    const auto transport = [&](const char * key, const Dimension & dimension, double & value, particles::Curve & c,
+    const auto transport = [&](const char * key, const Dimension & dimension, double & v, particles::Curve & c,
                                const particles::Curve & table_curve) {
         if (contains_optional(liquid, key)) {
-            value = liquid_value(liquid, key, dimension);
+            v = value(key, dimension);
         } else if (library) {
             c = table_curve;
         }
@@ -385,7 +371,7 @@ particles::Droplet read_droplet(const Input & input, const Input & table, const 
             const double T = 0.5 * l.boiling_temperature + (l.critical_temperature - 0.5 * l.boiling_temperature) * static_cast<double>(k) / 200.0;
             const double L = h_vapor(T) - l.h_ref - l.sensible(T);
             if (!(L > 0.0)) {
-                throw InputError(Diagnostic{.key = "particles.liquid.specific_heat",
+                throw InputError(Diagnostic{.key = where + ".specific_heat",
                                             .line = line_of(liquid, "specific_heat"),
                                             .message = "makes the latent heat h_v(T) - h_l(T) vanish at T = " +
                                                        logging::real(T) + " K, below the critical temperature: the "
@@ -394,6 +380,116 @@ particles::Droplet read_droplet(const Input & input, const Input & table, const 
                                             .docs = DROPLET_DOCS});
             }
         }
+    }
+    l.host_table = nullptr;
+    return l;
+}
+
+/**
+ * @brief The droplets of [particles] and their liquid in the gas mixture: [particles.liquid], or the components
+ *        of [[particles.liquid]] and the mass fractions of the seeds (composition), the evaporation model, and the
+ *        drag and forces as for solid particles.
+ */
+particles::Droplet read_droplet(const Input & input, const Input & table, const MixtureModel * mixture,
+                                std::vector<std::string> & vapor_names, std::vector<std::string> & tables_lines,
+                                std::vector<double> & composition) {
+    if (!mixture || !mixture->viscous()) {
+        throw InputError(Diagnostic{.key = "particles.type",
+                                    .line = line_of(table, "type"),
+                                    .message = mixture ? "\"droplet\" needs the gas's transport properties for the "
+                                                         "evaporation and the drag, but physics.type is \"euler\""
+                                                       : "\"droplet\" evaporates into a gas mixture, but [physics] is "
+                                                         "a single gas",
+                                    .fix = mixture ? "Set type = \"navier_stokes\" in [physics]"
+                                                   : "Give [physics] gas = \"mixture\", a mechanism holding the "
+                                                     "liquid's vapor, and type = \"navier_stokes\"",
+                                    .docs = DROPLET_DOCS});
+    }
+    if (!contains_optional(table, "liquid")) throw missing_key(table, "particles.liquid");
+    particles::Droplet drop;
+    drop.gas = mixture->device();
+    // [particles.liquid], or one table per component in [[particles.liquid]]
+    const bool listed = table.at("liquid").is_array();
+    const std::vector<Input> entries = listed ? find_value<std::vector<Input>>(table, "liquid")
+                                              : std::vector<Input>{table.at("liquid")};
+    if (entries.empty() || entries.size() > particles::MAX_COMPONENTS) {
+        throw InputError(Diagnostic{.key = "particles.liquid",
+                                    .line = line_of(table, "liquid"),
+                                    .message = "lists " + std::to_string(entries.size()) + " components; a liquid has "
+                                               "1 to " + std::to_string(particles::MAX_COMPONENTS),
+                                    .docs = MULTICOMPONENT_DOCS});
+    }
+    const size_t n = entries.size();
+    std::vector<particles::Liquid> components(n);
+    std::vector<size_t> starts(n);
+    std::vector<double> all_tables;
+    vapor_names.assign(n, "");
+    tables_lines.assign(n, "");
+    composition.assign(n, 1.0);
+    double sum = 0.0;
+    for (size_t k = 0; k < n; k++) {
+        const std::string where = listed ? "particles.liquid[" + std::to_string(k) + "]" : "particles.liquid";
+        std::vector<double> own;
+        components[k] = read_liquid(entries[k], where, mixture, vapor_names[k], tables_lines[k], own);
+        starts[k] = all_tables.size();
+        all_tables.insert(all_tables.end(), own.begin(), own.end());
+        for (size_t j = 0; j < k; j++) {
+            if (components[j].vapor == components[k].vapor) {
+                throw InputError(Diagnostic{.key = where + ".species",
+                                            .line = line_of(entries[k], "species"),
+                                            .message = "is the vapor of component " + std::to_string(j) + " too",
+                                            .fix = "Give each component its own species",
+                                            .docs = MULTICOMPONENT_DOCS});
+            }
+        }
+        if (!listed) {
+            if (contains_optional(entries[k], "mass_fraction")) {
+                throw InputError(Diagnostic{.key = where + ".mass_fraction",
+                                            .line = line_of(entries[k], "mass_fraction"),
+                                            .message = "is for the components of a liquid of several, [[particles.liquid]]",
+                                            .fix = "Remove it",
+                                            .docs = MULTICOMPONENT_DOCS});
+            }
+            continue;
+        }
+        if (!contains_optional(entries[k], "mass_fraction")) throw missing_key(entries[k], where + ".mass_fraction");
+        composition[k] = static_cast<double>(find_real(entries[k], "mass_fraction", dim::none));
+        if (!(composition[k] >= 0.0) || !(composition[k] <= 1.0)) {
+            throw InputError(Diagnostic{.key = where + ".mass_fraction",
+                                        .line = line_of(entries[k], "mass_fraction"),
+                                        .message = "must be between 0 and 1",
+                                        .docs = MULTICOMPONENT_DOCS});
+        }
+        sum += composition[k];
+    }
+    if (listed && !(std::fabs(sum - 1.0) <= 1e-6)) {
+        throw InputError(Diagnostic{.key = "particles.liquid",
+                                    .line = line_of(table, "liquid"),
+                                    .message = "has mass fractions summing to " + logging::real(sum) + ", not 1",
+                                    .fix = "Give the mass fractions of the seeded droplets' liquid, summing to 1",
+                                    .docs = MULTICOMPONENT_DOCS});
+    }
+    if (listed) {
+        for (double & Y : composition) Y /= sum;
+    }
+    // One table of every component's curves, each component pointing at its own
+    Kokkos::View<double *, Kokkos::HostSpace> host("liquid_tables", all_tables.size());
+    std::copy(all_tables.begin(), all_tables.end(), host.data());
+    drop.host_table = host;
+    drop.table = Kokkos::create_mirror_view_and_copy(Kokkos::DefaultExecutionSpace::memory_space(), host);
+    for (size_t k = 0; k < n; k++) {
+        components[k].host_table = drop.host_table.data() + starts[k];
+        components[k].device_table = drop.table.data() + starts[k];
+    }
+    if (n == 1) {
+        drop.liquid = components[0];
+    } else {
+        Kokkos::View<particles::Liquid *, Kokkos::HostSpace> host_components("liquid_components", n);
+        for (size_t k = 0; k < n; k++) host_components(k) = components[k];
+        drop.mixture.n = static_cast<uint32_t>(n);
+        drop.mixture.host_components = host_components;
+        drop.mixture.device_components =
+            Kokkos::create_mirror_view_and_copy(Kokkos::DefaultExecutionSpace::memory_space(), host_components);
     }
     const std::vector<std::string> models = {"abramzon_sirignano", "d2_law"};
     record_options("particles.evaporation", models);
@@ -410,7 +506,10 @@ particles::Droplet read_droplet(const Input & input, const Input & table, const 
     }
     drop.flash = flash == "none" ? particles::FlashBoiling::NONE : particles::FlashBoiling::ADACHI;
     particles::Solid & motion = drop.motion;
-    motion.density = static_cast<rtype>(l.density);
+    // The liquid's density at its boiling point: a mixture's of its components' at theirs, at the seeds' composition
+    double volume = 0.0;
+    for (size_t k = 0; k < n; k++) volume += composition[k] / components[k].density;
+    motion.density = static_cast<rtype>(n == 1 ? drop.liquid.density : 1.0 / volume);
     motion.diameter = positive(table, "diameter", dim::length);
     read_motion(input, table, motion);
     if (motion.history) {
@@ -445,6 +544,13 @@ particles::Breakup read_breakup(const Input & table, const particles::Droplet & 
     particles::Breakup b;
     if (!contains_optional(table, "breakup")) return b;
     const Input & t = table.at("breakup");
+    if (drop.multicomponent()) {
+        throw InputError(Diagnostic{.key = "particles.breakup",
+                                    .line = line_of(t),
+                                    .message = "is not available for droplets of several components yet",
+                                    .fix = "Remove [particles.breakup], or give a liquid of one component",
+                                    .docs = MULTICOMPONENT_DOCS});
+    }
     const std::vector<std::string> flashes = {"none", "senda"};
     record_options("particles.breakup.flash", flashes);
     const std::string flash = find_value_or<std::string>(t, "flash", "none");
@@ -532,7 +638,7 @@ Particles::Start Particles::read_settings(const Input & input, region::Regions &
     R = gas ? static_cast<double>(gas->R) : 0.0;
     Start start;
     if (is_droplet) {
-        droplet = read_droplet(input, table, mixture, vapor_name, liquid_tables);
+        droplet = read_droplet(input, table, mixture, vapor_names, liquid_tables, seed_composition);
         solid = droplet.motion;
         if (contains_optional(table, "velocity")) {
             const std::vector<rtype> v = read_vector(table, "velocity", dim::velocity);
@@ -542,7 +648,7 @@ Particles::Start Particles::read_settings(const Input & input, region::Regions &
         if (!contains_optional(table, "temperature")) throw missing_key(table, "particles.temperature");
         start.T = positive(table, "temperature", dim::temperature);
         start.T_given = true;
-        if (!(static_cast<double>(start.T) < droplet.liquid.critical_temperature)) {
+        if (!(static_cast<double>(start.T) < seed_critical_temperature())) {
             throw InputError(Diagnostic{.key = "particles.temperature",
                                         .line = line_of(table, "temperature"),
                                         .message = "is at or above the liquid's critical temperature",
@@ -556,7 +662,7 @@ Particles::Start Particles::read_settings(const Input & input, region::Regions &
                                         .docs = DROPLET_DOCS});
         }
         minimum_diameter = static_cast<double>(d_min);
-        droplet.minimum_mass = droplet.mass_of(static_cast<double>(d_min), static_cast<double>(start.T));
+        droplet.minimum_mass = seed_mass_of(static_cast<double>(d_min), static_cast<double>(start.T));
         breakup = read_breakup(table, droplet, static_cast<double>(start.T));
     } else if (is_solid) {
         solid = read_solid(input, table, gas);
@@ -606,7 +712,7 @@ Particles::Start Particles::read_settings(const Input & input, region::Regions &
         }
         solid.energy_state = coupled && heated;
     }
-    start.first_quantity = is_droplet ? N_DIM + particles::Droplet::N_VALUES
+    start.first_quantity = is_droplet ? N_DIM + droplet.n_values()
                                     : is_solid ? 2 * N_DIM + (heated ? 1 : 0)
                                                : N_DIM;
     // Subgrid dispersion of the seeds, the injectors' default, and of each injector
@@ -646,7 +752,7 @@ Particles::Start Particles::read_settings(const Input & input, region::Regions &
         dispersion.Sc_t = static_cast<double>(LES::from_input(input, true).Sc_t);
     }
     sort_interval = find_value_or<uint64_t>(table, "sort_interval", 10);
-    quantities.init(table, regions, start.first_quantity, R > 0.0 || is_droplet);
+    quantities.init(table, regions, start.first_quantity, R > 0.0 || is_droplet, composition_names());
     probes.init(table, regions, quantities);
     return start;
 }
@@ -766,13 +872,13 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
     std::vector<uint64_t> new_ids;
     std::vector<uint32_t> new_cells;
     std::vector<rtype> new_values;  // persistent() per particle
-    const rtype seed_mass = is_droplet ? static_cast<rtype>(droplet.mass_of(static_cast<double>(solid.diameter), static_cast<double>(T_seed))) : 0.0_r;
+    const rtype seed_mass = is_droplet ? static_cast<rtype>(seed_mass_of(static_cast<double>(solid.diameter), static_cast<double>(T_seed))) : 0.0_r;
     const auto fresh = [&](const Point & p) {
         for (size_t d = 0; d < N_DIM; d++) new_values.push_back(static_cast<rtype>(p[d]));
         if (is_droplet) {
-            rtype y[particles::Droplet::N_VALUES];
-            droplet.values(static_cast<double>(seed_mass), v_seed.data(), static_cast<double>(T_seed), y);
-            for (const rtype value : y) new_values.push_back(value);
+            rtype y[particles::Droplet::MAX_VALUES];
+            seed_values(static_cast<double>(seed_mass), v_seed.data(), static_cast<double>(T_seed), y);
+            for (uint32_t k = 0; k < droplet.n_values(); k++) new_values.push_back(y[k]);
         } else if (is_solid) {
             FOR_I_DIM new_values.push_back(v_seed[i]);
         }
@@ -848,6 +954,16 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
                            !restored_DE || restored_DE->size() != n_restored)) {
             throw std::runtime_error("particles: the restart file's droplet arrays are inconsistent.");
         }
+        // The component masses of a liquid of as many components continue too; droplets of another liquid keep
+        // their mass, velocity and temperature, with the seeds' composition
+        const uint32_t n_parts = is_droplet ? droplet.n_values() - particles::Droplet::N_VALUES : 0;
+        const std::vector<double> * restored_C = restored_M ? find_array("PARTICLE_COMPONENTS") : nullptr;
+        const bool same_liquid = restored_M && (restored_C ? n_parts > 0 && restored_C->size() == size_t(n_parts) * n_restored
+                                                           : n_parts == 0);
+        const std::vector<double> * restored_TP = restored_M && !same_liquid ? find_array("PARTICLE_T") : nullptr;
+        if (restored_M && !same_liquid && (!restored_TP || restored_TP->size() != n_restored)) {
+            throw std::runtime_error("particles: the restart file's droplets have no temperatures.");
+        }
         // Subgrid velocities continue; particles of a file without them start at rest, the seeds' setting
         const std::vector<double> * restored_usgs = dispersion_column > 0 ? find_array("PARTICLE_U_SGS") : nullptr;
         const std::vector<double> * restored_dispersed = restored_usgs ? find_array("PARTICLE_SGS") : nullptr;
@@ -908,14 +1024,22 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
             fresh(p);
             if (is_droplet) {
                 rtype * y = &new_values[at + N_DIM];
-                if (restored_M) {
+                if (same_liquid) {
                     for (size_t d = 0; d < N_DIM; d++) y[particles::Droplet::MOMENTUM + d] = static_cast<rtype>((*restored_P)[N_DIM * k + d]);
                     y[particles::Droplet::ENERGY] = static_cast<rtype>((*restored_DE)[k]);
                     y[particles::Droplet::MASS] = static_cast<rtype>((*restored_M)[k]);
+                    for (uint32_t j = 0; j < n_parts; j++) {
+                        y[particles::Droplet::N_VALUES + j] = static_cast<rtype>((*restored_C)[size_t(n_parts) * k + j]);
+                    }
+                } else if (restored_M) {
+                    const double M = (*restored_M)[k];
+                    rtype v[N_DIM];
+                    for (size_t d = 0; d < N_DIM; d++) v[d] = static_cast<rtype>(M > 0.0 ? (*restored_P)[N_DIM * k + d] / M : 0.0);
+                    seed_values(M, v, (*restored_TP)[k], y);
                 } else if (restored_v) {
                     rtype v[N_DIM];
                     for (size_t d = 0; d < N_DIM; d++) v[d] = static_cast<rtype>((*restored_v)[N_DIM * k + d]);
-                    droplet.values(static_cast<double>(seed_mass), v, static_cast<double>(T_seed), y);
+                    seed_values(static_cast<double>(seed_mass), v, static_cast<double>(T_seed), y);
                 }
             } else if (restored_v) {
                 for (size_t d = 0; d < N_DIM; d++) new_values[at + N_DIM + d] = static_cast<rtype>((*restored_v)[N_DIM * k + d]);
@@ -1054,9 +1178,12 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
     if (is_solid && injects()) at_gas = Kokkos::View<uint8_t *>("particle_at_gas", capacity);
     if (distributed) slots = Kokkos::View<uint32_t *>("particle_slots", capacity);
     if (is_solid) {
-        const uint32_t n_start = is_droplet ? particles::Droplet::n_start() : solid.n_start();
+        const uint32_t n_start = is_droplet ? droplet.n_start() : solid.n_start();
         step_start = Kokkos::View<rtype **, Kokkos::LayoutRight>("particle_step_start", capacity, n_start);
-        deposition.init(*mesh, walker, global_cell, capacity, 0, N_CONSERVATIVE, deposition_width, distributed);
+        // A multicomponent liquid's vapors but the last in species columns; the last's is the rest of the mass
+        const uint32_t n_vapors = is_droplet ? droplet.n_exchanged() - N_CONSERVATIVE : 0;
+        deposition.init(*mesh, walker, global_cell, capacity, n_vapors, N_CONSERVATIVE + n_vapors, deposition_width,
+                        distributed);
     }
     if (is_droplet) work = Kokkos::View<double **, Kokkos::LayoutRight>("particle_work", capacity, droplet.gas.n_species);
     if (breakup.model == particles::BreakupModel::KH_RT) {
@@ -1250,7 +1377,8 @@ void Particles::velocity(const ParticleView & x_stage, const ParticleView & dxdt
                 FOR_I_CONSERVATIVE for (uint8_t k = 0; k < N_DIM; k++) G[i * N_DIM + k] = Gp(s, i, k);
             }
             const rtype step_dt = dt_device ? *dt_device : dt;
-            rtype out[N_CONSERVATIVE];
+            rtype out[particles::Droplet::MAX_EXCHANGED];
+            uint32_t n_out = N_CONSERVATIVE;
             if (drops) {
                 const rtype * Yc = &Y(pc(s), 0);
                 drop.rates(Ws, G, Yc, values, values + N_DIM, step_dt, first_stage,
@@ -1258,8 +1386,9 @@ void Particles::velocity(const ParticleView & x_stage, const ParticleView & dxdt
                 drop.velocity(values + N_DIM, v);
                 Tp = drop.temperature(values + N_DIM);
                 T_gas = drop.gas_temperature(Ws, Yc);
-                d = drop.diameter_of(static_cast<double>(values[N_DIM + particles::Droplet::MASS]), Tp);
+                d = drop.diameter(values + N_DIM, Tp);
                 if (two) drop.exchange(values, values + N_DIM, rate, out);
+                n_out = drop.n_exchanged();
             } else {
                 sphere.rates(Ws, G, values, values + N_DIM, step_dt, first_stage, start.data() + size_t(n_start) * s,
                              rate, history ? a.data() + size_t(n_aux) * s + n_quantity_aux : nullptr,
@@ -1269,7 +1398,9 @@ void Particles::velocity(const ParticleView & x_stage, const ParticleView & dxdt
                 if (heat) Tp = static_cast<double>(sphere.temperature(values + N_DIM));
                 if (two) sphere.exchange(values, values + N_DIM, rate, out);
             }
-            if (two) FOR_I_CONSERVATIVE sources(s, i) = static_cast<double>(parcel * out[i]);
+            if (two) {
+                for (uint32_t i = 0; i < n_out; i++) sources(s, i) = static_cast<double>(parcel * out[i]);
+            }
         } else {
             FOR_I_DIM v[i] = Ws[1 + i];
             if (dc > 0) {
@@ -1301,9 +1432,9 @@ void Particles::velocity(const ParticleView & x_stage, const ParticleView & dxdt
         rtype * row = a.data() + size_t(n_aux) * s;
         const double t = timed ? static_cast<double>(time()) : 0.0;
         double vars[particles::MAX_VARIABLES];
-        double material[particles::N_MATERIAL];
-        drop.material(drops, rho_solid, Tp, material);
-        particles::fill_base(vars, values, t, Ws, v, heat || drops ? &Tp : nullptr, T_gas, d, material);
+        double material[particles::N_MATERIAL], composition[particles::N_COMPOSITION];
+        drop.material(drops, rho_solid, values + N_DIM, Tp, material, composition);
+        particles::fill_base(vars, values, t, Ws, v, heat || drops ? &Tp : nullptr, T_gas, d, material, composition);
         q.fill(vars, values, row, rate);
         if (observe) q.observe(vars, t, row);
     });
@@ -1321,15 +1452,34 @@ void Particles::couple(const ParticleView & x_stage, const State & rhs,
                        const std::function<void(const State &)> & exchange) {
     if (!coupled) return;
     deposition.deposit(id, cell, x_stage, width, exchange);
+    add_deposit(rhs);
+}
+
+void Particles::add_deposit(const State & target) const {
     const StateView q = deposition.result().flow;
-    const StateView r = rhs.flow;
-    const SpeciesView r_species = rhs.species;
+    const SpeciesView q_vapors = deposition.result().species;
+    const StateView r = target.flow;
+    const SpeciesView r_species = target.species;
     const auto V = mesh->cell_measure;
     const bool vapor = is_droplet;
-    const uint32_t k_v = droplet.liquid.vapor;
-    gated::parallel_for("particle_coupling", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
+    if (!vapor || !droplet.multicomponent()) {
+        const uint32_t k_v = droplet.liquid.vapor;
+        gated::parallel_for("particle_coupling", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
+            FOR_I_CONSERVATIVE r(c, i) += q(c, i) / V(c);
+            if (vapor) r_species(c, k_v) += q(c, 0) / V(c);
+        });
+        return;
+    }
+    // Each vapor but the last from its column, the last the rest of the mass
+    const particles::LiquidMixture liquid = droplet.mixture;
+    gated::parallel_for("particle_coupling_vapors", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
         FOR_I_CONSERVATIVE r(c, i) += q(c, i) / V(c);
-        if (vapor) r_species(c, k_v) += q(c, 0) / V(c);
+        rtype rest = q(c, 0);
+        for (uint32_t k = 0; k + 1 < liquid.n; k++) {
+            r_species(c, liquid[k].vapor) += q_vapors(c, k) / V(c);
+            rest -= q_vapors(c, k);
+        }
+        r_species(c, liquid[liquid.n - 1].vapor) += rest / V(c);
     });
 }
 
@@ -1439,26 +1589,21 @@ void Particles::remove_evaporated(const State & state, const std::function<void(
     const bool two = coupled;
     const auto values = deposition.slot_values();
     const auto removed = n_removed;
+    const uint32_t n_out = droplet.n_exchanged();
     // What the gas receives from the droplets removed, 0 from the others; positions are in the start cells' frames
     gated::parallel_for("particle_evaporated", capacity, KOKKOS_LAMBDA(const uint32_t s) {
         if (ids(s) == EMPTY) return;
         const rtype * y = xs.data() + size_t(w) * s + N_DIM;
         const bool gone = !(static_cast<double>(y[particles::Droplet::MASS]) >= m_min);
-        double out[N_CONSERVATIVE];
+        double out[particles::Droplet::MAX_EXCHANGED];
         drop.remains(y, out);
-        if (two) FOR_I_CONSERVATIVE values(s, i) = gone ? static_cast<double>(prop(s, 1)) * out[i] : 0.0;
+        if (two) {
+            for (uint32_t i = 0; i < n_out; i++) values(s, i) = gone ? static_cast<double>(prop(s, 1)) * out[i] : 0.0;
+        }
     });
     if (coupled) {
         deposition.deposit(id, cell, x, width, exchange);
-        const StateView q = deposition.result().flow;
-        const StateView U = state.flow;
-        const SpeciesView rhoY = state.species;
-        const auto V = mesh->cell_measure;
-        const uint32_t k_v = droplet.liquid.vapor;
-        gated::parallel_for("particle_evaporated_cells", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
-            FOR_I_CONSERVATIVE U(c, i) += q(c, i) / V(c);
-            rhoY(c, k_v) += q(c, 0) / V(c);
-        });
+        add_deposit(state);
     }
     gated::parallel_for("particle_evaporated_remove", capacity, KOKKOS_LAMBDA(const uint32_t s) {
         if (ids(s) == EMPTY) return;
@@ -1477,8 +1622,15 @@ std::vector<std::string> Particles::field_names(const Input & input) {
     FOR_I_DIM names.push_back(std::string("PARTICLE_U_") + "XYZ"[i]);
     if (find_value_or<std::string>(table, "coupling", "one-way") == "two-way") {
         for (const auto & name : CONSERVATIVE_NAMES) names.push_back("PARTICLE_SOURCE_" + std::string(name));
-        if (type == "droplet" && table.contains("liquid") && table.at("liquid").contains("species")) {
-            names.push_back("PARTICLE_SOURCE_RHOY_" + find_value<std::string>(table.at("liquid"), "species"));
+        if (type == "droplet" && table.contains("liquid")) {
+            const Input & liquid = table.at("liquid");
+            const std::vector<Input> entries = liquid.is_array() ? find_value<std::vector<Input>>(table, "liquid")
+                                                                 : std::vector<Input>{liquid};
+            for (const Input & entry : entries) {
+                if (entry.is_table() && entry.contains("species")) {
+                    names.push_back("PARTICLE_SOURCE_RHOY_" + find_value<std::string>(entry, "species"));
+                }
+            }
         }
     }
     return names;
@@ -1529,8 +1681,9 @@ void Particles::fields(Kokkos::View<rtype *[N_CONSERVATIVE]> W, FaceReconstructi
     const auto a = aux;
     const bool history = solid.history;
     const uint32_t history_at = quantities.n_aux();
-    constexpr uint32_t MAX_START = particles::Droplet::N_START;
+    constexpr uint32_t MAX_START = particles::Droplet::MAX_START;
     static_assert(particles::Solid::TAU_T + 1 <= MAX_START);
+    const uint32_t n_out = is_droplet ? droplet.n_exchanged() : N_CONSERVATIVE;
     gated::parallel_for("particle_field_sources", capacity, KOKKOS_LAMBDA(const uint32_t s) {
         if (ids(s) == EMPTY) return;
         particles::Solid sphere = shared;
@@ -1538,7 +1691,8 @@ void Particles::fields(Kokkos::View<rtype *[N_CONSERVATIVE]> W, FaceReconstructi
         const rtype parcel = prop(s, 1);
         const rtype * position = xs.data() + size_t(w) * s;
         const rtype * y = position + N_DIM;
-        rtype Ws[N_CONSERVATIVE], G[N_CONSERVATIVE * N_DIM] = {}, start[MAX_START], rate[2 * N_DIM + 2], o[N_CONSERVATIVE];
+        rtype Ws[N_CONSERVATIVE], G[N_CONSERVATIVE * N_DIM] = {}, start[MAX_START],
+            rate[N_DIM + particles::Droplet::MAX_VALUES], o[particles::Droplet::MAX_EXCHANGED];
         FOR_I_CONSERVATIVE Ws[i] = Wp(s, i);
         if (Gp.extent(0) > 0) {
             FOR_I_CONSERVATIVE for (uint8_t d = 0; d < N_DIM; d++) G[i * N_DIM + d] = Gp(s, i, d);
@@ -1556,13 +1710,22 @@ void Particles::fields(Kokkos::View<rtype *[N_CONSERVATIVE]> W, FaceReconstructi
                          started ? h[particles::Solid::T_LAST] : 0.0_r);
             sphere.exchange(position, y, rate, o);
         }
-        FOR_I_CONSERVATIVE values(s, i) = static_cast<double>(parcel * o[i]);
+        for (uint32_t i = 0; i < n_out; i++) values(s, i) = static_cast<double>(parcel * o[i]);
     });
     deposition.deposit(ids, cell, xs, w, exchange);
     const StateView q = deposition.result().flow;
+    const SpeciesView q_vapors = deposition.result().species;
+    const uint32_t n_parts = n_out - N_CONSERVATIVE;
     gated::parallel_for("particle_field_source_cells", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
         FOR_I_CONSERVATIVE out(c, N_DIM + 2 + i) = q(c, i) / V(c);
-        if (drops) out(c, N_DIM + 2 + N_CONSERVATIVE) = q(c, 0) / V(c);
+        if (!drops) return;
+        // The vapor of each component, the last's the rest of the mass
+        rtype rest = q(c, 0);
+        for (uint32_t k = 0; k < n_parts; k++) {
+            out(c, N_DIM + 2 + N_CONSERVATIVE + k) = q_vapors(c, k) / V(c);
+            rest -= q_vapors(c, k);
+        }
+        out(c, N_DIM + 2 + N_CONSERVATIVE + n_parts) = rest / V(c);
     });
 }
 
@@ -1774,7 +1937,7 @@ void Particles::conditional_values(const Kokkos::View<int32_t *> & codes, const 
             const double M = static_cast<double>(y[N_DIM + particles::Droplet::MASS]);
             const double Tp = drop.temperature(y + N_DIM);
             drop.velocity(y + N_DIM, v);
-            own[particles::COND_D] = drop.diameter_of(M, Tp);
+            own[particles::COND_D] = drop.diameter(y + N_DIM, Tp);
             own[particles::COND_T] = Tp;
             own[particles::COND_M] = M;
             own[particles::COND_MDOT] = 0.0;
@@ -1784,8 +1947,7 @@ void Particles::conditional_values(const Kokkos::View<int32_t *> & codes, const 
                 for (int32_t i = 0; i <= N_DIM; i++) W[1 + i] = sampler(c, CellSampler::FIRST_PRIMITIVE + i);
                 rtype * Ys = &Y(s, 0);
                 for (uint32_t k = 0; k < n_species; k++) Ys[k] = sampler.rhoY(c, k) / W[0];
-                own[particles::COND_MDOT] =
-                    drop.transfer(W, G, Ys, y, v, Kokkos::fmin(Tp, drop.liquid.critical_temperature), M, &scratch(s, 0)).mdot;
+                own[particles::COND_MDOT] = drop.evaporation_rate(W, G, Ys, y, y + N_DIM, v, Tp, &scratch(s, 0));
             }
         } else if (inertia) {
             const double d = static_cast<double>(prop(s, 0));
@@ -1859,11 +2021,11 @@ void Particles::write_probes(const uint64_t step, const double t) {
             drop.velocity(values + N_DIM, v);
             Tp = drop.temperature(values + N_DIM);
             T_gas = drop.gas_temperature(Ws, &Y(pc(s), 0));
-            d = drop.diameter_of(static_cast<double>(values[N_DIM + particles::Droplet::MASS]), Tp);
+            d = drop.diameter(values + N_DIM, Tp);
         }
-        double material[particles::N_MATERIAL];
-        drop.material(drops, rho_solid, Tp, material);
-        particles::fill_base(vars, values, t, Ws, v, heat || drops ? &Tp : nullptr, T_gas, d, material);
+        double material[particles::N_MATERIAL], composition[particles::N_COMPOSITION];
+        drop.material(drops, rho_solid, values + N_DIM, Tp, material, composition);
+        particles::fill_base(vars, values, t, Ws, v, heat || drops ? &Tp : nullptr, T_gas, d, material, composition);
         q.fill(vars, values, a.data() + size_t(n_aux) * s, nullptr);
         const double p[3] = {vars[0], vars[1], N_DIM == 3 ? vars[N_DIM - 1] : 0.0};
         for (uint32_t j = 0; j < n; j++) {
@@ -2072,8 +2234,7 @@ particles::Validity Particles::validity(const double limit) const {
     const uint32_t w = width;
     gated::parallel_reduce("particle_size_ratio", capacity, KOKKOS_LAMBDA(const uint32_t s, double & m, uint64_t & n) {
         if (ids(s) == EMPTY) return;
-        const double d = drops ? drop.diameter_of(static_cast<double>(xs(size_t(w) * s + N_DIM + particles::Droplet::MASS)),
-                                                  drop.temperature(&xs(size_t(w) * s + N_DIM)))
+        const double d = drops ? drop.diameter(&xs(size_t(w) * s + N_DIM), drop.temperature(&xs(size_t(w) * s + N_DIM)))
                                : static_cast<double>(prop(s, 0));
         const double ratio = d / Kokkos::pow(static_cast<double>(V(start(s))), 1.0 / N_DIM);
         m = Kokkos::fmax(m, ratio);
@@ -2084,6 +2245,32 @@ particles::Validity Particles::validity(const double limit) const {
         v.n_large = comm::allreduce(v.n_large, comm::Op::SUM);
     }
     return v;
+}
+
+double Particles::seed_critical_temperature() const {
+    if (!droplet.multicomponent()) return droplet.liquid.critical_temperature;
+    double X[particles::MAX_COMPONENTS];
+    droplet.mixture.mole_fractions(seed_composition.data(), X);
+    return droplet.mixture.critical_temperature(X);
+}
+
+double Particles::seed_mass_of(const double d, const double T) const {
+    return droplet.multicomponent() ? droplet.mass_of(d, T, seed_composition.data()) : droplet.mass_of(d, T);
+}
+
+void Particles::seed_values(const double M, const rtype * v, const double T, rtype * y) const {
+    if (droplet.multicomponent()) {
+        droplet.values(M, seed_composition.data(), v, T, y);
+    } else {
+        droplet.values(M, v, T, y);
+    }
+}
+
+double Particles::boiling_temperature(const double p) const {
+    if (!droplet.multicomponent()) return droplet.liquid.boiling_temperature_at(p);
+    double X[particles::MAX_COMPONENTS];
+    droplet.mixture.mole_fractions(seed_composition.data(), X);
+    return droplet.mixture.bubble_temperature(p, X);
 }
 
 particles::Superheat Particles::superheat(Kokkos::View<rtype *[N_CONSERVATIVE]> W, const bool all_ranks) const {
@@ -2097,8 +2284,8 @@ particles::Superheat Particles::superheat(Kokkos::View<rtype *[N_CONSERVATIVE]> 
     gated::parallel_reduce("droplet_superheat", capacity, KOKKOS_LAMBDA(const uint32_t s, uint64_t & n, uint64_t & hot, double & m) {
         if (ids(s) == EMPTY) return;
         n++;
-        const double dT = drop.temperature(&xs(size_t(w) * s + N_DIM)) -
-                          drop.liquid.boiling_temperature_at(static_cast<double>(W(start(s), N_DIM + 1)));
+        const rtype * y = &xs(size_t(w) * s + N_DIM);
+        const double dT = drop.temperature(y) - drop.boiling_temperature(y, static_cast<double>(W(start(s), N_DIM + 1)));
         if (dT > 0.0) hot++;
         m = Kokkos::fmax(m, dT);
     }, Kokkos::Sum<uint64_t>(h.droplets), Kokkos::Sum<uint64_t>(h.superheated), Kokkos::Max<double>(h.largest));
@@ -2155,7 +2342,8 @@ std::vector<particles::Record> Particles::gather() const {
     auto g_x = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), x);
     auto g_aux = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), aux);
     auto g_props = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), props);
-    const size_t n_q = quantities.size(), stride = 2 * N_DIM + 4 + n_q;
+    const size_t n_parts = is_droplet ? droplet.n_values() - particles::Droplet::N_VALUES : 0;
+    const size_t n_q = quantities.size(), n_masses = n_parts > 0 ? n_parts + 1 : 0, stride = 2 * N_DIM + 4 + n_q + n_masses;
     const double nan = std::numeric_limits<double>::quiet_NaN();
     std::vector<uint64_t> ids;
     std::vector<double> xs;  // position, velocity, temperature, diameter, weight, mass, quantities
@@ -2171,7 +2359,7 @@ std::vector<particles::Record> Particles::gather() const {
             const double M = static_cast<double>(y[particles::Droplet::MASS]);
             const double T = droplet.temperature(y);
             xs.push_back(T);
-            xs.push_back(droplet.diameter_of(M, T));
+            xs.push_back(droplet.diameter(y, T));
             xs.push_back(static_cast<double>(g_props(i, 1)));
             xs.push_back(M);
         } else {
@@ -2185,6 +2373,14 @@ std::vector<particles::Record> Particles::gather() const {
             const bool integrated = spec.kind == particles::Accumulate::INTEGRAL ||
                                     spec.kind == particles::Accumulate::WINDING;
             xs.push_back(static_cast<double>(integrated ? g_x(width * i + spec.column) : g_aux(i, spec.column)));
+        }
+        if (n_masses > 0) {
+            double rest = static_cast<double>(y[particles::Droplet::MASS]);
+            for (size_t j = 0; j < n_parts; j++) {
+                xs.push_back(static_cast<double>(y[particles::Droplet::N_VALUES + j]));
+                rest -= xs.back();
+            }
+            xs.push_back(rest);
         }
     }
     if (distributed) {
@@ -2203,7 +2399,9 @@ std::vector<particles::Record> Particles::gather() const {
         records[k].w = xs[stride * k + 2 * N_DIM + 2];
         records[k].m = xs[stride * k + 2 * N_DIM + 3];
         records[k].q.assign(xs.begin() + static_cast<std::ptrdiff_t>(stride * k + 2 * N_DIM + 4),
-                            xs.begin() + static_cast<std::ptrdiff_t>(stride * (k + 1)));
+                            xs.begin() + static_cast<std::ptrdiff_t>(stride * k + 2 * N_DIM + 4 + n_q));
+        records[k].masses.assign(xs.begin() + static_cast<std::ptrdiff_t>(stride * k + 2 * N_DIM + 4 + n_q),
+                                 xs.begin() + static_cast<std::ptrdiff_t>(stride * (k + 1)));
     }
     std::sort(records.begin(), records.end(), [](const auto & a, const auto & b) { return a.id < b.id; });
     return records;
@@ -2247,6 +2445,8 @@ RestartArrays Particles::restart_arrays() const {
         Es(solid.energy_state || is_droplet ? n : 0), ds(is_solid ? n : 0), ws(is_solid ? n : 0), Ps(is_droplet ? N_DIM * n : 0),
         Ms(is_droplet ? n : 0), bs(size_t(breakup.n_state()) * n), us(dispersion_column > 0 ? N_DIM * n : 0),
         dispersed(dispersion_column > 0 ? n : 0);
+    const uint32_t n_parts = is_droplet ? droplet.n_values() - particles::Droplet::N_VALUES : 0;
+    std::vector<double> parts(size_t(n_parts) * n);
     std::vector<std::vector<double>> qs(quantities.size(), std::vector<double>(n));
     std::vector<double> histories(size_t(n_history) * n);
     for (size_t k = 0; k < n; k++) {
@@ -2255,8 +2455,9 @@ RestartArrays Particles::restart_arrays() const {
         cells[k] = p[1];
         for (size_t d = 0; d < N_DIM; d++) xs[N_DIM * k + d] = p[2 + d];
         if (is_droplet) {
-            rtype y[particles::Droplet::N_VALUES], v[N_DIM];
-            for (uint32_t j = 0; j < particles::Droplet::N_VALUES; j++) y[j] = static_cast<rtype>(p[2 + N_DIM + j]);
+            rtype y[particles::Droplet::MAX_VALUES], v[N_DIM];
+            for (uint32_t j = 0; j < droplet.n_values(); j++) y[j] = static_cast<rtype>(p[2 + N_DIM + j]);
+            for (uint32_t j = 0; j < n_parts; j++) parts[size_t(n_parts) * k + j] = p[2 + N_DIM + particles::Droplet::N_VALUES + j];
             droplet.velocity(y, v);
             for (size_t d = 0; d < N_DIM; d++) {
                 vs[N_DIM * k + d] = static_cast<double>(v[d]);
@@ -2317,6 +2518,7 @@ RestartArrays Particles::restart_arrays() const {
         arrays.emplace_back("PARTICLE_Q_" + quantities.names()[q], std::move(qs[q]));
     }
     if (n_history > 0) arrays.emplace_back("PARTICLE_HISTORY", std::move(histories));
+    if (n_parts > 0) arrays.emplace_back("PARTICLE_COMPONENTS", std::move(parts));
     for (auto && a : injectors.restart_arrays()) arrays.push_back(std::move(a));
     return arrays;
 }
@@ -2346,11 +2548,24 @@ std::vector<std::pair<std::string, std::string>> Particles::settings() const {
         }
         if (heated) solid_text += ", Ranz-Marshall heat transfer (specific heat " + logging::real(static_cast<double>(solid.specific_heat)) + ")";
         if (is_droplet) {
-            const particles::Liquid & l = droplet.liquid;
-            const char * saturation = l.pressure_curve.given() ? "tabulated" : l.antoine ? "Antoine" : "Clausius-Clapeyron";
-            solid_text += ", liquid of vapor " + vapor_name + " (density " + logging::real(l.density) + ", specific heat " +
-                          logging::real(l.specific_heat) + ", latent heat " + logging::real(l.latent_heat) + " at " +
-                          logging::real(l.boiling_temperature) + " K, " + saturation + " saturation pressure), " +
+            const auto describe = [](const particles::Liquid & l) {
+                const char * saturation = l.pressure_curve.given() ? "tabulated" : l.antoine ? "Antoine" : "Clausius-Clapeyron";
+                return "density " + logging::real(l.density) + ", specific heat " + logging::real(l.specific_heat) +
+                       ", latent heat " + logging::real(l.latent_heat) + " at " + logging::real(l.boiling_temperature) +
+                       " K, " + saturation + " saturation pressure";
+            };
+            std::string liquid_text;
+            if (droplet.multicomponent()) {
+                liquid_text = "liquid of " + std::to_string(droplet.mixture.n) + " components, an ideal solution, well mixed (";
+                for (uint32_t k = 0; k < droplet.mixture.n; k++) {
+                    liquid_text += (k ? "; " : "") + std::string("vapor ") + vapor_names[k] + ", seeds' mass fraction " +
+                                   logging::real(seed_composition[k]) + ": " + describe(droplet.mixture[k]);
+                }
+                liquid_text += ")";
+            } else {
+                liquid_text = "liquid of vapor " + vapor_names[0] + " (" + describe(droplet.liquid) + ")";
+            }
+            solid_text += ", " + liquid_text + ", " +
                           (droplet.model == particles::Evaporation::D2_LAW ? "d^2-law" : "Abramzon-Sirignano") +
                           " evaporation" +
                           (droplet.flash == particles::FlashBoiling::ADACHI ? ", flash boiling (Adachi et al.)" : "") +
@@ -2362,7 +2577,9 @@ std::vector<std::pair<std::string, std::string>> Particles::settings() const {
                           ", removed below a diameter of " + logging::real(minimum_diameter);
         }
         lines.emplace_back(is_droplet ? "Droplets" : "Solid particles", solid_text);
-        if (!liquid_tables.empty()) lines.emplace_back("Liquid tables", liquid_tables);
+        for (const std::string & tables : liquid_tables) {
+            if (!tables.empty()) lines.emplace_back("Liquid tables", tables);
+        }
     }
     if (dispersion_column > 0) {
         std::string who = seeds_dispersed ? "seeds" : "";

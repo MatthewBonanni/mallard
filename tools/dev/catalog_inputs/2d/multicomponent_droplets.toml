@@ -1,0 +1,62 @@
+# For the key catalog only (tools/dev/input_catalog.py): droplets of a liquid of
+# two components, [[particles.liquid]].
+
+[run]
+n_steps = 1
+dt = 1e-5
+
+[mesh]
+type = "cartesian"
+Nx = 8
+Ny = 8
+Lx = 0.01
+Ly = 0.01
+
+[[periodic]]
+zones = ["left", "right"]
+
+[[periodic]]
+zones = ["bottom", "top"]
+
+[initialize]
+p = 101325.0
+T = 600.0
+u = [0.0, 0.0]
+X = { O2 = 0.21, N2 = 0.79 }
+
+[numerics]
+preset = "first_order"
+
+[physics]
+type = "navier_stokes"
+gas = "mixture"
+mechanism = "../../../../mechanisms/heptane_decane_air.yaml"
+transport = "mixture_averaged"
+
+[particles]
+type = "droplet"
+diameter = 50e-6
+temperature = 300.0
+coupling = "two-way"
+weight = 100.0
+points = [[0.005, 0.005]]
+
+[[particles.liquid]]
+species = "NC7H16"
+density = 614.0
+specific_heat = 2500.0
+latent_heat = 3.17e5
+boiling_temperature = 371.6
+critical_temperature = 540.2
+critical_pressure = 2.74e6
+mass_fraction = 0.75
+
+[[particles.liquid]]
+species = "NC10H22"
+density = 603.0
+specific_heat = 2600.0
+latent_heat = 2.76e5
+boiling_temperature = 447.3
+critical_temperature = 617.7
+critical_pressure = 2.11e6
+mass_fraction = 0.25

@@ -1,0 +1,12 @@
+{
+ "description": "(`[[particles.liquid]]`) The component's mass fraction in the seeded droplets, between 0 and 1; the fractions sum to 1. Required",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#particlesliquid",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/multicomponent_droplets.toml"
+ ],
+ "type": "number"
+}

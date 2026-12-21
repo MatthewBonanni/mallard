@@ -780,7 +780,7 @@ species, momentum and energy to round-off. Droplets need a viscous mixture
 (`gas = "mixture"`, `type = "navier_stokes"`).
 
 **The model.** A droplet is a sphere of uniform temperature (infinite liquid
-conductivity) of one component. Its surface is at its temperature `T_p`, up to
+conductivity) of one component (or [several](#multicomponent-droplets)). Its surface is at its temperature `T_p`, up to
 the boiling temperature at the gas pressure, and the vapor there is at its
 saturation pressure: the surface's vapor mass fraction `Y_s` follows from
 Raoult's law of a pure liquid. The gas film around the droplet is evaluated by
@@ -851,6 +851,7 @@ with those that left the domain, were lost or stuck (`PARTICLE_REMOVED`).
 | `[particles.liquid]` key | Default | Meaning |
 |---|---|---|
 | `species` | required | The vapor species of the mechanism |
+| `mass_fraction` | required in `[[particles.liquid]]` | A [component's](#multicomponent-droplets) mass fraction in the seeded droplets |
 | `fluid` | none | A [named liquid](#named-liquids), whose properties are tables of the temperature; the keys below then replace its tables |
 | `tolerance` | 1e-6 | With `fluid`: the tables' largest relative error |
 | `density` | required without `fluid` | Liquid density (constant) |
@@ -1203,9 +1204,8 @@ transport data for a Navier-Stokes gas.
   ([design](../design/liquid_library.md#pressure)).
 - The gas composition at a droplet is the average of its cell, not
   reconstructed to its position as the velocity and pressure are.
-- One-component liquids only; the liquid's temperature is uniform (no internal
-  conduction), its density and specific heat constant unless it is a
-  [named liquid](#named-liquids).
+- The liquid's temperature is uniform (no internal conduction), its density
+  and specific heat constant unless it is a [named liquid](#named-liquids).
 - Supercritical droplets are outside the model: properties stop at the
   critical temperature, and a gas above the critical pressure boils the
   droplet at the critical temperature.
@@ -1215,6 +1215,69 @@ transport data for a Navier-Stokes gas.
 - `density` and `specific_heat` of `[particles]` are errors for droplets: they
   belong to `[particles.liquid]`. A `specific_heat` and `latent_heat` whose
   Kirchhoff latent heat vanishes below the critical temperature are refused.
+
+### Multicomponent droplets
+
+```toml
+[physics]
+mechanism = "mechanisms/heptane_decane_air.yaml"
+
+[[particles.liquid]]
+species = "NC7H16"
+fluid = "n-heptane"
+mass_fraction = 0.75
+
+[[particles.liquid]]
+species = "NC10H22"
+fluid = "n-decane"
+mass_fraction = 0.25
+```
+
+A liquid of several components, an array of `[[particles.liquid]]` tables
+(at most 8), is a mixture of liquids each given as a one-component liquid
+is: its vapor `species`, a `fluid` of the library or its properties, and its
+`mass_fraction` in the droplets seeded (the fractions sum to 1). Each droplet
+carries the mass of every component; the volatile ones leave first, so a
+droplet's composition, and with it its boiling point, drifts as it evaporates
+(preferential evaporation, distillation). With two-way coupling each vapor
+goes to its own species, and gas and droplets conserve mass, every species,
+momentum and energy to round-off as for one liquid.
+
+The liquid is well mixed (infinite diffusion inside the droplet, the limit of
+fast internal circulation): one temperature and one composition per droplet.
+It is an ideal solution: by Raoult's law each component's vapor at the
+surface is at its mole fraction times its saturation pressure, and the
+mixture's properties follow ideal mixing rules (volume-additive density,
+mass-weighted specific heat, enthalpy and conductivity, mole-weighted surface
+tension, the Grunberg-Nissan viscosity, Kay's critical temperature). A
+droplet boils at the bubble point of its composition. A list of one
+component is the same liquid as the plain `[particles.liquid]` table, bit for
+bit.
+
+Particle expressions and [snapshots](#particle-snapshots) read the liquid's
+mass fractions `Y_P_<species>` (`Y_P_NC7H16`); `PARTICLE_SOURCE_RHOY_<species>`
+writes each vapor's source, and restarts keep every droplet's composition.
+
+![d² and surface temperature of a 75 % n-heptane, 25 % n-decane droplet in air at 348 K against the measurements of Bouaziz et al. (2001), and the heptane fraction of the liquid](../images/guide/multicomponent_droplet-light.svg#gh-light-mode-only)
+![d² and surface temperature of a 75 % n-heptane, 25 % n-decane droplet in air at 348 K against the measurements of Bouaziz et al. (2001), and the heptane fraction of the liquid](../images/guide/multicomponent_droplet-dark.svg#gh-dark-mode-only)
+
+*A droplet of 1.08 mm, 75 % n-heptane and 25 % n-decane by mass, in air at
+348 K flowing at 3.1 m/s: Mallard (lines) and the measurements of
+[Bouaziz et al. (2001)](../references.md#bouaziz-2001) (circles). The heptane
+leaves first, then the droplet settles at the wet-bulb temperature of n-decane,
+which the measured temperature stays about 7 K below.*
+
+**Pitfalls.**
+
+- Seeded droplets have the composition of the list, and restarted ones keep
+  their own. [Breakup](#secondary-breakup) of droplets of several components
+  is not available yet, and an error.
+- No diffusion inside the droplet: large droplets in a hot gas, whose
+  surface depletes of the volatile components faster than the liquid mixes,
+  evaporate them faster here than they do. No activity coefficients
+  (non-ideal solutions such as ethanol-water).
+- Each component's vapor must be its own species of the mechanism, with
+  transport data.
 
 ## Dispersed-phase fields
 
