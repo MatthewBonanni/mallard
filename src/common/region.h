@@ -289,6 +289,17 @@ std::vector<double> cell_fractions(const Mesh & mesh, const Region & region);
 std::vector<double> cell_fractions(const Mesh & mesh, const Region & region, uint32_t filled);
 
 /**
+ * @brief Per cell (owned and halo): 1 or 0 where a region's function keeps the
+ *        sign it has at the cell's center over the cell, inside or outside, by
+ *        the test sampler::is_uniform makes of a simplex: |f| at the center
+ *        more than twice its slope to the nodes times the cell's radius; -1
+ *        where the surface may cross the cell, and in curved cells. One
+ *        evaluation per node and one per cell, so that unbounded (implicit)
+ *        regions sample only the cells near their surface.
+ */
+std::vector<int8_t> one_signed_cells(const Mesh & mesh, const RegionView<Kokkos::HostSpace> & view);
+
+/**
  * @brief The volume and surface area of a filled region (2D: area and
  *        perimeter; axisymmetric runs: per radian, of the solid its part at
  *        r >= 0 sweeps), NaN unless it is of shapes alone with a finite box.

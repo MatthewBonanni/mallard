@@ -974,9 +974,15 @@ class Builder {
                     for (uint32_t n = 0; n < m_mesh.n_nodes; n++) at[n] = m_views[i].distance(node(n).data());
                 }
             }
+            // Implicit functions of one sign over a cell have no zero set there: tested once per cell and node
+            std::vector<std::vector<int8_t>> signs;
+            if (!m_region.bounded()) {
+                for (const uint32_t i : p.carriers) signs.push_back(one_signed_cells(m_mesh, m_views[i]));
+            }
             for (uint32_t c = 0; c < m_mesh.n_owned(); c++) {
                 const bool curved_cell = m_mesh.curved_geometry && m_mesh.curved_geometry->cell_is_curved(c);
                 if (levels == 0 && !curved_cell && off_planes(phi, c)) continue;
+                if (std::any_of(signs.begin(), signs.end(), [c](const std::vector<int8_t> & s) { return s[c] >= 0; })) continue;
                 for (const auto & s : simplices(c)) extract(p, c, s, 0, levels);
             }
         }

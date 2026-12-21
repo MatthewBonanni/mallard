@@ -354,6 +354,39 @@ struct HostNodes {
 
 Box filled_bounds(const Region & region, uint32_t i);
 
+} // namespace
+
+std::vector<int8_t> one_signed_cells(const Mesh & mesh, const RegionView<Kokkos::HostSpace> & view) {
+    using HostSpace = Kokkos::DefaultHostExecutionSpace;
+    std::vector<double> at(mesh.n_nodes);
+    gated::parallel_for("region_node_values", Kokkos::RangePolicy<HostSpace>(0, mesh.n_nodes), [&](const uint32_t n) {
+        double x[3] = {0.0, 0.0, 0.0};
+        for (size_t i = 0; i < N_DIM; i++) x[i] = double(mesh.h_node_coords(n, i));
+        at[n] = view.distance(x);
+    });
+    std::vector<int8_t> out(mesh.n_cells, -1);
+    gated::parallel_for("region_one_signed_cells", Kokkos::RangePolicy<HostSpace>(0, mesh.n_cells), [&](const uint32_t c) {
+        if (mesh.curved_geometry && mesh.curved_geometry->cell_is_curved(c)) return;
+        double center[3] = {0.0, 0.0, 0.0};
+        for (size_t i = 0; i < N_DIM; i++) center[i] = double(mesh.h_cell_coords(c, i));
+        const double phi = view.distance(center);
+        double slope = 0.0, radius = 0.0;
+        for (uint32_t k = 0; k < mesh.h_n_nodes_of_cell(c); k++) {
+            const uint32_t n = mesh.h_node_of_cell(c, k);
+            if (!(at[n] * phi > 0.0)) return;
+            double d2 = 0.0;
+            for (size_t i = 0; i < N_DIM; i++) d2 += std::pow(double(mesh.h_node_coords(n, i)) - center[i], 2);
+            const double d = std::sqrt(d2);
+            radius = std::max(radius, d);
+            slope = std::max(slope, std::abs(at[n] - phi) / std::max(d, 1e-300));
+        }
+        if (std::abs(phi) > 2.0 * slope * radius) out[c] = phi < 0.0 ? 1 : 0;
+    });
+    return out;
+}
+
+namespace {
+
 /**
  * @brief The fractions of filled region i, of shapes. Without a smooth edge, the
  *        distance is not negative outside the region's bounds, so a straight cell
@@ -399,6 +432,14 @@ std::vector<double> shape_fractions(const Mesh & mesh, const Region & region, co
     }
     mesh.require_no_polyhedra("A region of cells");
     std::vector<double> fractions(mesh.n_cells, 0.0);
+    if (!region.bounded() && view.edge == 0.0) {
+        const std::vector<int8_t> sign = one_signed_cells(mesh, view);
+        std::erase_if(cells, [&](const uint32_t c) {
+            if (sign[c] < 0) return false;
+            fractions[c] = double(sign[c]);
+            return true;
+        });
+    }
     using HostSpace = Kokkos::DefaultHostExecutionSpace;
     gated::parallel_for("region_cell_fractions",
                          Kokkos::RangePolicy<HostSpace, Kokkos::Schedule<Kokkos::Dynamic>>(0, cells.size()),
