@@ -54,7 +54,8 @@ Gas<Kokkos::HostSpace> make_gas(const Table & table) {
 
 FlameletModel::FlameletModel(const Table & table, const bool viscous) :
     host_gas(make_gas(table)), m_viscous(viscous), m_tags(table.model() + ", " + table.thermodynamics()),
-    m_mechanism(table.mechanism()), m_pressure(table.pressure()), m_laminar_flame(table_laminar_flame(table)) {
+    m_mechanism(table.mechanism()), m_pressure(table.pressure()), m_definitions(table.definitions()),
+    m_laminar_flame(table_laminar_flame(table)) {
     if (table.model() == "fpi") {
         m_premixed = (table.flame().empty() ? std::string() : table.flame() + " ") + "premixed flames";
         if (table.flammability()[1] > 0.0) {

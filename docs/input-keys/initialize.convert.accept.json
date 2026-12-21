@@ -1,0 +1,12 @@
+{
+ "description": "`element-projection`: accept the mapping rule of a conversion that is not exact (mass of species the target lacks moved by element-conserving projection, aliases, `Z` or `C` clamped, energy changed by the target's thermodynamics). Without it such a conversion is an input error that prints its summary. Default: none (exact conversions only)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#initializeconvert",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/restart_convert.toml"
+ ],
+ "type": "string",
+ "unset": "exact conversions only"
+}
