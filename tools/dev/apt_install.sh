@@ -19,6 +19,12 @@ fi
 # man-db rebuilds its index after every install, which takes minutes on the runners
 $sudo rm -f /var/lib/man-db/auto-update
 
+# The runner images list Microsoft's repository, which no job installs from; when it fails
+# (a 403, an expired signature) every update fails with it
+for f in /etc/apt/sources.list.d/*; do
+    [ -f "$f" ] && grep -q 'packages\.microsoft\.com' "$f" && $sudo rm -f "$f"
+done
+
 try=1
 while :; do
     # -q, not -qq: the log then shows each download, which mirror served it, and its size
