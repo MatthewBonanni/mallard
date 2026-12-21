@@ -140,7 +140,7 @@ std::string Quantities::substitute(const std::string & where, const std::string 
 std::vector<std::string> Quantities::variables(const uint32_t visible) const {
     std::vector<std::string> v = base_variables(m_components);
     // Every quantity has its slot, so that the regions' variables come after all of them
-    for (uint32_t k = 0; k < m_count; k++) v.push_back(k < visible ? m_names[k] : "#" + std::to_string(k));
+    for (uint32_t k = 0; k < m_count; k++) v.push_back(k < visible ? m_names[k] : "");
     for (const auto & r : m_region_names) v.push_back("in_" + r);
     return v;
 }
