@@ -36,13 +36,21 @@
 
 namespace {
 
+/** @brief A liquid with the tables its curves point into. */
+struct TabulatedLiquid : particles::Liquid {
+    Kokkos::View<const double *> tables;
+    Kokkos::View<const double *, Kokkos::HostSpace> host_tables;
+};
+
 /** @brief The liquid of the tables, every property tabulated, its enthalpy from T_ref. */
-particles::Liquid liquid_of(const particles::LiquidTables & t) {
-    particles::Liquid l;
+TabulatedLiquid liquid_of(const particles::LiquidTables & t) {
+    TabulatedLiquid l;
     Kokkos::View<double *, Kokkos::HostSpace> host("liquid_tables", t.table.size());
     std::copy(t.table.begin(), t.table.end(), host.data());
-    l.host_table = host;
-    l.table = Kokkos::create_mirror_view_and_copy(Kokkos::DefaultExecutionSpace::memory_space(), host);
+    l.host_tables = host;
+    l.tables = Kokkos::create_mirror_view_and_copy(Kokkos::DefaultExecutionSpace::memory_space(), host);
+    l.host_table = l.host_tables.data();
+    l.device_table = l.tables.data();
     l.density_curve = t.density;
     l.enthalpy_curve = t.enthalpy;
     l.temperature_curve = t.temperature;
@@ -154,7 +162,7 @@ TEST(LiquidLibraryTest, TablesOfAnAnalyticLiquidMeetTheirToleranceOnTheDevice) {
         const particles::LiquidTables t = particles::tabulate(analytic_source(), T_ref, tolerance);
         EXPECT_DOUBLE_EQ(t.T_max, TC * (1.0 - particles::CRITICAL_MARGIN));
         for (const auto & r : t.report) EXPECT_LE(r.error, tolerance) << r.name;
-        const particles::Liquid l = liquid_of(t);
+        const TabulatedLiquid l = liquid_of(t);
         const std::vector<double> T = spaced(t.T_min, t.T_max, 4001);
         const auto rows = on_device(l, T);
         std::array<double, N_COLUMNS> worst{};
@@ -175,7 +183,7 @@ TEST(LiquidLibraryTest, TablesOfAnAnalyticLiquidMeetTheirToleranceOnTheDevice) {
 
 TEST(LiquidLibraryTest, InverseTablesAreExactToRoundOffAndTheEnthalpyContinuesPastItsEnds) {
     const particles::LiquidTables t = particles::tabulate(analytic_source(), 400.0, 1e-5);
-    const particles::Liquid l = liquid_of(t);
+    const TabulatedLiquid l = liquid_of(t);
     // Past the ends the enthalpy continues at its end slopes, and temperature_of inverts it there too
     const std::vector<double> T = spaced(t.T_min - 40.0, t.T_max + 40.0, 2001);
     std::vector<double> p;
@@ -265,7 +273,7 @@ TEST(LiquidLibraryTest, EveryFluidsTablesMatchCoolPropOnTheDevice) {
         const particles::PropertySource source = particles::coolprop_source(f.coolprop);
         const double T_ref = source.saturation_temperature(101325.0);
         const particles::LiquidTables t = particles::tabulate(source, T_ref, tolerance);
-        const particles::Liquid l = liquid_of(t);
+        const TabulatedLiquid l = liquid_of(t);
         const std::vector<double> T = spaced(t.T_min, t.T_max, 4001);
         const std::vector<particles::LiquidState> exact = source.states(T);
         const auto rows = on_device(l, T);

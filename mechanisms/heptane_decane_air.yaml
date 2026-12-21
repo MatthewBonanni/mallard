@@ -1,0 +1,91 @@
+description: |-
+  Non-reacting n-heptane / n-decane vapor in air (N2, O2), for evaporating droplets of
+  a heptane-decane liquid. NC7H16 and NC10H22 (thermo, transport) from JetSurF 2.0
+  (Wang, Dames, Sirjean, Sheen, Tango, Violi, Lai, Egolfopoulos, Davidson, Hanson,
+  Bowman, Law, Tsang, Cernansky, Miller and Lindstedt 2010), N2 and O2 (thermo,
+  transport) from h2o2.yaml (GRI-Mech 3.0). No reactions.
+generator: hand-assembled
+units: {length: cm, quantity: mol, activation-energy: cal/mol}
+phases:
+  - name: heptane_decane_air
+    thermo: ideal-gas
+    elements: [C, H, N, O]
+    species: [NC7H16, NC10H22, N2, O2]
+    kinetics: bulk
+    reactions: none
+    transport: mixture-averaged
+    state:
+      T: 300.0
+      P: 1.01325e+05
+      X: {N2: 0.79, O2: 0.21}
+species:
+  - name: NC7H16
+    composition: {H: 16, C: 7}
+    thermo:
+      model: NASA7
+      temperature-ranges: [300.0, 1590.0, 5000.0]
+      data:
+        - [-1.11926578, 0.0845015661, -5.06970889e-05, 1.49113768e-08, -1.68343583e-12,
+        -2.56752577e+04, 34.732152]
+        - [22.2138494, 0.0347690859, -1.1841474e-05, 1.83314586e-09, -1.06142478e-13,
+        -3.42819838e+04, -92.3052577]
+    transport:
+      model: gas
+      geometry: nonlinear
+      diameter: 6.004
+      well-depth: 564.03
+      rotational-relaxation: 1.0
+    note: SDT18
+  - name: NC10H22
+    composition: {H: 22, C: 10}
+    thermo:
+      model: NASA7
+      temperature-ranges: [300.0, 1590.0, 5000.0]
+      data:
+        - [-1.88101213, 0.121262594, -7.51791569e-05, 2.3100981e-08, -2.7724828e-12,
+        -3.43248098e+04, 43.3523691]
+        - [31.9867892, 0.0477265616, -1.62286816e-05, 2.50985322e-09, -1.45232499e-13,
+        -4.66474587e+04, -140.505794]
+    transport:
+      model: gas
+      geometry: nonlinear
+      diameter: 6.675
+      well-depth: 704.917
+      rotational-relaxation: 1.0
+    note: SDT18
+  - name: N2
+    composition: {N: 2}
+    thermo:
+      model: NASA7
+      temperature-ranges: [300.0, 1000.0, 5000.0]
+      data:
+        - [3.298677, 1.4082404e-03, -3.963222e-06, 5.641515e-09, -2.444854e-12,
+        -1020.8999, 3.950372]
+        - [2.92664, 1.4879768e-03, -5.68476e-07, 1.0097038e-10, -6.753351e-15,
+        -922.7977, 5.980528]
+      note: '121286'
+    transport:
+      model: gas
+      geometry: linear
+      well-depth: 97.53
+      diameter: 3.621
+      polarizability: 1.76
+      rotational-relaxation: 4.0
+  - name: O2
+    composition: {O: 2}
+    thermo:
+      model: NASA7
+      temperature-ranges: [200.0, 1000.0, 3500.0]
+      data:
+        - [3.78245636, -2.99673416e-03, 9.84730201e-06, -9.68129509e-09, 3.24372837e-12,
+        -1063.94356, 3.65767573]
+        - [3.28253784, 1.48308754e-03, -7.57966669e-07, 2.09470555e-10, -2.16717794e-14,
+        -1088.45772, 5.45323129]
+      note: TPIS89
+    transport:
+      model: gas
+      geometry: linear
+      well-depth: 107.4
+      diameter: 3.458
+      polarizability: 1.6
+      rotational-relaxation: 3.8

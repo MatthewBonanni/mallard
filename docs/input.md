@@ -1609,10 +1609,14 @@ temperature ([Named liquids](guide/particles.md#named-liquids)), or one
 given property by property. A key given with `fluid` replaces that table
 with its constant. Its enthalpy is the vapor's at the boiling point less
 `latent_heat`, plus the integral of `specific_heat` from `boiling_temperature`.
+An array `[[particles.liquid]]` of 1 to 8 such tables, each with its
+`mass_fraction`, is a liquid of several components, an ideal solution of
+them ([Multicomponent droplets](guide/particles.md#multicomponent-droplets)).
 
 | Key | Description |
 |---|---|
 | `species` | The vapor species of the mechanism. Required |
+| `mass_fraction` | (`[[particles.liquid]]`) The component's mass fraction in the seeded droplets, between 0 and 1; the fractions sum to 1. Required |
 | `fluid` | A fluid of the liquid library: `"ammonia"`, `"ethanol"`, `"methane"`, `"methanol"`, `"n-decane"`, `"n-dodecane"`, `"n-heptane"`, `"n-hexane"`, `"n-octane"`, `"n-pentane"`, `"nitrogen"`, `"oxygen"`, `"propane"`, `"toluene"` or `"water"`; needs a build with `Mallard_ENABLE_COOLPROP`. Default none: the properties below are required |
 | `tolerance` | With `fluid`: the tables' largest relative interpolation error, between 1e-10 and 1e-2, default 1e-6 |
 | `density` | Liquid density, constant. Required without `fluid` |

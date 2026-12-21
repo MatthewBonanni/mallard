@@ -26,7 +26,7 @@ const std::string DOCS = "docs/guide/output.md#particle-snapshots";
 
 Particles::Resolved Particles::resolve_fields(const std::vector<std::string> & names, const std::string & key,
                                               const size_t line, const std::string & docs) const {
-    std::vector<std::string> variables = particles::base_variables();
+    std::vector<std::string> variables = particles::base_variables(composition_names());
     for (const auto & name : quantity_names()) variables.push_back(name);
     if (is_droplet) variables.push_back("M_P");
     auto index = [&](const std::string & name) -> int64_t {
@@ -157,11 +157,11 @@ void Particles::stage_snapshot(const uint32_t k) {
             drop.velocity(values + N_DIM, v);
             Tp = drop.temperature(values + N_DIM);
             if (gas) T_gas = drop.gas_temperature(Ws, &Y(pc(s), 0));
-            d = drop.diameter_of(static_cast<double>(values[N_DIM + particles::Droplet::MASS]), Tp);
+            d = drop.diameter(values + N_DIM, Tp);
         }
-        double material[particles::N_MATERIAL];
-        drop.material(drops, rho_solid, Tp, material);
-        particles::fill_base(vars, values, 0.0, Ws, v, heat || drops ? &Tp : nullptr, T_gas, d, material);
+        double material[particles::N_MATERIAL], composition[particles::N_COMPOSITION];
+        drop.material(drops, rho_solid, values + N_DIM, Tp, material, composition);
+        particles::fill_base(vars, values, 0.0, Ws, v, heat || drops ? &Tp : nullptr, T_gas, d, material, composition);
         q.fill(vars, values, a.data() + size_t(n_aux) * s, nullptr);
         FOR_I_DIM out(s, i) = vars[i];
         for (uint32_t j = 0; j < n_columns; j++) {

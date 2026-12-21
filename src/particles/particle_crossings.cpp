@@ -324,11 +324,11 @@ void Particles::evaluate_crossings() {
             drop.velocity(values + N_DIM, v);
             Tp = drop.temperature(values + N_DIM);
             T_gas = drop.gas_temperature(Ws, &Y(pc(s), 0));
-            d = drop.diameter_of(static_cast<double>(values[N_DIM + particles::Droplet::MASS]), Tp);
+            d = drop.diameter(values + N_DIM, Tp);
         }
-        double material[particles::N_MATERIAL];
-        drop.material(drops, rho_solid, Tp, material);
-        particles::fill_base(vars, values, 0.0, Ws, v, heat || drops ? &Tp : nullptr, T_gas, d, material);
+        double material[particles::N_MATERIAL], composition[particles::N_COMPOSITION];
+        drop.material(drops, rho_solid, values + N_DIM, Tp, material, composition);
+        particles::fill_base(vars, values, 0.0, Ws, v, heat || drops ? &Tp : nullptr, T_gas, d, material, composition);
         q.fill(vars, values, a.data() + size_t(n_aux) * s, nullptr);
         for (uint32_t j = 0; j < widths(e); j++) {
             const uint32_t c = columns(e, j);

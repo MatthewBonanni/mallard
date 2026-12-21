@@ -100,6 +100,7 @@ set(MALLARD_TEST_SOURCES
     particles_coupling_test.cpp
     particles_dispersion_test.cpp
     particles_evaporation_test.cpp
+    particles_multicomponent_test.cpp
     particles_injection_test.cpp
     liquid_library_test.cpp
     particles_test.cpp

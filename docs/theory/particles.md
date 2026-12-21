@@ -981,7 +981,9 @@ removed.
 
 ### Assumptions
 
-- **One component**, of constant density $\rho_l$ and specific heat $c_l$.
+- **One component**, of constant density $\rho_l$ and specific heat $c_l$,
+  or an ideal solution of several, well mixed
+  ([below](#liquids-of-several-components)).
 - **Uniform temperature** $T_p$ within the droplet (infinite liquid
   conductivity): no internal conduction or circulation.
 - **Quasi-steady gas film**: the gas around the droplet adjusts to the
@@ -1272,6 +1274,73 @@ the work of the forces, per droplet. The vapor source makes the gas's mass
 and its vapor species grow by the same amount, so the other species' mass
 fractions fall with dilution. Removed droplets give the gas what they still
 carry, their mass as vapor with their momentum and energy, after the step.
+
+### Liquids of several components
+
+A liquid of $n \le 8$ components $k$, each a liquid of eqs.
+$\eqref{eq:droplet-enthalpy}$ and $\eqref{eq:droplet-saturation}$ with its own
+vapor species, carries the component masses $M_k$, $\sum_k M_k = M$, mass
+fractions $Y_{l,k} = M_k/M$ and mole fractions $X_{l,k}$ (of the vapors'
+molar masses). The liquid is well mixed (the infinite-diffusion limit: one
+temperature and composition in the droplet) and an ideal solution:
+
+$$
+\begin{equation}
+\frac{1}{\rho_l} = \sum_k \frac{Y_{l,k}}{\rho_{l,k}}, \quad
+h_l = \sum_k Y_{l,k}\,h_{l,k}, \quad c_l = \sum_k Y_{l,k}\,c_{l,k}, \quad
+\ln\mu_l = \sum_k X_{l,k}\ln\mu_{l,k}, \quad
+T_c = \sum_k X_{l,k}\,T_{c,k},
+\label{eq:droplet-mixing}
+\end{equation}
+$$
+
+the conductivity mass-weighted and the surface tension mole-weighted, each
+component's enthalpy in its own vapor's reference, so the liquid and gas
+again share one energy reference. By Raoult's law the surface holds each vapor
+at the mole fraction $X_{s,k} = X_{l,k}\,p_{sat,k}(T_s)/p$, and with the mass
+fractions $Y_{s,k}$ and the gas's $Y_k$ of the vapors the transfer number is
+that of all of them, $B_M = (\sum_k Y_{s,k} - \sum_k Y_k)/(1 - \sum_k Y_{s,k})$.
+The total rate is a single liquid's with $B_M$; each component's share
+follows from its own diffusion through the Stefan flow,
+
+$$
+\begin{equation}
+\dot m_k = \pi d\,\rho_f D_k\,Sh_k\,\frac{\ln(1 + B_M)}{B_M}\left[Y_{s,k}(1 + B_M) - Y_k\right],
+\label{eq:droplet-components}
+\end{equation}
+$$
+
+with $D_k$ the vapor's mixture-averaged diffusivity in the film and $Sh_k$ its
+Sherwood number (Abramzon-Sirignano's $Sh^*$ of $B_M$, or $Sh_0$); with
+equal diffusivities the $\dot m_k$ sum to the single-liquid rate. The heat
+transfer is a single liquid's with the film's vapor specific heat weighted by
+the vapors' film fractions, and the droplet loses $\sum_k \dot m_k L_k(T_s)$.
+When $\sum_k X_{l,k}\,p_{sat,k}(T_p) \ge p$ the droplet is at its bubble
+point, solved for by the Illinois method on $\ln\sum_k X_{l,k}p_{sat,k}$, and
+boils: the heat received evaporates the equilibrium vapor, $\dot m_k \propto
+Y_{s,k}$. Each component's mass is integrated with its rate, as $M$ is, and
+capped at its starting mass over $\Delta t$; the gas receives
+$\dot m_k$ into vapor $k$ and the energy of the component sum, so every species
+is conserved to round-off as for one liquid. Not modeled: diffusion inside
+the droplet (a surface depleted of the volatile components), its internal
+conduction, and activity coefficients (non-ideal solutions).
+
+**Validation.** [Bouaziz et al. (2001)](../references.md#bouaziz-2001)
+suspended a droplet of 75 % n-heptane and 25 % n-decane by mass, of radius
+0.54 mm at 294 K, in air at 348 K and one atmosphere flowing at 3.1 m/s, and
+measured its radius and surface temperature. The computed
+$d^2/d_0^2$ differs from the measured by 0.033 (rms; at most 0.062) over the
+15 s, the temperature by 5.6 K (rms; at most 8.2 K). The heptane leaves
+within the first 8 s; the droplet then stays at 337.2 K, the wet-bulb temperature of
+n-decane in this air (a heat and mass balance of the film with Cantera's
+properties gives the same), while the measured temperature levels off near 330 K,
+a difference the model does not explain
+([figure](../guide/particles.md#multicomponent-droplets)).
+
+With mixture-averaged diffusivities a vapor also diffuses through the other
+vapors, so a liquid split into two identical components evaporates as the
+single one exactly when it boils, and otherwise up to a difference
+proportional to the vapor's fraction at the surface.
 
 ### Numerics
 
