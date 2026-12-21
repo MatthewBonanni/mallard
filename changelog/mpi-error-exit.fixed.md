@@ -1,0 +1,2 @@
+- An error on every rank of an MPI run, such as a mistake in the input, is printed once and the ranks end normally with exit status 1, without `MPI_Abort` and its note; an error on some ranks only still ends the job, after 3 seconds instead of 2 ([#1580](https://github.com/MatthewBonanni/mallard/issues/1580)).
+- A test of the MPI suite that fails on some ranks only, leaving the others in one of its collectives, ends the test run after 10 seconds, naming the test, instead of hanging until `MALLARD_TEST_TIMEOUT` ([#1580](https://github.com/MatthewBonanni/mallard/issues/1580)).
