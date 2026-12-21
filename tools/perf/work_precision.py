@@ -17,8 +17,9 @@ Cases (all Euler, SSPRK3 at cfl = 1.0, each scheme on a sequence of meshes):
 
 Smooth cases use HLLC and unlimited MUSCL; their error is the L2 norm of the density against the exact cell
 averages, from `mallard post convergence --exact`. The Shu-Osher problem uses RHLL and the default MUSCL limiter;
-its error is the L1 norm of the density column averages against those of a TENO-E 5 run on 51,200 x 4 cells
-(`reference`), averaged onto each run's columns.
+its error is the L1 norm of the density column averages against those of a MUSCL run on 12,800 x 4 cells
+(`reference`), averaged onto each run's columns. The reference is not TENO-E: TENO-E's error behind a strong moving
+shock does not converge below a floor (#1162), MUSCL's does.
 
 `run` runs every case and scheme on its meshes from coarse to fine, and stops refining a sequence before a run whose
 wall time, extrapolated from the previous run by its cells and time steps, would exceed --max-wall. Runs shorter than --repeat-below seconds are repeated (three in all) and the fastest
@@ -48,7 +49,7 @@ from mallard.vtu import read_vtu_cells  # noqa: E402
 DATA = ROOT / "tools" / "docs" / "work_precision.json"
 GAMMA, BETA, LENGTH = 1.4, 5.0, 10.0
 VORTEX_T, SHU_OSHER_T = 2.0, 1.8
-SHU_OSHER_NY, REFERENCE_NX = 4, 51200
+SHU_OSHER_NY, REFERENCE_NX, REFERENCE_SCHEME = 4, 12800, "MUSCL"
 
 CASES = {
     "vortex_2d_quad": dict(dim=2, sizes=(16, 32, 64, 128, 256, 512, 1024, 2048)),
@@ -407,13 +408,13 @@ def reference(args):
     d = Path(args.out) / "shu_osher_reference"
     shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)
-    (d / "input.toml").write_text(shu_osher_input(REFERENCE_NX, "TENO5"))
+    (d / "input.toml").write_text(shu_osher_input(REFERENCE_NX, REFERENCE_SCHEME))
     code, wall = launch(args.mallard_2d, d, args.threads, None)
     start, end, _, outputs = run_record(d)
     if code != 0 or end["outcome"] != "finished":
         raise RuntimeError(f"reference run failed: {end.get('reason')}")
     means = column_means(d, outputs, REFERENCE_NX)
-    rec = dict(run_id=start["run_id"], scheme="TENO5", nx=REFERENCE_NX, ny=SHU_OSHER_NY, wall=wall,
+    rec = dict(run_id=start["run_id"], scheme=REFERENCE_SCHEME, nx=REFERENCE_NX, ny=SHU_OSHER_NY, wall=wall,
                mallard=start["provenance"]["mallard"], device=start["provenance"]["run"]["device"],
                column_means=means.tolist())
     (Path(args.out) / "shu_osher_reference.json").write_text(json.dumps(rec) + "\n")

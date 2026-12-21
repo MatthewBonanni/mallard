@@ -196,7 +196,11 @@ The same comparison on squares, in 3D, with a shock and on a GPU is in
 The advantage is for **smooth flow**. At shocks and contacts TENO-E falls
 back to its ENO sector stencils and every scheme is first order there, so on
 a flow dominated by discontinuities the gain shrinks to the smooth regions
-between them; for the strongest shocks and blasts, `second_order` (no stencil
+between them. A strong moving shock also leaves grid-scale acoustic noise
+behind it with TENO-E, which refinement reduces only slowly, so there TENO-E
+converges more slowly than MUSCL
+([TENO-E behind a strong moving shock](../design/work_precision.md#shock-noise)).
+For the strongest shocks and blasts, `second_order` (no stencil
 setup, fewer ways to fail) or, as a last resort, `first_order` is the right
 tool. TENO-E also has a one-time stencil setup, included in the times above:
 for TENO-E 5 it is 14% of the run on 2,048 cells and 5% on 32,768 (it grows
