@@ -1,5 +1,5 @@
 {
- "description": "Temperature of the particles (`\"solid\"` with `specific_heat`; *expression*), default `[particles] temperature`, else the gas temperature where each enters",
+ "description": "Temperature of the particles (`\"solid\"` with `specific_heat`, or `\"droplet\"`, below the liquid's critical temperature; *expression*, a number with `mass` or `mass_flow` of droplets), default `[particles] temperature`, else the gas temperature where each enters",
  "dimension": "temperature (K)",
  "dims": [
   2,
