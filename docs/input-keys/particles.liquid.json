@@ -1,17 +1,19 @@
 {
- "description": "The liquid of droplets (`type = \"droplet\"`), whose vapor is a species of the mechanism ([Evaporating droplets](docs/guide/particles.md#evaporating-droplets)): a fluid of the library by name, whose properties are tables of the temperature ([Named liquids](docs/guide/particles.md#named-liquids)), or one given property by property. A key given with `fluid` replaces that table with its constant. Its enthalpy is the vapor's at the boiling point less `latent_heat`, plus the integral of `specific_heat` from `boiling_temperature`.",
+ "description": "The liquid of droplets (`type = \"droplet\"`), whose vapor is a species of the mechanism ([Evaporating droplets](docs/guide/particles.md#evaporating-droplets)): a fluid of the library by name, whose properties are tables of the temperature ([Named liquids](docs/guide/particles.md#named-liquids)), or one given property by property. A key given with `fluid` replaces that table with its constant. Its enthalpy is the vapor's at the boiling point less `latent_heat`, plus the integral of `specific_heat` from `boiling_temperature`. An array `[[particles.liquid]]` of 1 to 8 such tables, each with its `mass_fraction`, is a liquid of several components, an ideal solution of them ([Multicomponent droplets](docs/guide/particles.md#multicomponent-droplets)).",
  "dims": [
   2,
   3
  ],
  "docs": "docs/input.md#particlesliquid",
- "form": "table",
+ "form": "array",
  "set_in": [
   "examples/droplet_breakup/input.toml",
   "examples/droplet_turbulence/input.toml",
   "examples/flash_boiling/input.toml",
   "examples/methane_spray/input.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
+  "tools/dev/catalog_inputs/2d/multicomponent_droplets.toml",
   "tools/dev/catalog_inputs/2d/named_liquid.toml"
- ]
+ ],
+ "type": "array"
 }

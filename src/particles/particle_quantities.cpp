@@ -41,7 +41,7 @@ std::vector<std::string> base_variables(const std::vector<std::string> & compone
     v.push_back("D_P");
     for (const char * m : {"RHO_P", "MU_P", "K_P", "SIGMA_P"}) v.push_back(m);
     for (uint32_t k = 0; k < N_COMPOSITION; k++) {
-        v.push_back(k < components.size() ? "Y_P_" + components[k] : "#Y_P_" + std::to_string(k));
+        v.push_back(k < components.size() ? "Y_P_" + components[k] : "");
     }
     return v;
 }

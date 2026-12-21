@@ -433,6 +433,19 @@ TEST(MulticomponentDropletTest, InputErrorsNameTheKey) {
     expect(input_error(thrown(8e-6, 1, "", unfractioned)), "particles.liquid[1].mass_fraction", "");
     expect(input_error(thrown(8e-6, 1, "", heptane_decane() + "[particles.breakup]\nmodel = \"tab\"\n")),
            "particles.breakup", "several components");
+    // The names an expression may read: the components of this liquid only
+    const auto unknown = [](const std::string & liquid) {
+        try {
+            Solver solver;
+            solver.set_distributed(false);
+            solver.init(parse_toml(thrown(8e-6, 1, "", liquid + "[[particles.quantities]]\nname = \"Q\"\nmax = \"U_P\"\n")));
+        } catch (const std::exception & e) {
+            return std::string(e.what());
+        }
+        return std::string();
+    };
+    expect(unknown(heptane_decane()), "SIGMA_P, Y_P_NC7H16, Y_P_NC10H22)", "U_P");
+    expect(unknown("[particles.liquid]\n" + properties(HEPTANE)), "SIGMA_P)", "U_P");
 }
 
 #ifdef Mallard_HAS_COOLPROP

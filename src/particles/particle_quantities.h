@@ -57,7 +57,7 @@ inline constexpr uint32_t MAX_VARIABLES = N_BASE_VARIABLES + MAX_QUANTITIES + MA
 
 /**
  * @brief The names of the first N_BASE_VARIABLES variables; Y_P_<species> of the vapor species of the components
- *        of a liquid of several, unnamed slots otherwise.
+ *        of a liquid of several, empty (which kexpr leaves out of its messages) otherwise.
  */
 std::vector<std::string> base_variables(const std::vector<std::string> & components = {});
 
