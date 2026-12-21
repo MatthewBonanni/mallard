@@ -14,6 +14,7 @@
 #include <cmath>
 
 #include "input.h"
+#include "plugins.h"
 
 namespace {
 
@@ -22,6 +23,7 @@ const std::unordered_map<SGSModel, std::string> SGS_MODEL_NAMES = {
     {SGSModel::WALE, "WALE"},
     {SGSModel::VREMAN, "Vreman"},
     {SGSModel::SIGMA, "Sigma"},
+    {SGSModel::PLUGIN, "a plugin's model"},
 };
 
 } // namespace
@@ -34,6 +36,8 @@ rtype LES::default_constant(const SGSModel model) {
             return 0.5_r;
         case SGSModel::VREMAN:
             return 0.07_r;
+        case SGSModel::PLUGIN:
+            return 1.0_r;
         default:
             return 1.35_r;
     }
@@ -53,6 +57,7 @@ LES LES::from_input(const Input & input, const bool species) {
     }
     auto models = SGS_MODELS; // the key catalog lists the models this build accepts
     if (N_DIM == 2) models.erase("sigma");
+    for (const std::string & plugin_model : plugins::subgrid_models(input)) models.emplace(plugin_model, SGSModel::PLUGIN);
     les.model = find_option(models, "les.model", name, line_of(table, "model"))->second;
     DefaultBy constants{.key = "les.model", .defaults = {}};
     for (const auto & [model_name, model] : models) {
@@ -69,6 +74,13 @@ LES LES::from_input(const Input & input, const bool species) {
     if (N_DIM == 3) widths.emplace("scotti", true);
     les.scotti = find_option(widths, "les.filter_width", width, line_of(table, "filter_width"))->second;
     les.dynamic = find_value_or<bool>(table, "dynamic", false);
+    if (les.dynamic && les.model == SGSModel::PLUGIN) {
+        throw InputError({.key = "les.dynamic", .line = line_of(table, "dynamic"),
+                          .message = "a plugin's model has no dynamic procedure: the procedure test-filters the "
+                                     "model's operator inside Mallard's own kernels",
+                          .fix = "Remove dynamic, and give the model's constant as C",
+                          .docs = "docs/guide/plugins.md#sgs-models"});
+    }
     const std::string gradients = find_value_or<std::string>(table, "gradients", "least_squares");
     const std::unordered_map<std::string, bool> gradient_options = {{"least_squares", false},
                                                                     {"reconstruction", true}};

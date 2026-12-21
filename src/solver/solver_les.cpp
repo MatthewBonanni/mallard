@@ -11,6 +11,7 @@
  */
 
 #include "solver.h"
+#include "plugins.h"
 #include "gated.h"
 
 #include <algorithm>
@@ -51,6 +52,7 @@ struct EddyViscosityFunctor {
     Kokkos::View<rtype *> delta;
     Kokkos::View<rtype *[3]> sgs;
     Kokkos::View<double *> state;  // [C, ...] (Solver::les_state)
+    Kokkos::View<double *> D;      // a plugin model's operator, else empty
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t c) const {
@@ -60,7 +62,8 @@ struct EddyViscosityFunctor {
         } else {
             velocity_gradient([&](int i, int j) { return gradients(c, 1 + i, j); }, g);
         }
-        const rtype mu_t = W(c, 0) * les.nu_t(g, delta(c), static_cast<rtype>(state(0)));
+        const rtype C = static_cast<rtype>(state(0));
+        const rtype mu_t = W(c, 0) * (D.is_allocated() ? les.nu_t_of(D(c), delta(c), C) : les.nu_t(g, delta(c), C));
         sgs(c, 0) = mu_t;
         sgs(c, 1) = cp * mu_t / les.Pr_t;
         sgs(c, 2) = 0.0_r;
@@ -87,6 +90,7 @@ struct MixtureEddyViscosityFunctor {
     Kokkos::View<rtype *[3]> coefficients;
     Kokkos::View<rtype *[3]> sgs;
     Kokkos::View<double *> state;  // [C, ...] (Solver::les_state)
+    Kokkos::View<double *> D;      // a plugin model's operator, else empty
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t c) const {
@@ -97,7 +101,9 @@ struct MixtureEddyViscosityFunctor {
             velocity_gradient([&](int i, int j) { return gradients(c, i, j); }, g);
         }
         const double rho = static_cast<double>(W(c, 0));
-        const double nu_t = static_cast<double>(les.nu_t(g, delta(c), static_cast<rtype>(state(0))));
+        const rtype C = static_cast<rtype>(state(0));
+        const double nu_t =
+            static_cast<double>(D.is_allocated() ? les.nu_t_of(D(c), delta(c), C) : les.nu_t(g, delta(c), C));
         const ScalarMassFractions y{&scalars(c, 0)};
         const double mu_t = rho * nu_t;
         const double Pr_t = static_cast<double>(les.Pr_t), Sc_t = static_cast<double>(les.Sc_t);
@@ -1163,6 +1169,11 @@ void Solver::thicken_transport() {
 void Solver::read_les() {
     if (!les_on) return;
     les = LES::from_input(input, is_mixture());
+    if (les.model == SGSModel::PLUGIN) {
+        const Input & table = input.at("les");
+        les_plugin = plugins::make(*plugins::subgrid_model(input, find_value<std::string>(table, "model")), table, "les",
+                                   species_names);
+    }
     if (axisymmetric) throw InputError("[les] is not available for axisymmetric runs.");
     if (les.reconstruction_gradients && face_reconstruction_type != FaceReconstructionType::TENO) {
         throw InputError("les.gradients = \"reconstruction\" takes the models' velocity gradients from the "
@@ -1204,6 +1215,7 @@ void Solver::init_les() {
     for (uint32_t c = 0; c < mesh->n_cells; c++) h_delta(c) = std::pow(mesh->h_cell_volume(c), 1.0_r / N_DIM);
     Kokkos::deep_copy(les_delta, h_delta);
     les_width = les_delta;
+    if (les_plugin) les_operator = Kokkos::View<double *>("les_operator", mesh->n_cells);
     if (les.scotti) {
         les_width = Kokkos::View<rtype *>("les_width", mesh->n_cells);
         auto h_width = Kokkos::create_mirror_view(les_width);
@@ -1290,16 +1302,39 @@ void Solver::init_les() {
 
 void Solver::update_eddy_viscosity(const uint32_t n, const bool of_state) {
     if (les.reconstruction_gradients) update_reconstruction_gradients(n, of_state);
+    if (les_plugin) evaluate_les_plugin(n);
     if (is_mixture()) {
         gated::parallel_for("eddy_viscosity", n,
                              MixtureEddyViscosityFunctor{les, mixture, W_cells, cell_scalars, transport_values,
                                                          transport_gradients, les_velocity_gradients, les_width,
-                                                         cell_transport, les_coefficients, les_state});
+                                                         cell_transport, les_coefficients, les_state, les_operator});
     } else {
         gated::parallel_for("eddy_viscosity", n,
-                             EddyViscosityFunctor{les, physics.cp, W_cells, viscous_gradients,
-                                                  les_velocity_gradients, les_width, les_coefficients, les_state});
+                             EddyViscosityFunctor{les, physics.cp, W_cells, viscous_gradients, les_velocity_gradients,
+                                                  les_width, les_coefficients, les_state, les_operator});
     }
+}
+
+void Solver::evaluate_les_plugin(const uint32_t n) {
+    mallard::plugin::SubgridLaunch l;
+    l.n_cells = n;
+    l.gate = gated::flag();
+    if (les_velocity_gradients.is_allocated()) {
+        const auto & g = les_velocity_gradients;
+        l.gradient = {g.data(), g.stride(0), g.stride(1), g.stride(2)};
+    } else if (is_mixture()) {
+        const auto & g = transport_gradients;
+        l.gradient = {g.data(), g.stride(0), g.stride(1), g.stride(2)};
+    } else {
+        const auto & g = viscous_gradients;
+        l.gradient = {g.data() + g.stride(1), g.stride(0), g.stride(1), g.stride(2)};
+    }
+    l.W = {W_cells.data(), W_cells.stride(0), W_cells.stride(1)};
+    const auto & x = mesh->cell_coords;
+    l.x = {x.data(), x.stride(0), x.stride(1)};
+    l.delta = les_width.data();
+    l.D = les_operator.data();
+    les_plugin->evaluate(l);
 }
 
 void Solver::update_reconstruction_gradients(const uint32_t n, const bool of_state) {
