@@ -1,0 +1,139 @@
+# Plugins
+
+A plugin adds a source term to Mallard without changing it. Later releases
+add boundary conditions, SGS models, and output hooks. A plugin is a small
+C++ shared library that you build against an installed Mallard. The input
+names it, and its source types work like the built-in ones: a
+`[[sources]]` entry with its `type`. The plugin's per-cell code runs in a
+kernel on the device, so plugin sources are as fast as built-in ones on
+CPUs and GPUs, and they keep steps in CUDA graphs.
+
+Use a plugin for what an [expression](expressions.md) cannot express: data
+tables, models with internal iterations, code shared by a group as a
+library. For a closed-form source, an expression in `[[sources]]` is simpler
+and needs no build.
+
+## A source plugin
+
+The [example](../../examples/plugin) is a Gaussian heat release:
+
+```cpp
+#include <mallard/plugin.h>
+
+using namespace mallard::plugin;
+
+struct HeatBlob {
+    double rate, radius, center[dim];
+
+    // Once, at setup: the entry's keys, in SI units
+    explicit HeatBlob(Keys & keys) : rate(keys.real("rate", "W/m^3")), radius(keys.real_or("radius", "m", 0.1)) {
+        const std::vector<double> c = keys.reals("center", "m");
+        if (c.size() != dim) keys.fail("center", "has the wrong number of components", "Write center = [x, y]");
+        for (int d = 0; d < dim; d++) center[d] = c[d];
+    }
+
+    // In a kernel over the cells, at every Runge-Kutta stage: rates per unit volume
+    KOKKOS_FUNCTION void operator()(const Cell & cell, Rates & rates) const {
+        double r2 = 0.0;
+        for (int d = 0; d < dim; d++) r2 += (cell.x(d) - center[d]) * (cell.x(d) - center[d]);
+        rates.rhoE = rate * Kokkos::exp(-r2 / (radius * radius));
+    }
+};
+
+MALLARD_PLUGIN("heat_blob", "1.0.0", registry) {
+    registry.source<HeatBlob>("heat_blob", "Gaussian heat release");
+}
+```
+
+The input loads the library and uses the type:
+
+```toml
+plugins = ["build/libheat_blob.so"]
+
+[[sources]]
+type = "heat_blob"
+rate = "2 MW/m^3"
+center = [0.5, 0.5]
+```
+
+- **The functor** is copied to the device: it holds its parameters as plain
+  values (trivially copyable, no pointers to host memory, no `std::`
+  containers), and `operator()` is `KOKKOS_FUNCTION` and `const`.
+- **`Cell`** gives the cell's centroid `x(d)`, the stage time `t()`, the
+  state `rho()`, `u(d)`, `p()`, `T()`, the conservative variables `U(k)`
+  and, for gas mixtures, `n_species()` and the mass fractions `Y(k)`.
+- **`Rates`** takes the sources per unit volume: `rho` (kg/(m^3 s)), `rhou[d]`
+  (N/m^3), `rhoE` (W/m^3), and `rhoY(k, value)` for species, which also adds to
+  the mass. Mallard multiplies them by the cell's volume and adds them to the
+  right-hand side, writes them in the output fields `SOURCE_RHO`, ...,
+  `SOURCE_RHOE`, and counts them in the [conservation ledger](running.md).
+- **Keys** are read through Mallard's input: `real(key, unit)` (required),
+  `real_or(key, unit, default)`, `reals`, `integer`, `integer_or`, `string`,
+  `string_or`, `boolean_or`, `has`, and `species()`. `unit` is the SI unit
+  of the value you get ("W/m^3", "m", "" if dimensionless). The input may give
+  a plain number in it or a quantity with any unit of the same dimension
+  (`"2 MW/m^3"`). A key that the plugin does not read is an error, as for
+  Mallard's own keys, and `mallard check` lists the keys it read.
+  `keys.fail(key, message, fix)` reports an invalid value at its line.
+- `type` and `name` belong to Mallard. A plugin source has no `region` or
+  `total`: multiply by your own shape inside the functor.
+
+## Building a plugin
+
+Build Mallard and install it (`cmake --install build --prefix <prefix>`).
+The install includes Kokkos's headers and the CMake package. Then:
+
+```cmake
+cmake_minimum_required(VERSION 3.27)
+project(heat_blob LANGUAGES CXX)
+find_package(Mallard REQUIRED COMPONENTS plugin2d)   # plugin3d for mallard3d
+add_library(heat_blob MODULE heat_blob.cpp)
+target_link_libraries(heat_blob PRIVATE Mallard::plugin2d)
+```
+
+```sh
+cmake -S . -B build -DCMAKE_PREFIX_PATH=<prefix> -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+```
+
+- Use the C++ compiler that built Mallard: for a CUDA build, Kokkos's
+  `nvcc_wrapper` (`CMAKE_CXX_COMPILER=<prefix>/bin/nvcc_wrapper`). For HIP and
+  SYCL, use the same compiler and flags as the Mallard build.
+- `Mallard::plugin2d` takes Kokkos's compile options and links no library.
+  The plugin's kernels run on the Kokkos inside `mallard2d`, so do not link
+  Kokkos yourself.
+- A plugin is built for one dimension, one precision, one Kokkos and one
+  backend. Mallard checks each at load and refuses a plugin built for
+  another, with a message that says what differs. Before Mallard 1.0,
+  rebuild your plugins for each minor release: `find_package(Mallard)` accepts
+  only installs of the same minor version.
+
+## Loading
+
+`plugins` holds paths to the libraries, relative to the working directory, as
+for every path in an input. Mallard loads each library once per process, on
+every rank, and checks it before calling into it. A source `type` must come
+from a plugin that this input loads. Two plugins that register the same type
+are an error.
+
+The run records each plugin's path, name, version and SHA-256 with the files
+it read (the run log's start record and the run block of every output), so
+the outputs show which build of the plugin made them. A restart loads the
+plugins again from its input. Plugin sources hold no state of their own.
+
+Sources act on each rank's own cells. A plugin whose `operator()` depends only
+on its arguments gives the same results on any number of ranks and threads,
+bit for bit, as Mallard's own sources do.
+
+## Pitfalls
+
+- **Host work in a kernel.** `operator()` runs on the device: no I/O,
+  allocation, exceptions, virtual calls or `std::` containers.
+- **A missing symbol at load** (`could not be loaded: ... symbol not found`)
+  means that the plugin was built against another Mallard or Kokkos. Rebuild
+  it against the install that runs it.
+- **Stiff sources** are explicit, like every source: see
+  [`[[sources]]`](../input.md#sources).
+
+The design is in [Plugins](../design/plugins.md); the keys in
+[`plugins`](../input.md#top-level-keys) and [`[[sources]]`](../input.md#sources).

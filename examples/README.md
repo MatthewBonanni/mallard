@@ -166,3 +166,4 @@ references do not publish.
 | Case | What it shows | Cells | Run time |
 |---|---|---|---|
 | `cpp_api` | A C++ program that runs a case through the [C++ API](../docs/guide/cpp_api.md), built against an installed Mallard with `find_package(Mallard)`: `run_case ../sod/input.toml` takes the steps of `mallard -i` and writes the same files bit for bit (`ci.sh` checks it) | as the case | as the case |
+| `plugin` | A [plugin](../docs/guide/plugins.md): the source type `heat_blob`, a Gaussian heat release in a kernel, built against an installed Mallard (`find_package(Mallard COMPONENTS plugin2d)`) and named in the input (`plugins = [...]`); heats gas at rest in a closed box, bit for bit as the same release written as an expression (`ci.sh` checks it) | 4,096 | 1 s |

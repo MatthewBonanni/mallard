@@ -1,0 +1,123 @@
+/**
+ * @file plugins_test.cpp
+ * @author Matthew Bonanni (mbonanni001@gmail.com)
+ * @brief Plugins (include/mallard/plugin.h): the example plugin's source against the same source as an expression,
+ *        in step graphs and on any rank count; its keys checked as Mallard's; and the refusal of a plugin built
+ *        for another build.
+ * @version 0.1
+ * @date 2026-12-13
+ *
+ * @copyright Copyright (c) 2026 Matthew Bonanni
+ *
+ */
+
+#include <gtest/gtest.h>
+#include <Kokkos_Core.hpp>
+
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "mpi_compare.h"
+#include "solver.h"
+#include "test_fixtures.h"
+
+namespace {
+
+const std::string PLUGIN = MALLARD_TEST_PLUGIN;
+const std::string PLUGIN_OTHER_DIM = MALLARD_TEST_PLUGIN_OTHER;
+
+/** @brief Gas at rest in the unit square or cube, closed by symmetry planes, with these sources and plugins. */
+std::string closed_box(const std::string & sources, const std::string & plugins = "plugins = [\"" + PLUGIN + "\"]\n") {
+    std::ostringstream s;
+    s << plugins << "[run]\nn_steps = 4\ncfl = 0.5\n[mesh]\ntype = \"cartesian\"\nNx = 12\nNy = 12\nLx = 1.0\nLy = 1.0\n";
+    if (N_DIM == 3) s << "Nz = 6\nLz = 1.0\n";
+    s << "[initialize]\ntype = \"constant\"\nu = " << (N_DIM == 2 ? "[0.0, 0.0]" : "[0.0, 0.0, 0.0]")
+      << "\np = 1.0\nT = 1.0\n"
+      << "[physics]\ntype = \"euler\"\nunits = \"nondimensional\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n";
+    for (const char * zone : {"left", "right", "bottom", "top", "back", "front"}) {
+        if (N_DIM == 2 && (std::string(zone) == "back" || std::string(zone) == "front")) break;
+        s << "[[boundaries]]\nname = \"" << zone << "\"\ntype = \"symmetry\"\n";
+    }
+    s << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"SSPRK3\"\n"
+      << "[numerics.face_reconstruction]\ntype = \"MUSCL\"\n[output]\ncheck_interval = 1000000\n" << sources;
+    return s.str();
+}
+
+const std::string CENTER = N_DIM == 2 ? "[0.4, 0.55]" : "[0.4, 0.55, 0.5]";
+
+const std::string BLOB = "[[sources]]\ntype = \"heat_blob\"\nrate = 20.0\nradius = 0.25\ncenter = " + CENTER + "\n";
+
+/** @brief The example plugin's release as an expression, with the plugin's operations in the plugin's order. */
+const std::string BLOB_EXPRESSION =
+    std::string("[[sources]]\nrhoE = \"20.0 * exp(-((x - 0.4)^2 + (y - 0.55)^2") + (N_DIM == 3 ? " + (z - 0.5)^2" : "") +
+    ") / (0.25 * 0.25))\"\n";
+
+/** @brief The conservative state after the input's steps, on the host. */
+std::vector<double> state_after(const std::string & input) {
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(input));
+    solver.run();
+    solver.copy_device_to_host();
+    std::vector<double> out;
+    for (uint32_t c = 0; c < solver.get_mesh()->n_owned(); c++) {
+        FOR_I_CONSERVATIVE out.push_back(static_cast<double>(solver.h_conservatives(c, i)));
+    }
+    return out;
+}
+
+std::string error_of(const std::string & input) {
+    Solver solver;
+    solver.set_distributed(false);
+    try {
+        solver.init(parse_toml(input));
+    } catch (const std::exception & e) {
+        return e.what();
+    }
+    return "";
+}
+
+} // namespace
+
+TEST(PluginsTest, ASourceStepsAsItsExpressionBitForBit) {
+    const std::vector<double> plugin = state_after(closed_box(BLOB));
+    const std::vector<double> expression = state_after(closed_box(BLOB_EXPRESSION, ""));
+    ASSERT_EQ(plugin.size(), expression.size());
+    size_t heated = 0;
+    for (size_t i = 0; i < plugin.size(); i++) {
+        ASSERT_EQ(plugin[i], expression[i]) << "value " << i;
+        if (i % N_CONSERVATIVE == N_DIM + 1 && plugin[i] > 1.0 / 0.4 + 1e-3) heated++;
+    }
+    EXPECT_GT(heated, 0u);
+}
+
+TEST(PluginsTest, ASourceRunsInStepGraphsOnAnyRankCount) {
+    expect_matches_serial_with_and_without_step_graphs(closed_box(BLOB));
+}
+
+TEST(PluginsTest, ThePluginsKeysAreCheckedAsMallards) {
+    // A key the plugin does not read, a required key left out, a unit of another dimension
+    EXPECT_NE(error_of(closed_box(BLOB + "radiuss = 0.2\n")).find("sources[0].radiuss"), std::string::npos);
+    const std::string no_rate = "[[sources]]\ntype = \"heat_blob\"\ncenter = " + CENTER + "\n";
+    EXPECT_NE(error_of(closed_box(no_rate)).find("sources[0].rate"), std::string::npos);
+    const std::string meters = "[[sources]]\ntype = \"heat_blob\"\nrate = \"3 m\"\ncenter = " + CENTER + "\n";
+    EXPECT_NE(error_of(closed_box(meters)).find("sources[0].rate"), std::string::npos);
+    // The plugin's own check, through Keys::fail
+    const std::string flat = "[[sources]]\ntype = \"heat_blob\"\nrate = 1.0\ncenter = [0.5]\n";
+    EXPECT_NE(error_of(closed_box(flat)).find("has 1 components"), std::string::npos);
+}
+
+TEST(PluginsTest, ATypeNeedsItsPluginInTheInput) {
+    // Loaded by an earlier input of the process, but not named by this one
+    state_after(closed_box(BLOB));
+    const std::string error = error_of(closed_box(BLOB, ""));
+    EXPECT_NE(error.find("sources[0].type"), std::string::npos) << error;
+    EXPECT_NE(error.find("plugins = "), std::string::npos) << error;
+}
+
+TEST(PluginsTest, RefusesAPluginBuiltForTheOtherDimension) {
+    const std::string error = error_of(closed_box(BLOB, "plugins = [\"" + PLUGIN_OTHER_DIM + "\"]\n"));
+    EXPECT_NE(error.find("plugins[0]"), std::string::npos) << error;
+    EXPECT_NE(error.find("is built for plugin API 1, " + std::to_string(5 - N_DIM) + "D"), std::string::npos) << error;
+}
