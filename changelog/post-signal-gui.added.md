@@ -1,0 +1,1 @@
+- `mallard post signal` takes `--window hamming` and `blackman`, gives a `[[forces]]` file's pressure and viscous coefficients apart (`CD_PRESSURE`, `CD_VISCOUS`, `CL_PRESSURE`, `CL_VISCOUS`), and with `--running N` the running mean of the analyzed samples with its interval; `mallard version --format json` lists them under `interfaces.signal`.
