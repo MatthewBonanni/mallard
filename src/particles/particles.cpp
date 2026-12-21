@@ -648,6 +648,7 @@ Particles::Start Particles::read_settings(const Input & input, region::Regions &
     sort_interval = find_value_or<uint64_t>(table, "sort_interval", 10);
     quantities.init(table, regions, start.first_quantity, R > 0.0 || is_droplet);
     probes.init(table, regions, quantities);
+    lagrangian.read(table);
     return start;
 }
 
@@ -1110,6 +1111,7 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
     if (distributed) uniform_parcels = comm::allreduce(uniform_parcels ? 1 : 0, comm::Op::MIN) == 1;
     init_crossings(input, table, regions);
     init_trajectories(input, table, regions, points);
+    lagrangian.start(mesh->periodic_translations, mesh->is_rotational(), restart);
     if (sort_interval > 0 && capacity > 0) {
         const size_t bytes = std::max({size_t(width) * sizeof(rtype), aux.extent(1) * sizeof(rtype),
                                        size_t(n_props) * sizeof(rtype), 3 * sizeof(double), sizeof(uint64_t)});
@@ -1811,7 +1813,40 @@ void Particles::conditional_values(const Kokkos::View<int32_t *> & codes, const 
     });
 }
 
+void Particles::write_lagrangian(const uint64_t step, const double t) {
+    Kokkos::View<uint64_t *> ids_out("particle_lagrangian_ids", capacity);
+    Kokkos::View<double **, Kokkos::LayoutRight> xv("particle_lagrangian_values", capacity, 2 * N_DIM);
+    const auto ids = id;
+    const auto xs = x;
+    const auto Wp = W_point;
+    const uint32_t w = width;
+    const bool inertia = is_solid, drops = is_droplet;
+    const particles::Droplet drop = droplet;
+    gated::parallel_for("particle_lagrangian_values", capacity, KOKKOS_LAMBDA(const uint32_t s) {
+        ids_out(s) = ids(s);
+        if (ids(s) == EMPTY) return;
+        const rtype * values = xs.data() + size_t(w) * s;
+        rtype v[N_DIM];
+        FOR_I_DIM v[i] = inertia ? values[N_DIM + i] : Wp(s, 1 + i);
+        if (drops) drop.velocity(values + N_DIM, v);
+        FOR_I_DIM {
+            xv(s, i) = static_cast<double>(values[i]);
+            xv(s, N_DIM + i) = static_cast<double>(v[i]);
+        }
+    });
+    auto h_ids = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), ids_out);
+    auto h_xv = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), xv);
+    particles::LagrangianSample local;
+    for (uint32_t s = 0; s < capacity; s++) {
+        if (h_ids(s) == EMPTY) continue;
+        local.id.push_back(h_ids(s));
+        for (uint32_t j = 0; j < 2 * N_DIM; j++) local.xv.push_back(h_xv(s, j));
+    }
+    lagrangian.sample(step, t, local, distributed);
+}
+
 void Particles::write_probes(const uint64_t step, const double t) {
+    if (lagrangian.due(step)) write_lagrangian(step, t);
     if (probes.empty() || !probes.due(step)) return;
     const uint32_t n = probes.n_fields();
     Kokkos::View<double **, Kokkos::LayoutRight> fields("particle_probe_values", capacity, n);
@@ -2318,6 +2353,7 @@ RestartArrays Particles::restart_arrays() const {
     }
     if (n_history > 0) arrays.emplace_back("PARTICLE_HISTORY", std::move(histories));
     for (auto && a : injectors.restart_arrays()) arrays.push_back(std::move(a));
+    for (auto && a : lagrangian.restart_arrays()) arrays.push_back(std::move(a));
     return arrays;
 }
 
@@ -2375,6 +2411,7 @@ std::vector<std::pair<std::string, std::string>> Particles::settings() const {
     }
     for (const auto & q : quantities.summary()) lines.emplace_back("Particle quantity", q);
     for (const auto & p : probes.summary()) lines.emplace_back("Particle probe", p);
+    for (const auto & l : lagrangian.summary()) lines.emplace_back("Particle statistics", l);
     for (const auto & c : crossings) {
         std::string fields;
         for (const auto & f : c.fields) fields += ", " + f.name;

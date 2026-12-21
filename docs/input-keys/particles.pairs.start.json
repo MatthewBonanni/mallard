@@ -1,0 +1,11 @@
+{
+ "description": "The origin is the first row at or after this time, default the first row",
+ "dimension": "time (s)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#particlespairs",
+ "set_in": [],
+ "type": "number",
+ "unset": "the first row"
+}

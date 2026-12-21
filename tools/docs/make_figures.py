@@ -52,6 +52,7 @@ import particle_coupling
 import particle_dispersion
 import particle_evaporation
 import particle_injection
+import particle_lagrangian
 import particle_output
 import particles
 import polyhedra
@@ -116,6 +117,7 @@ def main():
     particle_dispersion.figures(args.mallard)
     particle_evaporation.figures(args.mallard)
     particle_injection.figures(args.mallard)
+    particle_lagrangian.figures(args.mallard)
     particle_output.figures(args.mallard)
     particles.figures(args.mallard)
     polyhedra.figures()

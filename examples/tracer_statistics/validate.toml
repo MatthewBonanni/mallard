@@ -1,0 +1,30 @@
+# This example as a validation case: `mallard validate tracer_statistics` runs it, post-processes it and
+# compares each metric with its reference (docs/guide/validation.md).
+[[case]]
+name = "tracer_statistics"
+title = "Tracer statistics"
+validates = "the Lagrangian velocity autocorrelation ([[particles.autocorrelation]]) and pair dispersion ([[particles.pairs]]) of tracers"
+reference = "the exact autocorrelation and pair dispersion of solid-body rotation"
+reference_kind = "exact"
+tags = ["particles"]
+dim = 2
+cost = "about a minute on two CPU threads"
+cpu_minutes = 2
+docs = ["examples/README.md", "docs/guide/particles.md"]
+run = ["input.toml"]
+post = [["check_tracer_statistics.py"]]
+
+[[case.metric]]
+name = "rho"
+quantity = "largest difference of the autocorrelation coefficient RHO from cos(Omega tau) over one turn"
+max = 1e-3
+
+[[case.metric]]
+name = "dr2"
+quantity = "largest difference of DR2 / R2(0) from 2 (1 - cos(Omega tau)) over one turn"
+max = 1e-3
+
+[[case.metric]]
+name = "r2"
+quantity = "largest relative change of the pairs' mean squared separation R2 over one turn"
+max = 3e-4
