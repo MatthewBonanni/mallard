@@ -392,9 +392,11 @@ void Solver::add_data_writers(const Input & output, region::Regions & regions) {
                 subset.moving_fractions = fractions->fractions();
                 subset.solution = region.solution();
             } else {
-                subset.fractions = regions.fractions(value, key);
-                for (uint32_t c = 0; c < mesh->n_owned(); c++) {
-                    if (subset.fractions[c] > 0.0) subset.cells.push_back(c);
+                const region::CellFractions & covered = regions.cells(value, key);
+                for (size_t k = 0; k < covered.cells.size(); k++) {
+                    if (covered.cells[k] >= mesh->n_owned() || !(covered.values[k] > 0.0)) continue;
+                    subset.cells.push_back(covered.cells[k]);
+                    subset.fractions.push_back(covered.values[k]);
                 }
                 if (comm::allreduce(uint64_t(subset.cells.size()), comm::Op::SUM) == 0) {
                     throw InputError(key + " contains no part of any cell.");

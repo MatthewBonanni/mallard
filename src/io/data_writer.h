@@ -203,11 +203,11 @@ enum class Compression {
     ZLIB,  // lossless; with relative_error, after rounding the cell values
 };
 
-/** @brief The cells of a region a writer writes: owned ones, with the region's fraction in every cell of the mesh. */
+/** @brief The cells of a region a writer writes: owned ones, with the region's fraction in each. */
 struct CellSubset {
     std::string name;            // the region's, for the log
     std::vector<uint32_t> cells;  // owned, increasing
-    std::vector<double> fractions;
+    std::vector<double> fractions;  // of cells[k]
     /**
      * @brief For a region that moves or follows the solution: enqueues the
      *        fractions of every cell at the device's time time() into
@@ -601,7 +601,7 @@ class DataWriter {
          */
         void write_vtkhdf(const std::string & filename, const Block & block, const Values & values);
         void build_vtkhdf_cells();
-        /** @brief The subset of these owned cells, with these fractions of every cell, numbered in global order (collective). */
+        /** @brief The subset of these owned cells, with their fractions, numbered in global order (collective). */
         void select_subset(const std::vector<uint32_t> & cells, const std::vector<double> & fractions);
         void write_vtkhdf_series(const Index & series) const;
         /** @brief The snapshots of the .vtkhdf.series index of file_prefix that a run restarted at t keeps. */
@@ -638,6 +638,7 @@ class DataWriter {
             std::string name;
             std::vector<const Data *> components;
             FieldDescription description;  // units and long name; unset in restart files
+            bool in_subset_order = false;   // values of subset_cells[k] at k, not by cell
             uint32_t n_vtk_components() const { return components.size() == 1 ? 1 : 3; }
             rtype value(uint32_t i_cell, uint32_t i_comp) const {
                 return i_comp < components.size() ? (*components[i_comp])[i_cell] : rtype(0);
@@ -684,14 +685,13 @@ class DataWriter {
         std::string vtu_field_data(const Block & block) const;
         // Owned cells by global id, the order of restart and VTU files
         std::vector<uint32_t> owned_by_id;
-        // A region's cells (subset, by global id), their places among the region's cells of every rank, and its fractions
+        // A region's cells (subset, by global id), their places among the region's cells of every rank, and its fractions there
         bool subset = false;
         std::string region_name;
         std::vector<uint32_t> subset_cells;
         std::vector<uint64_t> subset_ids;
         uint64_t n_subset = 0;
         std::unique_ptr<Data> fraction;
-        Kokkos::View<rtype *, Kokkos::LayoutStride>::host_mirror_type fraction_values;
         std::function<void(const Kokkos::View<const rtype> &)> subset_update;  // the region changes between snapshots
         Kokkos::View<const double *> subset_fractions;                     // device: what subset_update fills
         PinnedMirrors subset_mirrors;
