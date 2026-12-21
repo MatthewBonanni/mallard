@@ -4316,6 +4316,52 @@
   },
   {
    "section": "particles",
+   "method": "FO",
+   "cells": "tetrahedra",
+   "error": "max pathline error, tracers in a compact vortex",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.TracerPathlinesInACompactVortex/3",
+   "n": [
+    12.0,
+    24.0,
+    48.0
+   ],
+   "errors": [
+    0.0382125,
+    0.02376943,
+    0.01316036
+   ],
+   "design": 1.0,
+   "min_order": 0.5,
+   "max_order": null,
+   "order": 0.852909,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "MUSCL",
+   "cells": "tetrahedra",
+   "error": "max pathline error, tracers in a compact vortex",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.TracerPathlinesInACompactVortex/4",
+   "n": [
+    12.0,
+    24.0,
+    48.0
+   ],
+   "errors": [
+    0.0120416,
+    0.002539887,
+    0.0004932363
+   ],
+   "design": 2.0,
+   "min_order": 1.5,
+   "max_order": null,
+   "order": 2.364413,
+   "pass": true
+  },
+  {
+   "section": "particles",
    "method": "CK45",
    "cells": "",
    "error": "max pathline error, tracers in a turning flow",
