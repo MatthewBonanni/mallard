@@ -87,7 +87,7 @@ where = "x >= 1/6"
 | [`inlet_state`](#inlet_state) | inlet | `u`, `p`, `T` | `nscbc`, `turbulence` or `precursor` (with `nscbc`), composition | The full inflow state: exact for supersonic inflow, over-specified for subsonic inflow unless `nscbc` |
 | [`inlet_stagnation`](#inlet_stagnation) | inlet | `p0`, `T0` | `nscbc`, composition | Subsonic inflow from a plenum: the mass flow follows from the flow |
 | [`inlet_mass_flow`](#inlet_mass_flow) | inlet | `mass_flux` or `mdot`, `T` | `nscbc`, composition | Subsonic inflow at a fixed mass flow, whatever the inlet density |
-| [`outlet_pressure`](#outlet_pressure) | outlet | `p` | `average` or `nscbc` | Subsonic outlet at pressure `p` |
+| [`outlet_pressure`](#outlet_pressure) | outlet | `p` | `average` or `nscbc`, `backflow` | Subsonic outlet at pressure `p` |
 | [`outlet_extrapolation`](#outlet_extrapolation) | outlet | — | — | Transmissive: supersonic outflow, or waves leaving a box |
 | [`farfield`](#farfield) | far field | `u`, `p`, `T` | — | Free stream around a body: inflow, outflow and tangential flow |
 | [`symmetry`](#symmetry) | symmetry | — | — | Slip wall, symmetry plane, axis of axisymmetric runs |
@@ -107,19 +107,19 @@ this table with the parser's, and the notes match its errors). *u field*: `u`
 may be an expression of x, y, z, t, as a vector or a speed along `direction`
 ([values](#values-numbers-expressions-and-vectors)).
 
-| `type` | `nscbc` | `average` | `turbulence` | `precursor` | `wall_model` | composition | u field | Not supported (yet) |
-|---|---|---|---|---|---|---|---|---|
-| `wall_adiabatic` | — | — | — | — | ✓ | — | ✓ | `nscbc` and transpiration (blowing, suction) on walls: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `wall_isothermal` | — | — | — | — | ✓ | — | ✓ | as `wall_adiabatic` |
-| `wall_heat_flux` | — | — | — | — | ✓ | — | ✓ | as `wall_adiabatic` |
-| `inlet_state` | ✓ | — | ✓ | ✓ | — | ✓ | ✓ | `turbulence` without `nscbc`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `inlet_stagnation` | ✓ | — | — | — | — | ✓ | — | `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `inlet_mass_flow` | ✓ | — | — | — | — | ✓ | — | `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `outlet_pressure` | ✓ | ✓ | — | — | — | — | — | `average` with `nscbc`, backflow, convective outflow: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `outlet_extrapolation` | — | — | — | — | — | — | — | |
-| `farfield` | — | — | — | — | — | — | ✓ | gas mixtures (composition): [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `symmetry` | — | — | — | — | — | — | — | |
-| `dirichlet` | — | — | — | — | — | — | ✓ | |
+| `type` | `nscbc` | `average` | `backflow` | `turbulence` | `precursor` | `wall_model` | composition | u field | Not supported (yet) |
+|---|---|---|---|---|---|---|---|---|---|
+| `wall_adiabatic` | — | — | — | — | — | ✓ | — | ✓ | `nscbc` and transpiration (blowing, suction) on walls: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `wall_isothermal` | — | — | — | — | — | ✓ | — | ✓ | as `wall_adiabatic` |
+| `wall_heat_flux` | — | — | — | — | — | ✓ | — | ✓ | as `wall_adiabatic` |
+| `inlet_state` | ✓ | — | — | ✓ | ✓ | — | ✓ | ✓ | `turbulence` without `nscbc`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `inlet_stagnation` | ✓ | — | — | — | — | — | ✓ | — | `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `inlet_mass_flow` | ✓ | — | — | — | — | — | ✓ | — | `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `outlet_pressure` | ✓ | ✓ | ✓ | — | — | — | — | — | `average` with `nscbc`, convective outflow: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `outlet_extrapolation` | — | — | — | — | — | — | — | — | |
+| `farfield` | — | — | — | — | — | — | — | ✓ | gas mixtures (composition): [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `symmetry` | — | — | — | — | — | — | — | — | |
+| `dirichlet` | — | — | — | — | — | — | — | ✓ | |
 
 A mass-flow outlet (`outlet_mass_flow`, for bleeds and duct splits) is
 planned as a type of its own in [#565](https://github.com/MatthewBonanni/mallard/issues/565).
@@ -137,6 +137,9 @@ Choosing:
 - **Nozzles, ducts and intakes fed from a reservoir:** `inlet_stagnation`, so
   that the mass flow (and choking) is part of the solution; `inlet_mass_flow`
   where the mass flow is given (combustors, jets).
+- **Recirculation reaching an outlet** (wakes, jets into a box, flames
+  near the exit): `outlet_pressure` with `backflow`, so that the flow that
+  re-enters comes in from a reservoir at a set temperature.
 - **Supersonic inflow:** `inlet_state`. **Supersonic outflow:**
   `outlet_extrapolation`, or `outlet_pressure` with `average = true` if part
   of the outlet is subsonic.
@@ -1131,14 +1134,15 @@ and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 with the velocity and temperature of the interior (the other waves leave);
 supersonic faces take the interior state (all waves leave). **Reversed flow**
 (subsonic backflow) re-enters at the interior's temperature and velocity at
-the pressure `p` (a backflow option is planned in
-[#565](https://github.com/MatthewBonanni/mallard/issues/565)).
+the pressure `p`, unless [`backflow`](#backflow-re-entering-flow) gives it a
+temperature of its own.
 
 | Key | Default | Meaning |
 |---|---|---|
 | `p` | required | Back pressure (a number or an expression; with `average`, of `t` only) |
 | `average` | `false` | [Area-averaged pressure](#average-area-averaged-pressure) instead of a local one |
 | `nscbc` | none | [Non-reflecting treatment](#nscbc-characteristic-boundaries) |
+| `backflow` | none | [Re-entering flow](#backflow-re-entering-flow) at the stagnation temperature `T` |
 
 **Use** for subsonic outflow; add `nscbc` where acoustic reflections matter
 (long runs of low-Mach flows, combustors), `average` where part of the outlet
@@ -1149,9 +1153,11 @@ Pitfalls:
 - Without `nscbc` it reflects acoustic waves (97–99% of a pulse).
 - A uniform `p` across a profile that should carry a pressure gradient (a
   swirling or curved outflow) distorts the flow upstream: use `average`.
+- Without `backflow`, flow that re-enters keeps the velocity and temperature
+  it had inside: nothing about what lies beyond the outlet enters with it.
 
-**Not supported (yet):** `average` with `nscbc`, backflow and convective
-outflow, planned in [#565](https://github.com/MatthewBonanni/mallard/issues/565).
+**Not supported (yet):** `average` with `nscbc` and convective outflow,
+planned in [#565](https://github.com/MatthewBonanni/mallard/issues/565).
 
 #### `average`: area-averaged pressure
 
@@ -1181,6 +1187,60 @@ The average is an exact sum over all
 ranks (in fixed point), so results do not depend on the rank count. Not with gas
 mixtures, and not with `nscbc` (both planned in
 [#565](https://github.com/MatthewBonanni/mallard/issues/565)).
+
+#### `backflow`: re-entering flow
+
+```toml
+[[boundaries]]
+name = "outlet"
+type = "outlet_pressure"
+p = 101325.0
+backflow = { T = 300.0 }  # stagnation temperature of the flow that re-enters [K]
+```
+
+*Used in:* no example yet.
+
+On faces where the flow re-enters (the interior's normal velocity points
+into the domain), the outlet becomes an inlet from a reservoir at rest at
+the back pressure (with `average`, each face's shifted pressure) and the
+stagnation temperature `T`, flowing in along the inward normal: the
+entering gas has that stagnation pressure and temperature and no tangential
+velocity, and its speed is the one at which its pressure meets the
+interior's outgoing acoustic wave (`p + rho c u_n`, continuous across the
+contact with the interior), so it slows to rest where the interior's
+pressure reaches the back pressure. Faces where the flow leaves are the
+outlet's without `backflow`, bit for bit. With `nscbc`, the incoming
+acoustic wave still sets the pressure and normal velocity, and the
+re-entering gas takes the stagnation temperature `T` and no tangential
+velocity (instead of the exterior's).
+
+With gas mixtures, the re-entering gas has the backflow's composition, on
+the isentrope of that mixture (its `h(T)` and entropy at each temperature),
+and each species flux through a face takes the backflow's mass fractions
+where the face's mass flux enters and the interior's where it leaves.
+
+```toml
+backflow = { T = 300.0, X = { O2 = 0.21, N2 = 0.79 } }  # ambient air re-enters
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `T` | required | Stagnation temperature of the flow that re-enters (a number) |
+| `X` or `Y` | required with species mixtures | Composition of the flow that re-enters: mole or mass fractions by species, constants (flamelet gases: `Z` and `C`, as at inlets) |
+
+**Use** where a recirculation or a vortex can reach the outlet: wakes, jets
+and plumes into a box, flames near the exit. The re-entering flow has to be
+pushed in against the back pressure, which loses its dynamic head, instead of
+coming in as it was inside, and it comes in at the temperature of what lies
+beyond the outlet (ambient air behind a hot exhaust) rather than its own.
+
+Pitfalls:
+
+- `backflow` sets what re-enters; it does not stop the flow from
+  re-entering. Move the outlet downstream, or add a sponge, if the
+  recirculation should not reach it at all.
+- With gas mixtures the composition is one composition for the whole
+  outlet: no expressions of `x`, `y`, `z` or `t`, and no `balance`.
 
 ### `outlet_extrapolation`
 

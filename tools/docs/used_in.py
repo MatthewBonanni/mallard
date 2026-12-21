@@ -61,6 +61,8 @@ RULES = {
         (lambda t: any("wall_model" in b for b in boundaries(t)), None),
     ("boundary_conditions.md", "#### `average`: area-averaged pressure"):
         (lambda t: any(b.get("average") for b in boundaries(t)), None),
+    ("boundary_conditions.md", "#### `backflow`: re-entering flow"):
+        (lambda t: any("backflow" in b for b in boundaries(t)), "no example yet"),
     ("boundary_conditions.md", "### Periodic"): (lambda t: "periodic" in t, None),
     ("boundary_conditions.md", "### `nscbc`: characteristic boundaries"):
         (lambda t: any("nscbc" in b for b in boundaries(t)), None),

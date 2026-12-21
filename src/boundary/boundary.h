@@ -85,7 +85,8 @@ static const std::unordered_map<BoundaryType, std::string> BOUNDARY_NAMES = {
  *   interior state is copied; nothing an owned cell uses depends on it.
  * - OUTLET_PRESSURE: data[N_DIM + 1] = back pressure (with AVERAGE the target
  *   area-averaged pressure, and data[0] = current pressure shift: target minus
- *   the average of the adjacent cells, updated every stage)
+ *   the average of the adjacent cells, updated every stage); with BACKFLOW
+ *   data[1] = stagnation temperature of re-entering flow
  * - walls: data[1..N_DIM] = wall velocity; WALL_ISOTHERMAL: data[0] = wall
  *   temperature; WALL_HEAT_FLUX: data[N_DIM + 1] = heat flux into the fluid.
  *   Gas mixtures' walls are non-catalytic (zero species diffusive flux)
@@ -117,6 +118,7 @@ struct BoundaryCondition {
         AVERAGE = 2,  // OUTLET_PRESSURE: the area-averaged pressure is the target
         FACE_T = 4,   // INLET_STATE with NSCBC: the target temperature is per face (BoundaryData::char_thermo)
         FACE_RHO = 8, // INLET_STATE with NSCBC: the target density is per face (BoundaryData::char_thermo)
+        BACKFLOW = 16, // OUTLET_PRESSURE: re-entering flow comes from a reservoir at the back pressure and data[1]
     };
 
     /**
@@ -278,7 +280,9 @@ struct BoundaryCondition {
             }
             case Dispatch::PRESSURE: {
                 const rtype a = Kokkos::sqrt(gamma * W_i[E] / W_i[0]);
-                if (u_n < a) {
+                if (u_n < 0.0_r && has(BACKFLOW)) {
+                    backflow_W(W_i, n, gamma, R, data[E], W_g);
+                } else if (u_n < a) {
                     // Subsonic: impose pressure, keep temperature
                     W_g[0] = W_i[0] * data[E] / W_i[E];
                     W_g[E] = data[E];
@@ -291,12 +295,29 @@ struct BoundaryCondition {
                     // Subsonic: shift the local pressure so the boundary average
                     // matches the target, keeping temperature
                     const rtype p_g = Kokkos::fmax(W_i[E] + data[0], 1e-3_r * W_i[E]);
+                    if (u_n < 0.0_r && has(BACKFLOW)) {
+                        backflow_W(W_i, n, gamma, R, p_g, W_g);
+                        break;
+                    }
                     W_g[0] = W_i[0] * p_g / W_i[E];
                     W_g[E] = p_g;
                 }
                 break;
             }
         }
+    }
+
+    /**
+     * @brief Ghost of a face where flow re-enters an outlet with BACKFLOW:
+     *        inflow along the inward normal from a reservoir at the back
+     *        pressure p0 and the stagnation temperature data[1].
+     */
+    KOKKOS_INLINE_FUNCTION
+    void backflow_W(const rtype * W_i, const rtype * n, const rtype gamma, const rtype R, const rtype p0,
+                    rtype * W_g) const {
+        double T_b;
+        inflow::backflow_state(inflow::PerfectGas{double(gamma), double(R)}, double(gamma), double(data[1]), double(p0),
+                               W_i, n, W_g, T_b);
     }
 };
 
@@ -440,13 +461,48 @@ struct BoundaryData {
     void stagnation_at_speed(const int32_t i_bc, const double R_b, const double V2, double & T, double & p) const {
         constexpr uint8_t E = N_DIM + 1;
         const BoundaryCondition & bc = bcs(i_bc);
+        isentrope_at_speed(i_bc, R_b, double(bc.data[0]), double(bc.data[E]), V2, T, p);
+    }
+
+    /** @brief As stagnation_at_speed, on the isentrope through (T0, p0) of condition i_bc's gas. */
+    KOKKOS_INLINE_FUNCTION
+    void isentrope_at_speed(const int32_t i_bc, const double R_b, const double T0, const double p0, const double V2,
+                            double & T, double & p) const {
         if (mixture) {
             const inflow::ThermallyPerfectGas<Mixture, BoundaryComposition> isentrope{mixture_gas, {bc_Y, i_bc}, R_b};
-            inflow::isentrope_at_speed(isentrope, double(bc.data[0]), double(bc.data[E]), V2, T, p);
+            inflow::isentrope_at_speed(isentrope, T0, p0, V2, T, p);
         } else {
-            inflow::isentrope_at_speed(inflow::PerfectGas{double(gamma), R_b}, double(bc.data[0]), double(bc.data[E]),
-                                       V2, T, p);
+            inflow::isentrope_at_speed(inflow::PerfectGas{double(gamma), R_b}, T0, p0, V2, T, p);
         }
+    }
+
+    /** @brief [gamma, e0] th of condition i_bc's gas (a mixture) at temperature T. */
+    KOKKOS_INLINE_FUNCTION
+    void mixture_thermo_at(const int32_t i_bc, const double T, rtype * th) const {
+        const BoundaryComposition y{bc_Y, i_bc};
+        const double R_b = mixture_gas.gas_constant(y);
+        double e, cv;
+        mixture_gas.e_cv(T, y, e, cv);
+        th[0] = static_cast<rtype>((cv + R_b) / cv);
+        th[1] = static_cast<rtype>(e - cv * T);
+    }
+
+    /**
+     * @brief Ghost W_g and its [gamma, e0] th_g of a face where flow re-enters
+     *        a mixture outlet i_bc with BACKFLOW (see inflow::backflow_state):
+     *        from a reservoir at the back pressure p0, the stagnation
+     *        temperature data[1] and the condition's composition.
+     * @param gamma_i Ratio of specific heats of W_i.
+     */
+    KOKKOS_INLINE_FUNCTION
+    void mixture_backflow_W(const int32_t i_bc, const rtype * W_i, const rtype * n, const rtype gamma_i, const rtype p0,
+                            rtype * W_g, rtype * th_g) const {
+        const BoundaryComposition y{bc_Y, i_bc};
+        const inflow::ThermallyPerfectGas<Mixture, BoundaryComposition> isentrope{mixture_gas, y,
+                                                                                  mixture_gas.gas_constant(y)};
+        double T_b;
+        inflow::backflow_state(isentrope, double(gamma_i), double(bcs(i_bc).data[1]), double(p0), W_i, n, W_g, T_b);
+        mixture_thermo_at(i_bc, T_b, th_g);
     }
 
     /**
@@ -519,6 +575,8 @@ struct BoundaryData {
             th_t[1] = cell_thermo(image, 1);
         } else if (mixture_inflow(i_bc)) {
             mixture_inflow_W(i_bc, W_i, n, W_t, th_t);
+        } else if (!characteristic && bc.has(BoundaryCondition::BACKFLOW) && dot<N_DIM>(W_i + 1, n) < 0.0_r) {
+            mixture_backflow_W(i_bc, W_i, n, th_i[0], bc.data[N_DIM + 1], W_t, th_t);
         } else if (face_state_index(i_face) >= 0) {
             for (uint8_t i = 0; i < N_DIM + 2; i++) W_t[i] = face_state(face_state_index(i_face), i);
             th_t[0] = bc_thermo(i_bc, 0);
@@ -536,15 +594,11 @@ struct BoundaryData {
         if (!characteristic) return;
         const GhostEntropy entropy = characteristic_W(i_face, W_i, W_e, n, th_i[0], W_g);
         const rtype * th_src = (entropy == GhostEntropy::INTERIOR) ? th_i : th_e;
-        if (entropy == GhostEntropy::TARGET && bc.type == BoundaryType::INLET_STAGNATION) {
+        if (entropy == GhostEntropy::TARGET &&
+            (bc.type == BoundaryType::INLET_STAGNATION || bc.has(BoundaryCondition::BACKFLOW))) {
             // At the temperature of the ghost's speed
-            const BoundaryComposition y{bc_Y, i_bc};
-            const double R_b = mixture_gas.gas_constant(y);
-            const double T_g = double(W_g[N_DIM + 1]) / (double(W_g[0]) * R_b);
-            double e, cv;
-            mixture_gas.e_cv(T_g, y, e, cv);
-            th_g[0] = static_cast<rtype>((cv + R_b) / cv);
-            th_g[1] = static_cast<rtype>(e - cv * T_g);
+            const double R_b = mixture_gas.gas_constant(BoundaryComposition{bc_Y, i_bc});
+            mixture_thermo_at(i_bc, double(W_g[N_DIM + 1]) / (double(W_g[0]) * R_b), th_g);
         } else if (entropy == GhostEntropy::TARGET) {
             th_g[0] = bc_thermo(i_bc, 0);
             th_g[1] = bc_thermo(i_bc, 1);
@@ -647,11 +701,12 @@ struct BoundaryData {
      *        the incoming convective waves of the transmissive state W_e;
      *        inlets relax their temperature and tangential velocity toward the
      *        target. Stagnation and mass-flow inlets impose the flow direction
-     *        and the temperature of the ghost's speed (from T0) or their own.
+     *        and the temperature of the ghost's speed (from T0) or their own;
+     *        so does an outlet's BACKFLOW, along the normal.
      * @param gamma_l Ratio of specific heats of W_l.
      * @return The source of the ghost's entropy (and composition): the
      *         interior (outflow), W_e (backflow at outlets) or the target
-     *         (inflow at inlets).
+     *         (inflow at inlets, backflow with BACKFLOW).
      */
     KOKKOS_INLINE_FUNCTION
     GhostEntropy characteristic_W(const uint32_t i_face, const rtype * W_l, const rtype * W_e, const rtype * n,
@@ -688,6 +743,16 @@ struct BoundaryData {
             W_g[0] = rho * Kokkos::pow(p_g / p, 1.0_r / gamma_l);
             FOR_I_DIM W_g[1 + i] = W_l[1 + i] + (u_n_g - u_n) * n[i];
             return GhostEntropy::INTERIOR;
+        }
+        if (!inlet && bc.has(BoundaryCondition::BACKFLOW)) {
+            // Re-entering along the normal from the reservoir at the stagnation temperature data[1]
+            const int32_t i_bc = face_bc(i_face);
+            const double R_b = inflow_gas_constant(i_bc);
+            double T_g, p_s;
+            isentrope_at_speed(i_bc, R_b, double(bc.data[1]), double(p_g), double(u_n_g * u_n_g), T_g, p_s);
+            W_g[0] = static_cast<rtype>(double(p_g) / (R_b * T_g));
+            FOR_I_DIM W_g[1 + i] = u_n_g * n[i];
+            return GhostEntropy::TARGET;
         }
         if (!inlet) {
             W_g[0] = W_e[0] * Kokkos::pow(p_g / W_e[E], 1.0_r / gamma_l);
@@ -762,7 +827,9 @@ struct BoundaryData {
      *        from the flux (gradients, TENO's mirror cells) stagnation and
      *        mass-flow inlets take the cell's state: their solve stays out of the kernels of
      *        every run, gas mixtures need no thermodynamics there, and a
-     *        uniform flow that is the inlet's own state stays exact.
+     *        uniform flow that is the inlet's own state stays exact. For the
+     *        same reasons mixture outlets with BACKFLOW take the outlet's
+     *        ghost there, and the reservoir's in the flux.
      */
     KOKKOS_INLINE_FUNCTION
     void ghost_W(const uint32_t i_face, const rtype * W_i, const rtype * n, rtype * W_g,
@@ -772,9 +839,21 @@ struct BoundaryData {
             for (uint8_t i = 0; i < N_DIM + 2; i++) W_g[i] = face_state(k, i);
             return;
         }
-        const BoundaryCondition & bc = bcs(face_bc(i_face));
+        const int32_t i_bc = face_bc(i_face);
+        const BoundaryCondition & bc = bcs(i_bc);
         if (!flux && (bc.type == BoundaryType::INLET_STAGNATION || bc.type == BoundaryType::INLET_MASS_FLOW)) {
             for (uint8_t i = 0; i < N_DIM + 2; i++) W_g[i] = W_i[i];
+            return;
+        }
+        if (mixture && bc.has(BoundaryCondition::BACKFLOW) && !bc.is_characteristic()) {
+            if (flux && dot<N_DIM>(W_i + 1, n) < 0.0_r) {
+                rtype th_g[2];
+                mixture_backflow_W(i_bc, W_i, n, bc_thermo(i_bc, 0), bc.data[N_DIM + 1], W_g, th_g);
+                return;
+            }
+            BoundaryCondition outlet = bc;
+            outlet.options = static_cast<uint8_t>(outlet.options & ~BoundaryCondition::BACKFLOW);
+            outlet.ghost_W(W_i, n, gamma, R, viscous, W_g, false);
             return;
         }
         bc.ghost_W(W_i, n, gamma, R, viscous, W_g, !mixture);
@@ -805,7 +884,13 @@ struct BoundaryData {
         } else {
             ghost_W(i_face, W_c, n, W_g);
         }
-        const rtype gamma_g = (mixture && bc.prescribes_composition()) ? bc_thermo(i_bc, 0) : gamma_c;
+        rtype gamma_g = (mixture && bc.prescribes_composition()) ? bc_thermo(i_bc, 0) : gamma_c;
+        if (mixture && bc.has(BoundaryCondition::BACKFLOW) && !bc.is_characteristic() &&
+            dot<N_DIM>(W_c + 1, n) < 0.0_r) {
+            rtype th_g[2];
+            mixture_backflow_W(i_bc, W_c, n, gamma_c, bc.data[E], W_g, th_g);
+            gamma_g = th_g[0];
+        }
         return Kokkos::fabs(dot<N_DIM>(W_g + 1, n)) + Kokkos::sqrt(gamma_g * W_g[E] / W_g[0]);
     }
 };
