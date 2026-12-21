@@ -164,6 +164,13 @@ struct ScalarLimiterFunctor {
         const rtype gamma_c = scalars(c, n_species);
         // Threshold scales: mass fractions, gamma, and the internal energy for e0
         const rtype e_scale = Kokkos::fabs(scalars(c, n_species + 1)) + W(c, N_DIM + 1) / (W(c, 0) * (gamma_c - 1.0_r));
+        uint32_t major = 0;
+        for (uint32_t k = 1; k < n_species; k++) {
+            if (scalars(c, k) > scalars(c, major)) major = k;
+        }
+        // Barth-Jespersen bounds each mass fraction by its own slope (below), so that chemistry noise in a
+        // trace, or in the most abundant species that it moves, does not cut the limiter of every scalar
+        const bool range_bounds = limiter_type == LimiterType::BARTH_JESPERSEN && !independent;
         rtype phi = 1.0_r;
         for (uint32_t j = 0; j < n_scalars; j++) {
             const rtype S_c = scalars(c, j);
@@ -183,7 +190,7 @@ struct ScalarLimiterFunctor {
             rtype g[N_DIM];
             gemv<N_DIM>(M_inv, b, g);
             FOR_I_DIM gradients(c, j, i) = g[i];
-            if (limiter_type == LimiterType::NONE) continue;
+            if (limiter_type == LimiterType::NONE || (range_bounds && j < n_species)) continue;
             const rtype scale = j < n_species ? 1.0_r : (j == n_species ? gamma_c : e_scale);
             for (uint8_t m = 0; m < teno::MAX_FACES; m++) {
                 if (m >= n_faces) continue;
@@ -195,15 +202,11 @@ struct ScalarLimiterFunctor {
             }
         }
 
-        // Physical bounds at every face, 0 <= Y_k <= 1: a mass fraction whose cut is small scales its
-        // own slope, and the most abundant species takes what they give up, so that the slopes still
-        // sum to zero; a larger cut limits all scalars (see shared_cut_weight). gamma, e0 and the face density
-        // follow the change of composition at the cell's p and T, so that the face state stays the
-        // state of the face composition
-        uint32_t major = 0;
-        for (uint32_t k = 1; k < n_species; k++) {
-            if (scalars(c, k) > scalars(c, major)) major = k;
-        }
+        // Physical bounds at every face, 0 <= Y_k <= 1 (Barth-Jespersen: the neighbors' range): a mass
+        // fraction whose cut is small scales its own slope, and the most abundant species takes what they
+        // give up, so that the slopes still sum to zero; a larger cut limits all scalars (see
+        // shared_cut_weight). gamma, e0 and the face density follow the change of composition at the
+        // cell's p and T, so that the face state stays the state of the face composition
         double moved[N_DIM] = {}, given_d[3][N_DIM] = {};
         bool any_cut = false;
         rtype shared_cut = 1.0_r;
@@ -215,12 +218,25 @@ struct ScalarLimiterFunctor {
             const rtype S_c = scalars(c, k);
             rtype g[N_DIM];
             FOR_I_DIM g[i] = gradients(c, k, i);
+            rtype lo = 0.0_r, hi = 1.0_r;
+            if (range_bounds) {
+                lo = S_c;
+                hi = S_c;
+                for (uint8_t m = 0; m < teno::MAX_FACES; m++) {
+                    if (m >= n_faces) continue;
+                    const rtype S_n = neighbor_value(c, faces[m], nbs[m], prescribed[m], k);
+                    lo = Kokkos::fmin(lo, S_n);
+                    hi = Kokkos::fmax(hi, S_n);
+                }
+                lo = Kokkos::fmax(lo, 0.0_r);
+                hi = Kokkos::fmin(hi, 1.0_r);
+            }
             rtype phi_k = phi, d_max = 0.0_r;
             for (uint8_t m = 0; m < teno::MAX_FACES; m++) {
                 if (m >= n_faces) continue;
                 const rtype d = dot<N_DIM>(g, r[m]);
-                if (d > 0.0_r) phi_k = Kokkos::fmin(phi_k, (1.0_r - S_c) / d);
-                if (d < 0.0_r) phi_k = Kokkos::fmin(phi_k, S_c / -d);
+                if (d > 0.0_r) phi_k = Kokkos::fmin(phi_k, (hi - S_c) / d);
+                if (d < 0.0_r) phi_k = Kokkos::fmin(phi_k, (S_c - lo) / -d);
                 d_max = Kokkos::fmax(d_max, Kokkos::fabs(d));
             }
             if (phi_k >= phi) continue;

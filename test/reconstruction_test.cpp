@@ -311,12 +311,12 @@ AirCells air_cells(const Mesh & mesh, const HostThermo & thermo, const AirCompos
 
 double he_linear(double x, double y) { return 0.2 + 0.05 * x + 0.02 * y; }
 
-/** @brief HE linear in space, N2 = trace in every third column of cells (zero elsewhere), O2 the rest. */
-AirComposition trace_composition(const uint32_t nx, const double trace) {
+/** @brief HE linear in space, N2 = trace in every third column of cells (background elsewhere), O2 the rest. */
+AirComposition trace_composition(const uint32_t nx, const double trace, const double background = 0.0) {
     return [=](const double x, const double y) -> std::array<double, N_AIR> {
         std::array<double, N_AIR> Y;
         Y[HE] = he_linear(x, y);
-        Y[N2] = static_cast<uint32_t>(x * nx) % 3 == 0 ? trace : 0.0;
+        Y[N2] = static_cast<uint32_t>(x * nx) % 3 == 0 ? trace : background;
         Y[O2] = 1.0 - Y[HE] - Y[N2];
         return Y;
     };
@@ -477,11 +477,34 @@ TEST_P(ScalarLimiters, RoundOffTraceSpeciesKeepsTheOtherScalarsSecondOrder) {
     expect_face_state_of_face_composition(*mesh, host, face, 1.0e-5, std::max(1.0e-6, roundoff(1.0e-12)), GetParam());
 }
 
+TEST_P(ScalarLimiters, ChemistryNoiseTraceKeepsTheOtherScalarsSecondOrder) {
+    // Traces above round-off, as chemistry leaves them in burnt gas (1e-14
+    // next to 1e-19) or at the frozen-chemistry boundary (1e-11 next to 0):
+    // Barth-Jespersen keeps them within their neighbors' range by their own
+    // slopes, so the linear HE stays exact at its faces and N2 within its
+    // range (the others: non-negative) to round-off
+    for (const auto & [trace, background] : {std::pair{1.0e-14, 1.0e-19}, std::pair{1.0e-11, 0.0}}) {
+        const std::string what = GetParam() + " trace " + std::to_string(trace);
+        const FaceStates face = reconstruct(GetParam(), trace_composition(NX, trace, background));
+        expect_he_linear(*mesh, face.Y, what);
+        const double tol = 4.0 * double(std::numeric_limits<rtype>::epsilon()) * trace;
+        for (uint32_t f = 0; f < mesh->n_faces; f++) {
+            for (uint8_t side = 0; side < 2; side++) {
+                if (mesh->h_cells_of_face(f, side) < 0) continue;
+                EXPECT_GE(double(face.Y(f, side, N2)), GetParam() == "barth_jespersen" ? background - tol : -tol)
+                    << what << " face " << f;
+                if (GetParam() != "barth_jespersen") continue;
+                EXPECT_LE(double(face.Y(f, side, N2)), trace + tol) << what << " face " << f;
+            }
+        }
+    }
+}
+
 TEST_F(AirScalars, TraceSpeciesAtItsBoundLimitsOnlyItself) {
-    // N2 = 1e-6 next to 0 needs its slope cut at the faces toward the zeros,
-    // and O2 takes it: HE keeps its slope, and the face state follows the
-    // face composition
-    for (const char * limiter : {"none", "venkatakrishnan"}) {
+    // N2 = 1e-6 next to 0 needs its slope cut at the faces toward the zeros
+    // (Barth-Jespersen: toward its neighbors' range), and O2 takes it: HE
+    // keeps its slope, and the face state follows the face composition
+    for (const char * limiter : {"none", "venkatakrishnan", "barth_jespersen"}) {
         const FaceStates face = reconstruct(limiter, trace_composition(NX, 1.0e-6));
         expect_he_linear(*mesh, face.Y, limiter);
         expect_face_state_of_face_composition(*mesh, host, face, 1.0e-5, std::max(1.0e-6, roundoff(1.0e-12)), limiter);
@@ -547,7 +570,7 @@ TEST_F(AirScalars, FaceValuesAreContinuousAsACutCrossesFromOwnToShared) {
 
 TEST_P(ScalarLimiters, MassFractionsStayInBoundsWithTheirThermodynamics) {
     // N2 = 0.5 next to 0 is cut beyond OWN_CUT_HI, which limits all scalars;
-    // Barth-Jespersen limits a trace (1e-6) without any cut at all
+    // Barth-Jespersen also cuts a trace (1e-6) to its neighbors' range
     std::vector<double> traces = {0.5};
     if (GetParam() == "barth_jespersen") traces.push_back(1.0e-6);
     for (const double trace : traces) {
@@ -562,7 +585,8 @@ TEST_P(ScalarLimiters, SlopeGivenToAMajorSpeciesBesidesTheComplementCarriesItsTh
     // HE = 1e-6 in every third column against N2 = 0.3 - HE, in O2 = 0.7: a
     // cut HE gives its slope to O2, the most abundant species, and not to its
     // complement N2, so the face gamma, e0 and density must move from HE's
-    // to O2's. Barth-Jespersen keeps HE between its neighbors, so it never cuts.
+    // to O2's. Barth-Jespersen cuts HE and N2 to their neighbors' ranges
+    // alike, so what they give up cancels and O2 stays.
     SKIP_IN_SINGLE_PRECISION("O2 = 0.7 moves by less than its round-off");
     constexpr double TRACE = 1.0e-6;
     const AirComposition composition = [](const double x, double) -> std::array<double, N_AIR> {
@@ -587,6 +611,93 @@ TEST_P(ScalarLimiters, SlopeGivenToAMajorSpeciesBesidesTheComplementCarriesItsTh
     } else {
         EXPECT_GT(O2_moved, 0.1 * TRACE);
     }
+}
+
+TEST_F(AirScalars, NoiseInTheMostAbundantSpeciesLeavesTheBarthJespersenLimiterAlone) {
+    // Chemistry noise above round-off moves the most abundant species with
+    // it, and its pattern changes with the solver's tolerances (issue #1245):
+    // here O2 = 0.7 + noise, N2 = 0.3 - HE - noise, in two patterns. If O2's
+    // noise reached the shared limiter, HE would lose its linear profile
+    // wherever a cell sits beside the noise, and the face values would move
+    // with the pattern by the size of the slopes instead of the noise
+    const double noise = 64.0 * double(std::numeric_limits<rtype>::epsilon());
+    const auto noisy = [noise](const bool columns) -> AirComposition {
+        return [=](const double x, const double y) -> std::array<double, N_AIR> {
+            const uint32_t i = static_cast<uint32_t>((columns ? x : y) * (columns ? NX : NY));
+            const double eta = i % (columns ? 3 : 2) == 0 ? noise : 0.0;
+            std::array<double, N_AIR> Y;
+            Y[HE] = he_linear(x, y);
+            Y[N2] = 0.3 - Y[HE] - eta;
+            Y[O2] = 0.7 + eta;
+            return Y;
+        };
+    };
+    const FaceStates a = reconstruct("barth_jespersen", noisy(true));
+    const FaceStates b = reconstruct("barth_jespersen", noisy(false));
+    expect_he_linear(*mesh, a.Y, "noise in columns");
+    expect_he_linear(*mesh, b.Y, "noise in rows");
+    for (uint32_t f = 0; f < mesh->n_faces; f++) {
+        for (uint8_t side = 0; side < 2; side++) {
+            const int32_t c = mesh->h_cells_of_face(f, side);
+            if (c < 0 || is_boundary_cell(*mesh, static_cast<uint32_t>(c))) continue;
+            for (uint32_t k = 0; k < N_AIR; k++) {
+                EXPECT_NEAR(double(a.Y(f, side, k)), double(b.Y(f, side, k)), 4.0 * noise)
+                    << "face " << f << " species " << k;
+            }
+            EXPECT_NEAR(double(a.thermo(f, 0, side, 0)), double(b.thermo(f, 0, side, 0)), 4.0 * noise)
+                << "face " << f;
+        }
+    }
+}
+
+TEST_F(AirScalars, BarthJespersenBoundsEachSpeciesButTheMostAbundantByItsNeighbors) {
+    // A rough composition, the most abundant species changing from cell to
+    // cell: every other species stays within the range of its cell and face
+    // neighbors at every face by its own slope; the most abundant one only
+    // within [0, 1], as the rest of the face composition leaves it (lo = 0
+    // and hi = 1 below)
+    const AirComposition rough = [](const double x, const double y) -> std::array<double, N_AIR> {
+        const uint32_t i = static_cast<uint32_t>(x * NX), j = static_cast<uint32_t>(y * NY);
+        std::array<double, N_AIR> Y;
+        Y[HE] = 0.05 * double((7 * i + 3 * j) % 11);
+        Y[N2] = 0.05 * double((5 * i + 2 * j * j) % 9);
+        Y[O2] = 1.0 - Y[HE] - Y[N2];
+        return Y;
+    };
+    const FaceStates face = reconstruct("barth_jespersen", rough);
+    const AirCells cells = air_cells(*mesh, host, rough);
+    const auto S = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), cells.S);
+    size_t cut_by_range = 0;
+    for (uint32_t c = 0; c < mesh->n_cells; c++) {
+        if (is_boundary_cell(*mesh, c)) continue;
+        uint32_t major = 0;
+        for (uint32_t k = 1; k < N_AIR; k++) {
+            if (S(c, k) > S(c, major)) major = k;
+        }
+        for (uint32_t k = 0; k < N_AIR; k++) {
+            double lo = double(S(c, k)), hi = lo;
+            for (uint32_t m = mesh->h_offsets_faces_of_cell(c); m < mesh->h_offsets_faces_of_cell(c + 1); m++) {
+                const uint32_t f = mesh->h_faces_of_cell(m);
+                const int32_t nb = mesh->h_cells_of_face(f, mesh->h_cells_of_face(f, 0) == int32_t(c) ? 1 : 0);
+                lo = std::min(lo, double(S(nb, k)));
+                hi = std::max(hi, double(S(nb, k)));
+            }
+            if (k == major) {
+                lo = 0.0;
+                hi = 1.0;
+            }
+            for (uint32_t m = mesh->h_offsets_faces_of_cell(c); m < mesh->h_offsets_faces_of_cell(c + 1); m++) {
+                const uint32_t f = mesh->h_faces_of_cell(m);
+                const double Y_f = double(face.Y(f, mesh->h_cells_of_face(f, 0) == int32_t(c) ? 0 : 1, k));
+                EXPECT_GE(Y_f, lo - roundoff(1e-15)) << "cell " << c << " species " << k;
+                EXPECT_LE(Y_f, hi + roundoff(1e-15)) << "cell " << c << " species " << k;
+                if (k != major && (Y_f - lo < roundoff(1e-15) || hi - Y_f < roundoff(1e-15)) && Y_f != double(S(c, k))) {
+                    cut_by_range++;
+                }
+            }
+        }
+    }
+    EXPECT_GT(cut_by_range, 0u) << "no species reached its neighbors' range: the test bounds nothing";
 }
 
 INSTANTIATE_TEST_SUITE_P(Reconstruction, ScalarLimiters,

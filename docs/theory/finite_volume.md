@@ -562,9 +562,14 @@ face point:
     cut against a major species with another formation energy or molar mass
     moves $T$ and $p$ at a contact of uniform $T$ and $p$. The shared value
     is reduced further only to keep that species in $[0, 1]$ and
-    $\gamma - 1$ above half its cell value. Barth-Jespersen keeps every
-    $Y_k$ within its neighbors' range, inside $[0, 1]$, so with it no slope
-    is ever cut. Shared, the bounds put every scalar of a cell at first order
+    $\gamma - 1$ above half its cell value. With Barth-Jespersen the mass
+    fractions take no part in the shared value: each $Y_k$ is bounded the
+    same way by its own gradient, but by its neighbors' range instead of
+    $[0, 1]$, except the cell's most abundant species, which is kept in
+    $[0, 1]$ only. Its face values are one minus the others', so they move
+    with every other species' chemistry noise (a trace of $10^{-14}$ moves
+    them by as much), and its range test in the shared value made every
+    scalar of a cell follow that noise. Shared, the bounds put every scalar of a cell at first order
     wherever one species is about to vanish, e.g. a trace of $10^{-14}$ next
     to a cell without it;
 - TENO-E: the central-stencil weights in smooth cells, and in troubled
