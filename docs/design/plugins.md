@@ -178,7 +178,7 @@ and are read by it.
 | Extension | Input | The plugin's functor | Mallard's kernel (`plugin.h`) | Where it runs |
 |---|---|---|---|---|
 | Source term | `[[sources]] type = "..."` | `operator()(const Cell &, Real * s)`: sources per unit volume of `rho`, `rho u`, `rho E` (and `rho Y_k`) | over the owned cells; adds `s` times the cell's measure to the right-hand side | every Runge-Kutta stage, after the built-in sources, and in the conservation ledger |
-| Boundary condition | `[[boundaries]] type = "..."` | `operator()(const Face &, Real * W)`: the exterior state `[rho, u, p]` of a face | over the condition's faces; writes the face states `dirichlet` uses (`BoundaryData::face_state`) | every stage, where Dirichlet states are set; the flux kernels are unchanged |
+| Boundary condition | `[[boundaries]] type = "..."` | `operator()(const Face &, Exterior &)`: the exterior state `rho`, `u`, `p` of a face (single gases) | over the condition's faces; writes the face states `dirichlet` uses (`BoundaryData::face_state`) | every stage, where Dirichlet states are set; the flux kernels are unchanged |
 | SGS model | `[les] model = "..."` | `operator()(const double g[3][3]) -> double`: the operator `D(g)` of `mu_t = rho (C Delta)^2 D(g)` | over the cells; writes the model operator the built-in SGS coefficients kernel reads | every stage, in place of the built-in operator's kernel |
 | Output hook | `[[plugin_outputs]] type = "..."` | a host callback with the step, time, the cells' state and geometry (device views) and the communicator | none: host code that may launch its own kernels | at the output's times, and at the end |
 

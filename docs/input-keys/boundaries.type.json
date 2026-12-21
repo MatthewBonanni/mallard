@@ -1,5 +1,5 @@
 {
- "description": "The condition, one of the types above (required)",
+ "description": "The condition, one of the types above or a boundary type of a [plugin](docs/guide/plugins.md#boundary-conditions) the input loads (`plugins`), whose keys are the plugin's (required)",
  "dims": [
   2,
   3

@@ -168,14 +168,7 @@ SourceTerms::PluginEntry read_plugin(const Input & input, const Input & entry, c
         d.docs = "docs/guide/plugins.md";
         throw InputError(d);
     }
-    plugins::Keys keys(entry, species);
-    try {
-        p.source = type->make(keys, p.type);
-    } catch (const InputError &) {
-        throw;
-    } catch (const std::exception & e) {
-        throw InputError(where + ": the plugin's source " + p.type + " failed: " + e.what());
-    }
+    p.source = plugins::make(*type, entry, where, species);
     return p;
 }
 

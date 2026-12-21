@@ -41,6 +41,7 @@ struct Library {
 struct Loaded {
     std::map<std::string, Library> libraries;  // by resolved path
     std::map<std::string, SourceType> sources;  // by type
+    std::map<std::string, BoundaryKind> boundaries;
 };
 
 Loaded & loaded() {
@@ -56,8 +57,14 @@ class Registry final : public mallard::plugin::Registry {
             sources.push_back({std::string(type), std::string(description), plugin, make});
         }
 
+        void add_boundary(std::string_view type, std::string_view description,
+                          mallard::plugin::BoundaryFactory make) override {
+            boundaries.push_back({std::string(type), std::string(description), plugin, make});
+        }
+
         std::string plugin;
         std::vector<SourceType> sources;
+        std::vector<BoundaryKind> boundaries;
 };
 
 std::string describe(const MallardPluginAbi & a) {
@@ -86,6 +93,23 @@ F symbol(void * handle, const char * name) {
     static_assert(sizeof(f) == sizeof(s));
     std::memcpy(&f, &s, sizeof(f));
     return f;
+}
+
+/** @brief Throws error(...) if a plugin registers a type twice, without a name, or one another plugin has. */
+template <class T, class Error>
+void check_types(const std::vector<T> & added, const std::map<std::string, T> & have, const std::string & kind,
+                 const std::string & path, const Error & error) {
+    std::set<std::string> types;
+    for (const T & t : added) {
+        if (t.type.empty() || !types.insert(t.type).second) {
+            throw error(path + " registers the " + kind + " type '" + t.type + "' twice, or with no name", "");
+        }
+        if (const auto it = have.find(t.type); it != have.end()) {
+            throw error(path + " registers the " + kind + " type '" + t.type + "', which " + it->second.plugin +
+                            " registers already",
+                        "Load one of the two, or rename the type in one plugin");
+        }
+    }
 }
 
 void load_one(const Input & input, const std::string & where, const std::string & path) {
@@ -133,18 +157,10 @@ void load_one(const Input & input, const std::string & where, const std::string 
     } catch (const std::exception & e) {
         throw error(path + "'s registration failed: " + e.what(), "");
     }
-    std::set<std::string> types;
-    for (const SourceType & t : registry.sources) {
-        if (t.type.empty() || !types.insert(t.type).second) {
-            throw error(path + " registers the source type '" + t.type + "' twice, or with no name", "");
-        }
-        if (const auto it = l.sources.find(t.type); it != l.sources.end()) {
-            throw error(path + " registers the source type '" + t.type + "', which " + it->second.plugin +
-                            " registers already",
-                        "Load one of the two, or rename the type in one plugin");
-        }
-    }
+    check_types(registry.sources, l.sources, "source", path, error);
+    check_types(registry.boundaries, l.boundaries, "boundary", path, error);
     for (SourceType & t : registry.sources) l.sources.emplace(t.type, std::move(t));
+    for (BoundaryKind & t : registry.boundaries) l.boundaries.emplace(t.type, std::move(t));
     const MallardPluginAbi & a = *abi();
     l.libraries.emplace(resolved, Library{{path, resolved, a.name ? a.name : "", a.version ? a.version : ""}, handle});
 }
@@ -188,21 +204,38 @@ std::vector<Plugin> of(const Input & input) {
     return out;
 }
 
-const SourceType * source_type(const Input & input, const std::string & type) {
-    const Loaded & l = loaded();
-    const auto it = l.sources.find(type);
-    if (it == l.sources.end() || !resolved_paths(input).count(it->second.plugin)) return nullptr;
+namespace {
+
+template <class T>
+const T * find_type(const Input & input, const std::map<std::string, T> & types, const std::string & type) {
+    const auto it = types.find(type);
+    if (it == types.end() || !resolved_paths(input).count(it->second.plugin)) return nullptr;
     return &it->second;
 }
 
-std::vector<std::string> source_types(const Input & input) {
+template <class T>
+std::vector<std::string> names_of(const Input & input, const std::map<std::string, T> & types) {
     const std::set<std::string> mine = resolved_paths(input);
     std::vector<std::string> out;
-    for (const auto & [type, t] : loaded().sources) {
+    for (const auto & [type, t] : types) {
         if (mine.count(t.plugin)) out.push_back(type);
     }
     return out;
 }
+
+} // namespace
+
+const SourceType * source_type(const Input & input, const std::string & type) {
+    return find_type(input, loaded().sources, type);
+}
+
+std::vector<std::string> source_types(const Input & input) { return names_of(input, loaded().sources); }
+
+const BoundaryKind * boundary_type(const Input & input, const std::string & type) {
+    return find_type(input, loaded().boundaries, type);
+}
+
+std::vector<std::string> boundary_types(const Input & input) { return names_of(input, loaded().boundaries); }
 
 Dimension Keys::dimension_of(std::string_view key, std::string_view unit) const {
     if (unit.empty() || unit == "1") return dim::none;
