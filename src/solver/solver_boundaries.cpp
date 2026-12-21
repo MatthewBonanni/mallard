@@ -536,6 +536,15 @@ void Solver::init_boundaries() {
         MassFlowProfile timed_profile;
         const std::vector<double> flux = mass_flow_inlet_fluxes(e, dirichlet.faces, bcs.back(), timed_profile);
         if (timed_profile.shape) mass_flow_profiles.emplace_back(i_bc, std::move(timed_profile));
+        if (bcs.back().has(BoundaryCondition::TRANSPIRATION) && bound.at("transpiration").contains("mdot")) {
+            // The wall's mass flux from its total, as a mass-flow inlet's
+            BoundaryEntry total = e;
+            total.mass_flow = MassFlowInput{.given = true, .mdot = double(bcs.back().transpiration[0])};
+            BoundaryCondition uniform;
+            MassFlowProfile constant;
+            mass_flow_inlet_fluxes(total, dirichlet.faces, uniform, constant);
+            bcs.back().transpiration[0] = uniform.data[N_DIM + 1];
+        }
         for (size_t k = 0; k < dirichlet.faces.size(); k++) {
             if (!profiled && flux.empty()) break;
             profiled_faces.push_back({static_cast<uint32_t>(i_bc), dirichlet.faces[k]});

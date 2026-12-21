@@ -457,8 +457,8 @@ struct MixtureViscousFluxFunctor {
                 q_f[N_DIM] = static_cast<rtype>(
                     gas.conducted(static_cast<double>(bc->data[0]), y, gas.flamelet.cell_variance(static_cast<uint32_t>(c0))));
             }
+            bc->wall_velocity(q_f, n, q_f);
             for (uint8_t k = 0; k < (isothermal ? NQ : N_DIM); k++) {
-                if (k < N_DIM) q_f[k] = bc->data[1 + k];
                 const rtype correction = (q_f[k] - values(c0, k)) / dn - dot<N_DIM>(g_f[k], n);
                 FOR_I_DIM g_f[k][i] += correction * n[i];
             }

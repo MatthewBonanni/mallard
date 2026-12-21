@@ -343,7 +343,7 @@ struct ViscousFluxFunctor {
         integrate_points(i_face, [&](const uint8_t q, const rtype * n, rtype * point, const rtype r) {
             rtype qa[NQ], g_f[NQ][N_DIM], q_f[NQ];
             point_gradients.load(i_face, q, 0, qa, g_f);
-            for (uint8_t k = 0; k < N_DIM; k++) q_f[k] = bc.data[1 + k];
+            bc.wall_velocity(qa, n, q_f);
             q_f[N_DIM] = isothermal ? bc.data[0] : qa[N_DIM];
             for (uint8_t k = 0; k < n_set; k++) {
                 const rtype jump = (q_f[k] - qa[k]) * inv_d;
@@ -450,7 +450,7 @@ struct ViscousFluxFunctor {
                 wall = true;
                 rtype dn = 0.0;
                 FOR_I_DIM dn += (face_coords(i_face, i) - cell_coords(c0, i)) * n[i];
-                for (uint8_t k = 0; k < N_DIM; k++) q_f[k] = bc.data[1 + k];
+                bc.wall_velocity(q0, n, q_f);
                 const uint8_t n_set = (bc.type == BoundaryType::WALL_ISOTHERMAL) ? NQ : N_DIM;
                 if (bc.type == BoundaryType::WALL_ISOTHERMAL) q_f[N_DIM] = bc.data[0];
                 for (uint8_t k = 0; k < n_set; k++) {
