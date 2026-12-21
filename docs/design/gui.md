@@ -137,7 +137,7 @@ one-shot command (the rows below), which runs the same handler:
 | Run log | `mallard.jsonl` | `mallard-run-log` 2; its run block `mallard-run` 3 |
 | Run directory | `mallard info RUN_DIR --format json` | `mallard-run-directory` 1 |
 | Run control | `mallard ctl RUN_DIR status\|checkpoint\|stop\|set`, `STOP`/`CHECKPOINT` files | `mallard-run-control` 1, with its commands and files |
-| Remote helpers | `mallard files`, `mallard install verify` (new, below) | missing |
+| Remote helpers | `mallard files RUN_DIR\|--hash`, `mallard install verify` (below) | `mallard-run-files` 1 |
 
 Rules:
 
@@ -1111,7 +1111,7 @@ tested like any other.
 | Run log (#326) | done: `mallard.jsonl` version 3 with start, progress, output (bytes, SHA-256), warning and end records | none for monitoring |
 | Rank 0's host in the run log | done: the start record's `provenance` run block (`host`) and `placement` (one entry per rank with its host) | none |
 | Capabilities query | done: `mallard version --format json` (#1314) | none |
-| Remote helpers | partly: `info RUN_DIR`, `pack` list files with SHA-256 | `mallard files` (manifest, hashes of files, ranges and prefixes) |
+| Remote helpers | done: `mallard files RUN_DIR` (objects, streams, selections, summaries, JSON lines) and `mallard files --hash` (files, ranges, prefixes, chunks) (#1317) | incremental reads of HDF5 and VTKHDF probe files |
 | Write-once outputs | done ([#1326](https://github.com/MatthewBonanni/mallard/issues/1326)): snapshots, series and rewinds; probe HDF5 and VTKHDF files stay live | none |
 | Install verification | done: `mallard install verify --format json` (#1320) | none |
 | Decimated surfaces for viewing | missing | `mallard post extract` with decimation |
