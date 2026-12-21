@@ -1667,6 +1667,15 @@ class Solver {
             Kokkos::View<double *[N_DIM]> normal;  // unit, out of the domain
         };
         std::vector<PluginBoundary> plugin_boundaries;
+        struct PluginOutput {
+            std::string where, type;
+            OutputClock clock;
+            std::unique_ptr<mallard::plugin::Output> output;
+        };
+        std::vector<PluginOutput> plugin_outputs;  // [[plugin_outputs]]
+        void read_plugin_outputs();
+        /** @brief The plugin outputs due at this step, or with last every one (the run's end). */
+        void write_plugin_outputs(bool last);
         void apply_plugin_boundaries();
         struct AveragePressureOutlet {
             int32_t i_bc;

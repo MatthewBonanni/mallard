@@ -1,6 +1,6 @@
 # Plugins
 
-How users add boundary conditions, source terms, SGS models and output hooks to
+How users add boundary conditions, source terms, SGS models and outputs to
 Mallard without changing it
 ([#336](https://github.com/MatthewBonanni/mallard/issues/336)): C++ shared
 libraries built against an installed Mallard, named in the input and loaded at
@@ -180,7 +180,7 @@ and are read by it.
 | Source term | `[[sources]] type = "..."` | `operator()(const Cell &, Real * s)`: sources per unit volume of `rho`, `rho u`, `rho E` (and `rho Y_k`) | over the owned cells; adds `s` times the cell's measure to the right-hand side | every Runge-Kutta stage, after the built-in sources, and in the conservation ledger |
 | Boundary condition | `[[boundaries]] type = "..."` | `operator()(const Face &, Exterior &)`: the exterior state `rho`, `u`, `p` of a face (single gases) | over the condition's faces; writes the face states `dirichlet` uses (`BoundaryData::face_state`) | every stage, where Dirichlet states are set; the flux kernels are unchanged |
 | SGS model | `[les] model = "..."` | `operator()(const SubgridCell &) -> double`: the operator `D(g)` of `mu_t = rho (C Delta)^2 D(g)`, from the cell's velocity gradient, filter width and state | over the cells; writes the operator per cell, which the built-in SGS coefficients kernels read in place of their own (single gases and mixtures alike) | wherever the eddy viscosity is updated; no dynamic procedure, which test-filters the operator inside Mallard's kernels |
-| Output hook | `[[plugin_outputs]] type = "..."` | a host callback with the step, time, the cells' state and geometry (device views) and the communicator | none: host code that may launch its own kernels | at the output's times, and at the end |
+| Output | `[[plugin_outputs]] type = "..."` | `operator()(const OutputContext &)` on the host, with the step, time, the owned cells' state and geometry (device pointers) and the communicator | none: host code that may launch its own kernels | at the start, every `interval` or `time_interval` (in the step horizon and the time-step landing, as `[[write_data]]`), and at the end |
 
 `Cell` and `Face` are small structs of the cell's (face's) position, measure,
 normal, the stage time and accessors of the state; their fields are read from
@@ -200,7 +200,7 @@ of the solver's type crosses the boundary.
   stopped. Sources, boundaries and SGS models act on a rank's own cells and
   faces, so a plugin whose functor is a pure function of its arguments gives
   the same results on any number of ranks, bit for bit, like the built-in ones.
-  Output hooks get the solver's communicator (`MPI_Comm_c2f`, so the plugin's
+  Outputs get the solver's communicator (`MPI_Comm_c2f`, so the plugin's
   MPI headers need not be the solver's) for their own reductions.
 - **Restarts.** Plugins hold no solver state: their functors are constant after
   setup, and a restart loads them again from the input it records. Provenance
@@ -250,7 +250,7 @@ table (load time only), no change to code generation.
    and source terms; an example plugin built against an install in CI.
 2. Boundary conditions.
 3. SGS models.
-4. Output hooks.
+4. Outputs (`[[plugin_outputs]]`).
 
 Each slice builds and passes on its own; GPU CI covers each, since every one
 adds device code.
