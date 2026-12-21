@@ -320,6 +320,55 @@ KOKKOS_INLINE_FUNCTION void backflow_state(const Gas & gas, const double gamma_i
     W_g[E] = static_cast<rtype>(p);
 }
 
+/**
+ * @brief Subsonic outflow of mass flux G (rho u . n out of the domain, per
+ *        unit area) given the interior state W_i: entropy (at the frozen ratio
+ *        gamma_c), composition and tangential velocity leave with the flow, and
+ *        the outgoing acoustic wave w = p_i + Z u_n,i, with Z = rho_i c_i,
+ *        fixes the pressure: rho_i (p / p_i)^(1 / gamma_c) (w - p) = Z G on the
+ *        branch p > w / (1 + gamma_c), where the flux falls as the pressure
+ *        rises (subsonic; a uniform interior carrying G is the root p = p_i up
+ *        to Mach 1). A G beyond the largest flux the interior wave allows takes
+ *        that largest flux's pressure, still at G. Supersonic outflow
+ *        (u_n,i >= c_i) takes the interior state.
+ */
+KOKKOS_INLINE_FUNCTION void outflow_mass_state(const double gamma_c, const double G, const rtype * W_i,
+                                               const rtype * n, rtype * W_g) {
+    constexpr uint8_t E = N_DIM + 1;
+    for (uint8_t i = 0; i < N_DIM + 2; i++) W_g[i] = W_i[i];
+    double u_n = 0.0;
+    FOR_I_DIM u_n += double(W_i[1 + i]) * double(n[i]);
+    const double rho_i = double(W_i[0]), p_i = double(W_i[E]);
+    const double Z = Kokkos::sqrt(gamma_c * p_i * rho_i);
+    if (u_n >= Z / rho_i) return;
+    const double w = p_i + Z * u_n;
+    const double k = 1.0 / gamma_c;
+    // f(p) = rho_i (p / p_i)^k (w - p) - Z G falls on [lo, hi]
+    const double lo = Kokkos::fmax(w / (1.0 + gamma_c), 1e-3 * p_i), hi = Kokkos::fmax(w, lo);
+    auto f = [&](const double p) { return rho_i * Kokkos::pow(p / p_i, k) * (w - p) - Z * G; };
+    double p = lo;
+    if (f(lo) > 0.0) {
+        double a = lo, b = hi;
+        p = Kokkos::fmin(Kokkos::fmax(p_i, a), b);
+        for (int it = 0; it < 100; it++) {
+            const double r = f(p);
+            if (r > 0.0) a = p; else b = p;
+            const double q = Kokkos::pow(p / p_i, k);
+            const double slope = rho_i * q * (k * (w - p) / p - 1.0);
+            double p_new = p - r / slope;
+            if (!(p_new > a && p_new < b)) p_new = 0.5 * (a + b);
+            const bool done = Kokkos::fabs(p_new - p) <= 1e-14 * p_i;
+            p = p_new;
+            if (done) break;
+        }
+    }
+    const double rho = rho_i * Kokkos::pow(p / p_i, k);
+    const double u_n_b = G / rho;
+    W_g[0] = static_cast<rtype>(rho);
+    FOR_I_DIM W_g[1 + i] = static_cast<rtype>(double(W_i[1 + i]) + (u_n_b - u_n) * double(n[i]));
+    W_g[E] = static_cast<rtype>(p);
+}
+
 } // namespace inflow
 
 #endif // INFLOW_H
